@@ -1,0 +1,3 @@
+# Line endings (Agents rules): normalize text, keep Python LF on every platform.
+* text=auto
+*.py text eol=lf

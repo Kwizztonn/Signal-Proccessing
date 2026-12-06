@@ -1,0 +1,14 @@
+# Tool settings only; this repository is not an installable package yet (flat layout, see AGENTS.md).
+
+[tool.coverage.run]
+branch = true
+include = ["converter.py", "unv_reader.py"]  # measured through `coverage run selftest.py`
+
+[tool.coverage.report]
+show_missing = true
+fail_under = 59  # measured baseline 59.07% on 2026-12-06; raise it, never lower it
+
+[tool.critical-coverage]
+# Proposed in the rules rollout; confirm in review. Legacy code: 98% lines and branches per function
+# (script defaults). Move a target to `targets` (100/100) when its function changes.
+legacy_targets = ["unv_reader.py", "converter.py"]

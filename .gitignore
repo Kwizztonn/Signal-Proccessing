@@ -1,0 +1,61 @@
+# Added from the Agents standard .gitignore (claude-code-setup.md section 5.4)
+
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+build/
+dist/
+.venv/
+venv/
+.env
+.env.*
+
+# Tool caches and reports
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.hypothesis/
+.coverage
+.coverage.*
+coverage.xml
+coverage.json
+htmlcov/
+mutants/
+.mutmut-cache
+
+# Jupyter
+.ipynb_checkpoints/
+
+# Abaqus scratch and results (keep .inp and scripts)
+*.odb
+*.lck
+*.res
+*.mdl
+*.stt
+*.prt
+*.sim
+*.sta
+*.msg
+*.dat
+*.com
+*.ipm
+*.log
+abaqus.rpy*
+abaqus_acis.log
+
+# Results and large data (store elsewhere; README says where)
+results/
+outputs/
+data/raw/
+*.h5
+*.hdf5
+
+# OS / editors
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
+
+# Coverage report written by `coverage json`
+coverage.json

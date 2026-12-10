@@ -2,6 +2,8 @@
 
 ## 2026-12-06 — Agent kuralları
 
+- Hookify kuralları `.claude/` altında (Kwizztonn/Agents `70f0dda`): CLAUDE.md düzenleme, test atlama /
+  `pragma: no cover`, sessiz hata ve onaysız force-push/merge için uyarı.
 - AGENTS.md eklendi: Kwizztonn/Agents ana kural dosyası (`7569c82`) + bu reponun "This repo" bölümü. CLAUDE.md
   yalnız `@AGENTS.md`.
 - `scripts/check_critical_coverage.py`, `scripts/check_test_ratio.py` (Agents'tan birebir).

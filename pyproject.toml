@@ -25,3 +25,18 @@ dependencies = [
 # The program runs from this folder, so nothing is packaged.
 [tool.setuptools]
 packages = []
+
+# Measured by .claude/skills/trdsp-verify: every suite writes its own data file, `coverage combine` joins them.
+[tool.coverage.run]
+branch = true
+parallel = true
+include = [
+    "Son_wth_logo_alphav1.py",
+    "rotating_machinery_core.py",
+    "dsp_core/*",
+    "gui_widgets/*",
+]
+
+[tool.coverage.report]
+show_missing = true
+fail_under = 65  # measured baseline 65.33 % on 2026-12-22; raise it, never lower it

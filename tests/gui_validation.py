@@ -236,9 +236,9 @@ def test_mouse(runner: TestRunner, gui: GuiSession):
     runner.check("Waterfall shows coordinates under the pointer", hover.isVisible() and hover.text() != "", hover.text())
     QTest.mouseClick(view.viewport(), Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier, pos)
     gui.app.processEvents()
-    marks = len(waterfall._upper_click_annotations)
+    count = len(waterfall._upper_click_annotations)
     errors = gui.take_errors()
-    runner.check("A click marks one point on the waterfall", marks == 1 and not errors, f"{marks} marks, errors={errors}")
+    runner.check("A click marks one point on the waterfall", count == 1 and not errors, f"{count} marks, errors={errors}")
 
     w.tabs.setCurrentWidget(w.tab_plot)
     w._show_inline_detail(gui.state("avg")["key"])
@@ -252,14 +252,14 @@ def test_mouse(runner: TestRunner, gui: GuiSession):
     runner.check("Spectrum shows coordinates under the pointer", hover.isVisible() and hover.text() != "", hover.text())
     QTest.mouseClick(view.viewport(), Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier, pos)
 
-    for name, item, annotations in (("waterfall", waterfall.upper_item, waterfall._upper_click_annotations),
-                                    ("spectrum", plain._plot_item, plain._click_annotations)):
+    for name, item, marks in (("waterfall", waterfall.upper_item, waterfall._upper_click_annotations),
+                              ("spectrum", plain._plot_item, plain._click_annotations)):
         drawn = len(item.items)
-        QTest.mouseClick(annotations[0]["close_btn"], Qt.MouseButton.LeftButton)
+        QTest.mouseClick(marks[0]["close_btn"], Qt.MouseButton.LeftButton)
         errors = gui.take_errors()
         runner.check(f"The x button removes the mark and its label from the {name}",
-                     not annotations and drawn - len(item.items) == 2 and not errors,
-                     f"{len(annotations)} marks left, {drawn - len(item.items)} items removed, errors={errors}")
+                     not marks and drawn - len(item.items) == 2 and not errors,
+                     f"{len(marks)} marks left, {drawn - len(item.items)} items removed, errors={errors}")
 
 
 def test_envelope_tab(runner: TestRunner, gui: GuiSession):

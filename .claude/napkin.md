@@ -10,7 +10,7 @@
 1. **[2026-12-22] The newest branch is not the most correct one**
    Do instead: survey all remote branches and PRs first, then run each candidate on `tests/real_data_validation.py` before choosing a base.
 2. **[2026-12-22] Green backend suites do not cover the GUI**
-   Do instead: run `python tests/gui_validation.py --no-show` after any change to `Son_wth_logo_alphav1.py`.
+   Do instead: follow `.claude/skills/trdsp-verify/SKILL.md` after any change to the program.
 3. **[2026-12-22] Unpushed commits are lost when the cloud container is replaced**
    Do instead: push right after each commit.
 
@@ -29,9 +29,15 @@
    Do instead: `pg.colormap.get(name + "_r", source="matplotlib")`.
 2. **[2026-12-22] `PlotItem.clear()` leaves a `ColorBarItem` in the layout, and its default rounding snaps levels to integers**
    Do instead: draw images through `PlotStackWidget._add_image`.
+3. **[2026-12-22] Offscreen screenshots of PyQt5 and PyQt6 differ in size (100 vs 96 DPI) although the layout is equal**
+   Do instead: set `QT_FONT_DPI=96` and a font size in pixels before comparing Qt versions.
+4. **[2026-12-22] coverage.py does not see code that runs in a QThread (`PlotWorker` showed 0.3 %)**
+   Do instead: keep `measure_worker_threads()` in `tests/gui_validation.py` and add every new worker class to it.
 
 ## User Directives
-1. **[2026-12-22] Validate with real signals from papers and published datasets; synthetic signals are a general sanity check and the last resort**
+1. **[2026-12-22] The interface is liked as it is: "arayüz güzel, bunu bozmak istemem"**
+   Do instead: change no look unless asked, and prove it with `tests/ui_snapshot.py` (0 different).
+2. **[2026-12-22] Validate with real signals from papers and published datasets; synthetic signals are a general sanity check and the last resort**
    Do instead: find an open dataset with a documented fault first (Zenodo works from the cloud), assert on it in `tests/real_data_validation.py`, and fix the pass criterion before looking at the results.
-2. **[2026-12-22] Correctness decides which version to build on, not recency; uploads on `main` are unrelated to TRDSP**
+3. **[2026-12-22] Correctness decides which version to build on, not recency; uploads on `main` are unrelated to TRDSP**
    Do instead: build on `claude/trdsp-diagnostic-suite-YYwxr` with `Son_wth_logo_alphav1.py`.

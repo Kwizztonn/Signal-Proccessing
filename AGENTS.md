@@ -191,19 +191,22 @@ this file.
 
 ## This repo
 
-- TRDSP: rotor dinamiği ölçümleri için sinyal işleme arayüzü (PyQt5 + Matplotlib, npTDMS; FFT, waterfall,
-  zarf/kurtogram) ve UNV2TDMS dönüştürücüsü (`unv_reader.py`, `converter.py`, `app.py`, `selftest.py`;
-  `BENIOKU.md`). Belgeler Türkçe.
-- Düz yerleşim: aynı programın birçok sürümü repo kökünde (`TRDSP*.py`, `Son*.py`, `Last*.py`, `Go_Here*.py`
-  ve diğerleri, toplam ~195 bin satır); hangisinin güncel olduğu kayıtlı değil. Henüz `src/` paketi ve
-  `tests/` klasörü yok. Paket yapısına geçiş ve güncel sürümün seçimi ayrı bir iş (önce röportaj).
-- Zarf/kurtogram modülü (`codex/integrate-envelope-and-kurtogram-into-gui` dalı) main'e birleşmemiş.
-- `app.py`, `converter.py`, `unv_reader.py`, `selftest.py` Kwizztonn/Dosyalar'daki dosyalarla aynı; bir yerde
-  düzeltilen hata öbüründe de düzeltilmeli.
-- Birimler: kanal verisi kaynaktaki birimiyle taşınır; birim çevirisi yapılan yerler henüz belgelenmedi.
-- Dondurulmuş dosya yok. Belgelenmiş istisna: düz yerleşim (yukarıda).
-- Kapsam: yalnız UNV2TDMS kısmı ölçülebiliyor: `selftest.py` altında `unv_reader.py` ve `converter.py` dal
-  kapsamı, taban %59 (6 Aralık 2026 ölçümü: %59,07), yalnız yukarı gider; kritik hedefler `legacy_targets`
-  (%98, yalnız rapor). TRDSP kodu için test yok; test/kaynak oranı `tests/` açılınca yapılandırılır.
-- Kontroller: `coverage run selftest.py && coverage report && coverage json`, ardından
-  `python scripts/check_critical_coverage.py --report-only`.
+- TRDSP: rotor dinamiği ölçümleri için sinyal işleme arayüzü (PyQt6 + PyQtGraph; Matplotlib dışa aktarma
+  ve ayrı 2B/3B pencereler için; npTDMS). FFT, STFT, waterfall/mertebe takibi, zarf + kurtogram, wavelet. Belgeler Türkçe.
+- Güncel program `Son_wth_logo_alphav1.py`; geliştirme dalı `claude/trdsp-diagnostic-suite-YYwxr`. Kökteki diğer
+  sürümler (`TRDSP*.py`, `Son*.py`, `Last*.py`, `Go_Here*.py` ...) eski ve PyQt5'li: değiştirme, içlerinden kod
+  alma, kullanıcı istemeden silme.
+- Yerleşim: hesap `dsp_core/` (Qt ve dosya okuma yok), arayüz parçaları `gui_widgets/`, testler `tests/`.
+  `rotating_machinery_core.py` henüz arayüze bağlı değil. Ana dosya ~9.800 satır; bu, modül boyu kuralının
+  belgelenmiş istisnası: bağlantı satırları dışında yeni kod bu klasörlere yazılır. Dosyanın bölünmesi ayrı iş (önce röportaj).
+- Arayüz beğeniliyor: istenmeyen hiçbir görünüm değişikliği yapma. Görünümü değiştirmemesi gereken her değişiklikte
+  `tests/ui_snapshot.py` farkı 0 olmalı; fark varsa iki görüntüyü göster ve sor.
+- Doğrulama önce yayımlanmış gerçek ölçümlerle (CWRU, Torino); sentetik sinyal yalnız genel kontrol için.
+  Geçme ölçütü sonuç görülmeden yazılır.
+- Kontroller: `.claude/skills/trdsp-verify/SKILL.md` (bütün testler, dal kapsamı, ekran görüntüsü karşılaştırması).
+  Kapsam tabanı %65 (22 Aralık 2026 ölçümü: %65,33), yalnız yukarı gider.
+- Eksikler: kritik fonksiyon listesi henüz seçilmedi (röportaj), `scripts/check_*.py` yalnız
+  `claude/project-rules` dalında, test/kaynak oranı 0,23 (kural > 1), `mypy --strict` ve `lint-imports` kurulmadı.
+- Birimler: kanal verisi kaynaktaki birimiyle taşınır (ivme g, hız mm/s, frekans Hz, devir rpm).
+- UNV2TDMS dönüştürücüsü (`app.py`, `converter.py`, `unv_reader.py`, `selftest.py`) bu dalda yok; `main` dalında ve
+  Kwizztonn/Dosyalar'da aynı dosyalar: bir yerde düzeltilen hata öbüründe de düzeltilmeli.

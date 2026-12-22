@@ -12,3 +12,7 @@ envelope_validation_outputs/
 
 # Published recordings fetched by tests/real_data_validation.py (sources in its docstring)
 real_data_cache/
+
+# Coverage data
+.coverage*
+coverage.json

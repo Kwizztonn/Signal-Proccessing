@@ -8,3 +8,4 @@ __pycache__/
 # rotating_machinery_validation.py — not source-of-truth)
 v2_test*.png
 rm_test*.png
+envelope_validation_outputs/

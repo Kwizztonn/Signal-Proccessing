@@ -176,11 +176,16 @@ def test_envelope_tab(runner: TestRunner, gui: GuiSession):
         path = gui.export(f"_{kind}.png")
         errors = gui.take_errors()
         runner.check(f"{kind} export writes a file", os.path.isfile(path) and not errors, f"errors={errors}")
-        if kind == "envelope_spectrum":
-            freqs, spec = state["freqs"], state["spectrum"]
-            peak = float(freqs[np.argmax(np.where(freqs > 5.0, spec, 0.0))])
-            runner.check("Envelope spectrum peaks at the fault frequency", abs(peak - FAULT_HZ) <= 1.0 / DURATION_S,
-                         f"{peak:.3f} Hz, expected {FAULT_HZ:.1f} Hz")
+        prefix = "envelope_" if kind == "kurtogram" else ""
+        freqs, spec = state[prefix + "freqs"], state[prefix + "spectrum"]
+        peak = float(freqs[np.argmax(np.where(freqs > 5.0, spec, 0.0))])
+        runner.check(f"{kind} result peaks at the fault frequency", abs(peak - FAULT_HZ) <= 1.0 / DURATION_S,
+                     f"{peak:.3f} Hz, expected {FAULT_HZ:.1f} Hz")
+
+    canvas = w._active_canvas
+    image_hz = canvas._image_item.mapRectToParent(canvas._image_item.boundingRect())
+    runner.check("Kurtogram image spans 0 to fs/2", np.allclose([image_hz.left(), image_hz.right()], [0.0, FS_HZ / 2]),
+                 f"{image_hz.left():.1f} to {image_hz.right():.1f} Hz")
 
 
 def test_canvas_guard(runner: TestRunner, gui: GuiSession):

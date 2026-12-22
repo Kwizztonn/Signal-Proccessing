@@ -113,31 +113,102 @@ def test_kurtogram_selects_impulsive_resonance(runner: TestRunner):
     n_decay = int(0.035 * fs)
     tau = np.arange(n_decay) / fs
     ring = np.exp(-700.0 * tau) * np.sin(2.0 * np.pi * resonance_hz * tau)
-    x = np.convolve(impulses, ring, mode="same")
-    x += 0.03 * np.random.default_rng(7).standard_normal(t.size)
-    out = compute_fast_kurtogram(x, fs, n_levels=5)
+    clean = np.convolve(impulses, ring, mode="same")
+    noise = np.random.default_rng(7).standard_normal(t.size)
+    # Below about 0.1 noise the broadband onset of each impact is more impulsive away from the
+    # resonance, even with ideal FFT bands, so containment is a valid expectation only above that.
+    out = compute_fast_kurtogram(clean + 0.15 * noise, fs, n_levels=5)
     best = out["best_band"]
     contains = best["f_low"] <= resonance_hz <= best["f_high"]
-    # A mixed dyadic/third-band kurtogram may legitimately choose the adjacent
-    # practical band when the synthetic resonance sits close to a candidate
-    # boundary.  Accept that physically equivalent case only within one
-    # frequency-bin resolution or one neighboring selected-band width; still
-    # reject bands that are clearly remote from the resonance.
-    edge_distance = min(abs(resonance_hz - best["f_low"]), abs(resonance_hz - best["f_high"]))
-    center_distance = abs(resonance_hz - best["center_freq"])
-    frequency_resolution = fs / t.size
-    neighboring_band_tolerance = max(float(best["bandwidth"]), frequency_resolution)
-    close_neighbor = (edge_distance <= neighboring_band_tolerance) or (center_distance <= neighboring_band_tolerance)
     runner.check(
-        "Kurtogram optimum band localizes impulsive resonance",
-        contains or close_neighbor,
-        (
-            f"best=[{best['f_low']:.1f}, {best['f_high']:.1f}] Hz, "
-            f"center={best['center_freq']:.1f} Hz, bw={best['bandwidth']:.1f} Hz, "
-            f"resonance={resonance_hz:.1f} Hz, df={frequency_resolution:.3f} Hz"
-        ),
+        "Kurtogram optimum band contains impulsive resonance",
+        contains,
+        f"best=[{best['f_low']:.1f}, {best['f_high']:.1f}] Hz, resonance={resonance_hz:.1f} Hz",
     )
+    x = clean + 0.03 * noise
+    quiet = compute_fast_kurtogram(x, fs, n_levels=5)["best_band"]
+    env = compute_envelope_spectrum(x, fs, band=(quiet["f_low"], quiet["f_high"]))
+    peak = _nearest_peak(env["freqs"], env["spectrum"], fmin=5.0, fmax=360.0)
+    # The impacts are strictly periodic, so the line must fall within one 0.5 Hz bin.
+    runner.check("Kurtogram band of a nearly clean signal still exposes the fault rate", abs(peak - fault_hz) <= 0.5,
+                 f"best=[{quiet['f_low']:.0f}, {quiet['f_high']:.0f}] Hz, envelope peak={peak:.1f} Hz")
     return out
+
+
+def _bearing_signal(fault_hz: float, resonance_hz: float, seed: int, fs: float = 12000.0) -> np.ndarray:
+    """2 s of ringing impacts with 0.5 % slip between impacts, in white noise."""
+    rng = np.random.default_rng(seed)
+    n = int(2.0 * fs)
+    tau = np.arange(int(0.05 * fs)) / fs
+    ring = np.exp(-700.0 * tau) * np.sin(2.0 * np.pi * resonance_hz * tau)
+    x = np.zeros(n)
+    t_impact = 0.013
+    while t_impact < 2.0 - 0.06:
+        i = int(t_impact * fs)
+        x[i:i + tau.size] += ring
+        t_impact += (1.0 + 0.005 * rng.standard_normal()) / fault_hz
+    return x + 0.15 * rng.standard_normal(n)
+
+
+def test_kurtogram_band_reveals_fault_rate(runner: TestRunner):
+    """The point of the kurtogram: demodulating its band must expose the fault line."""
+    fs = 12000.0
+    for fault_hz, resonance_hz in ((80.0, 2600.0), (100.0, 3000.0), (107.0, 2000.0), (162.0, 3400.0), (60.0, 4500.0)):
+        for seed in range(3):
+            x = _bearing_signal(fault_hz, resonance_hz, seed, fs)
+            best = compute_fast_kurtogram(x, fs, n_levels=5)["best_band"]
+            env = compute_envelope_spectrum(x, fs, band=(best["f_low"], best["f_high"]))
+            peak = _nearest_peak(env["freqs"], env["spectrum"], fmin=5.0, fmax=4.5 * fault_hz)
+            harmonic_error = min(abs(peak - k * fault_hz) for k in (1, 2, 3, 4))
+            # 1 Hz = two bins of the 2 s record; the slip smears the line by about one.
+            runner.check(
+                f"Kurtogram band exposes {fault_hz:.0f} Hz fault at {resonance_hz:.0f} Hz resonance, seed {seed}",
+                harmonic_error <= 1.0 and best["f_low"] <= resonance_hz <= best["f_high"],
+                f"band=[{best['f_low']:.0f}, {best['f_high']:.0f}] Hz, envelope peak={peak:.1f} Hz",
+            )
+
+
+def test_kurtogram_grid_and_statistics(runner: TestRunner):
+    fs = 12000.0
+    noise = np.random.default_rng(0).standard_normal(24000)
+    out = compute_fast_kurtogram(noise, fs, n_levels=5)
+    grid, centers, widths = out["kurtosis_grid"], out["center_freq_grid"], out["bandwidth_grid"]
+
+    expected_levels = [0, 1, np.log2(3), 2, 1 + np.log2(3), 3, 2 + np.log2(3), 4, 3 + np.log2(3), 5]
+    runner.check("Kurtogram levels follow the 1/3-binary tree", np.allclose(out["levels"], expected_levels),
+                 str(np.round(out["levels"], 2)))
+    columns_hz = (np.arange(grid.shape[1]) + 0.5) * 0.5 * fs / grid.shape[1]
+    runner.check("Every grid column lies inside the band it shows",
+                 bool(np.all(np.abs(columns_hz - centers) < 0.5 * widths)), f"grid={grid.shape}")
+    # SK of Gaussian noise is 0; the narrowest band keeps ~740 samples, so sigma = 2/sqrt(740) = 0.07.
+    runner.check("White noise has zero median spectral kurtosis", abs(np.median(grid)) < 0.07,
+                 f"median={np.median(grid):+.3f}, max={grid.max():.2f}")
+
+    x = _bearing_signal(80.0, 2600.0, 0, fs)
+    reference = compute_fast_kurtogram(x, fs, n_levels=4)["kurtosis_grid"]
+    scaled = compute_fast_kurtogram(1e-9 * x + 5.0, fs, n_levels=4)["kurtosis_grid"]
+    # The 5.0 offset leaves about 1e-6 relative precision in the 1e-9 signal.
+    runner.check("Kurtogram ignores signal unit and offset", np.allclose(scaled, reference, atol=1e-4),
+                 f"max difference={np.max(np.abs(scaled - reference)):.1e}")
+
+    # One gated burst per level row: the tree must report it at its true frequency.
+    t = np.arange(24000) / fs
+    worst_hz = 0.0
+    for burst_hz in np.arange(200.0, 5900.0, 137.0):
+        y = 0.02 * noise
+        y[9000:9400] += np.hanning(400) * np.sin(2.0 * np.pi * burst_hz * t[:400])
+        kg = compute_fast_kurtogram(y, fs, n_levels=5)
+        col = np.argmax(kg["kurtosis_grid"], axis=1)
+        row = np.arange(col.size)
+        gap = np.abs(kg["center_freq_grid"][row, col] - burst_hz) - 0.5 * kg["bandwidth_grid"][row, col]
+        worst_hz = max(worst_hz, float(gap.max()))
+    # The 400-sample Hann burst is 4 * fs / 400 = 120 Hz wide, so half of it may sit across a band edge.
+    runner.check("Burst is found in its own band at every level", worst_hz <= 60.0, f"worst miss={worst_hz:.1f} Hz")
+
+    flat = compute_fast_kurtogram(np.full(24000, 3.0), fs, n_levels=5)
+    runner.check("Constant signal gives an all-zero kurtogram", not np.any(flat["kurtosis_grid"]))
+    runner.check("Shortest record allowed for 5 levels is analysed",
+                 np.all(np.isfinite(compute_fast_kurtogram(noise[:4096], fs, n_levels=5)["kurtosis_grid"])))
 
 
 def test_spectral_kurtosis_transient_band(runner: TestRunner):
@@ -176,6 +247,10 @@ def test_edge_cases(runner: TestRunner):
         ("Envelope rejects NaN", lambda: compute_envelope_spectrum([1.0, np.nan, 2.0], 1000.0)),
         ("Envelope rejects empty input", lambda: compute_envelope_spectrum([], 1000.0)),
         ("Kurtogram rejects too-short input", lambda: compute_fast_kurtogram(np.ones(8), 1000.0)),
+        ("Kurtogram rejects NaN", lambda: compute_fast_kurtogram(np.r_[np.ones(4096), np.nan], 1000.0, 1)),
+        ("Kurtogram rejects zero levels", lambda: compute_fast_kurtogram(np.ones(4096), 1000.0, 0)),
+        ("Kurtogram rejects more levels than the record supports",
+         lambda: compute_fast_kurtogram(np.ones(4095), 1000.0, 5)),
         ("Spectral kurtosis rejects bad overlap", lambda: compute_spectral_kurtosis(np.ones(128), 1000.0, 64, 64)),
         ("Bearing formula rejects impossible geometry", lambda: extract_bearing_fault_frequencies(1800, 8, 50.0, 10.0, 0.0)),
     ]:
@@ -205,9 +280,11 @@ def save_figures(outputs: dict[str, object], out_dir: str):
 
     kg = outputs["kurtogram"]
     fig, ax = plt.subplots(figsize=(9, 4.5), constrained_layout=True)
-    im = ax.imshow(kg["kurtosis_grid"], aspect="auto", origin="lower", interpolation="nearest")
+    im = ax.imshow(kg["kurtosis_grid"], aspect="auto", origin="lower", interpolation="nearest",
+                   extent=[0.0, 0.5 * kg["fs"], -0.5, len(kg["levels"]) - 0.5])
+    ax.set_yticks(range(len(kg["levels"])), [f"{v:.1f}" for v in kg["levels"]])
     best = kg["best_band"]
-    ax.set_xlabel("Band index")
+    ax.set_xlabel("Frequency [Hz]")
     ax.set_ylabel("Level")
     ax.set_title(
         "Kurtogram validation: best band "
@@ -242,6 +319,8 @@ def main(argv: list[str] | None = None) -> int:
     outputs["am"] = test_am_envelope_peak(runner)
     outputs["bearing"] = test_bearing_outer_race_simulation(runner)
     outputs["kurtogram"] = test_kurtogram_selects_impulsive_resonance(runner)
+    test_kurtogram_band_reveals_fault_rate(runner)
+    test_kurtogram_grid_and_statistics(runner)
     outputs["spectral_kurtosis"] = test_spectral_kurtosis_transient_band(runner)
     test_bearing_fault_frequency_formulas(runner)
     test_edge_cases(runner)

@@ -6215,6 +6215,7 @@ class PlotWorker(QObject):
                 ),
                 "xlabel": "Frequency [Hz]",
                 "ylabel": "Envelope amplitude [peak]",
+                "levels": kg["levels"],
                 "kurtosis_grid": kg["kurtosis_grid"],
                 "center_freq_grid": kg["center_freq_grid"],
                 "bandwidth_grid": kg["bandwidth_grid"],
@@ -8408,15 +8409,9 @@ class MainWindow(QMainWindow):
                     ax = fig.add_subplot(gs[0, 0])
                     ax_env = fig.add_subplot(gs[1, 0])
                     K = np.asarray(state.get("kurtosis_grid", []), dtype=np.float64)
-                    centers = np.asarray(state.get("center_freq_grid", []), dtype=np.float64)
-                    finite_centers = centers[np.isfinite(centers)]
-                    if finite_centers.size:
-                        x0, x1 = float(np.min(finite_centers)), float(np.max(finite_centers))
-                    else:
-                        x0, x1 = 0.0, float(state.get("fs", 2.0)) * 0.5
                     mesh = ax.imshow(
                         K, aspect="auto", origin="lower", interpolation="nearest",
-                        extent=[x0, x1, -0.5, max(0.5, K.shape[0] - 0.5)],
+                        extent=[0.0, 0.5 * float(state["fs"]), -0.5, K.shape[0] - 0.5],
                         cmap=self.cmb_spec_cmap.currentText().strip() or "viridis",
                     )
                     cbar = fig.colorbar(mesh, ax=ax)
@@ -8425,7 +8420,8 @@ class MainWindow(QMainWindow):
                     if best:
                         ax.axvspan(float(best["f_low"]), float(best["f_high"]), color="red", alpha=0.15)
                         ax.axvline(float(best["center_freq"]), color="red", lw=1.0)
-                    ax.set_xlabel("Band center frequency [Hz]")
+                    ax.set_yticks(range(K.shape[0]), [f"{v:.1f}" for v in state["levels"]])
+                    ax.set_xlabel("Frequency [Hz]")
                     ax.set_ylabel("Kurtogram level")
                     ax.set_title(state["title"])
                     env_x = np.asarray(state.get("envelope_freqs", []), dtype=np.float64)

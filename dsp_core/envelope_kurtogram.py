@@ -8,7 +8,8 @@ and from validation scripts.
 Algorithmic references
 ----------------------
 - J. Antoni, "Fast computation of the kurtogram for the detection of transient
-  faults", Mechanical Systems and Signal Processing, 2007.
+  faults", Mechanical Systems and Signal Processing 21(1), 108-124, 2007,
+  doi:10.1016/j.ymssp.2005.12.002.
 - T. A. Harris and M. N. Kotzalas, Rolling Bearing Analysis, bearing fault
   characteristic-frequency formulae.
 """
@@ -49,7 +50,7 @@ class BearingFaultFrequencies:
 class KurtogramBand:
     """Description of one kurtogram analysis band."""
 
-    level: int
+    level: float  # log2 of the number of bands in the row; log2(3) steps give the 1/3 rows
     band_index: int
     center_freq: float
     bandwidth: float
@@ -113,16 +114,31 @@ def _safe_zero_phase_filter(sos: np.ndarray, x: np.ndarray) -> np.ndarray:
         return signal.sosfilt(sos, x)
 
 
-def _excess_kurtosis(x: np.ndarray) -> float:
-    y = np.asarray(x, dtype=float)
-    y = y[np.isfinite(y)]
-    if y.size < 4:
+def _band_kurtosis(c: np.ndarray) -> float:
+    """Spectral kurtosis E|c|^4 / (E|c|^2)^2 - 2 of a complex envelope; 0 for Gaussian noise."""
+    c = c - np.mean(c)
+    power = float(np.mean(np.abs(c) ** 2))
+    if power <= _EPS:  # the kurtogram input has unit variance, so this is rounding noise
         return 0.0
-    y = y - np.mean(y)
-    var = float(np.mean(y * y))
-    if var <= _EPS:
-        return 0.0
-    return float(np.mean(y ** 4) / (var * var) - 3.0)
+    return float(np.mean(np.abs(c) ** 4)) / power ** 2 - 2.0
+
+
+def _split_filters(n_bands: int, order: int) -> list[np.ndarray]:
+    """One-sided FIR filters that cut 0..0.5 cycles/sample into ``n_bands`` equal bands."""
+    n = np.arange(order + 1)
+    lowpass = signal.firwin(order + 1, 0.5 / n_bands)
+    return [lowpass * np.exp(2j * np.pi * n * (2 * i + 1) / (4 * n_bands)) for i in range(n_bands)]
+
+
+def _split_band(x: np.ndarray, filters: list[np.ndarray]) -> list[np.ndarray]:
+    """Filter and decimate ``x`` into sub-bands ordered by true frequency."""
+    parts = []
+    for i, h in enumerate(filters):
+        c = np.convolve(x, h, mode="valid")[::len(filters)]
+        if i % 2:  # decimation aliases odd bands to negative frequency; shift them back
+            c = c * (-1.0) ** np.arange(c.size)
+        parts.append(c)
+    return parts
 
 
 def compute_envelope_spectrum(
@@ -194,85 +210,81 @@ def compute_fast_kurtogram(
     n_levels: int = 8,
 ) -> dict[str, np.ndarray | dict[str, float | int] | list[dict[str, float | int]] | float]:
     """
-    Compute a kurtogram-style dyadic/1-3 band grid and return the best band.
+    Compute the fast kurtogram on Antoni's 1/3-binary filter-bank tree.
 
-    This is a practical Antoni-style fast-kurtogram backend: candidate bands are
-    scanned on a dyadic grid, with additional one-third and two-third splits per
-    level to improve localization of impulsive resonance bands.  Each candidate
-    is filtered, Hilbert-demodulated, and scored by excess kurtosis of the AC
-    envelope.
+    Each row splits 0..fs/2 into equal bands: 1, 2, 3, 4, 6, 8, 12, ...,
+    ``2**n_levels``.  A band is scored by the spectral kurtosis of its complex
+    envelope (0 for Gaussian noise).  Filters have 17 and 25 taps with the
+    cut-off at the band edge.
+
+    Parameters
+    ----------
+    x:
+        Input vibration signal, at least ``128 * 2**n_levels`` samples, so the
+        narrowest band still keeps about 100 samples for the statistic.
+    fs:
+        Sampling frequency in Hz.
+    n_levels:
+        Number of binary splits; the narrowest band is ``fs / 2 / 2**n_levels``.
+
+    Returns
+    -------
+    dict
+        ``levels`` holds the level of each row.  ``kurtosis_grid``,
+        ``center_freq_grid`` and ``bandwidth_grid`` have one row per level and
+        columns uniform over 0..fs/2, so they can be drawn directly as an image.
+        ``best_band`` is the entry of ``bands`` with the highest kurtosis.
+
+    References
+    ----------
+    J. Antoni (2007), doi:10.1016/j.ymssp.2005.12.002.
     """
     fs = _validate_fs(fs)
     x_arr = _as_clean_1d(x)
     n_levels = int(n_levels)
     if n_levels < 1:
         raise ValueError("n_levels must be >= 1")
-    if x_arr.size < 16:
-        raise ValueError("x must contain at least 16 samples for kurtogram analysis")
+    min_samples = 128 * 2 ** n_levels
+    if x_arr.size < min_samples:
+        raise ValueError(
+            f"kurtogram with {n_levels} levels needs at least {min_samples} samples, got {x_arr.size}; "
+            "use fewer levels or a longer record"
+        )
 
-    nyq = 0.5 * fs
-    max_bins = 2 ** n_levels
-    kurtosis_grid = np.full((n_levels + 1, max_bins), np.nan, dtype=float)
-    center_grid = np.full_like(kurtosis_grid, np.nan)
-    bandwidth_grid = np.full_like(kurtosis_grid, np.nan)
-    bands: list[KurtogramBand] = []
-
+    x_ac = x_arr - np.mean(x_arr)
+    if np.ptp(x_arr) > 0.0:
+        x_ac = x_ac / np.std(x_ac)
+    halves, thirds = _split_filters(2, 16), _split_filters(3, 24)
+    rows: dict[float, list[float]] = {}
+    # Analytic root: a real narrow-band signal scores 1.5 times higher, which would favour level 0.
+    nodes = [signal.hilbert(x_ac)]
     for level in range(n_levels + 1):
-        n_bands = 2 ** level
-        bw = nyq / n_bands
-        starts = [i * bw for i in range(n_bands)]
-        candidates: list[tuple[int, float, float]] = [(i, low, low + bw) for i, low in enumerate(starts)]
+        rows[float(level)] = [_band_kurtosis(c) for c in nodes]
+        if level <= n_levels - 2:
+            rows[level + float(np.log2(3.0))] = [_band_kurtosis(q) for c in nodes for q in _split_band(c, thirds)]
+        if level < n_levels:
+            nodes = [q for c in nodes for q in _split_band(c, halves)]
 
-        if level > 0:
-            # Antoni's fast kurtogram uses a mixed binary/ternary partition.
-            # Add third-band candidates without changing grid dimensions.
-            third_bw = bw / 3.0
-            for i, low in enumerate(starts):
-                candidates.append((i, low, low + third_bw))
-                candidates.append((i, low + third_bw, low + 2.0 * third_bw))
-                candidates.append((i, low + 2.0 * third_bw, low + bw))
+    levels = sorted(rows)
+    n_columns = 3 * 2 ** n_levels  # a multiple of every row's band count
+    grids = np.empty((3, len(levels), n_columns))
+    bands: list[KurtogramBand] = []
+    for row, level in enumerate(levels):
+        bw = 0.5 * fs / len(rows[level])
+        row_bands = [
+            KurtogramBand(level, i, (i + 0.5) * bw, bw, i * bw, (i + 1) * bw, score)
+            for i, score in enumerate(rows[level])
+        ]
+        values = [[b.kurtosis, b.center_freq, b.bandwidth] for b in row_bands]
+        grids[:, row] = np.repeat(np.transpose(values), n_columns // len(row_bands), axis=1)
+        bands += row_bands
 
-        best_for_bin: dict[int, KurtogramBand] = {}
-        for band_index, f_low, f_high in candidates:
-            f_low = max(0.0, float(f_low))
-            f_high = min(float(f_high), np.nextafter(nyq, 0.0))
-            if f_high - f_low <= max(fs / x_arr.size, 1e-9):
-                continue
-            try:
-                sos = _band_sos(fs, (f_low, f_high), order=3)
-                y = _safe_zero_phase_filter(sos, x_arr - np.mean(x_arr))
-                env = np.abs(signal.hilbert(y))
-                score = _excess_kurtosis(env)
-            except (ValueError, FloatingPointError):
-                continue
-
-            band_obj = KurtogramBand(
-                level=level,
-                band_index=band_index,
-                center_freq=0.5 * (f_low + f_high),
-                bandwidth=f_high - f_low,
-                f_low=f_low,
-                f_high=f_high,
-                kurtosis=score,
-            )
-            bands.append(band_obj)
-            current = best_for_bin.get(band_index)
-            if current is None or score > current.kurtosis:
-                best_for_bin[band_index] = band_obj
-
-        for band_index, band_obj in best_for_bin.items():
-            kurtosis_grid[level, band_index] = band_obj.kurtosis
-            center_grid[level, band_index] = band_obj.center_freq
-            bandwidth_grid[level, band_index] = band_obj.bandwidth
-
-    if not bands:
-        raise ValueError("No valid kurtogram bands could be computed")
-    best = max(bands, key=lambda item: item.kurtosis)
     return {
-        "kurtosis_grid": kurtosis_grid,
-        "center_freq_grid": center_grid,
-        "bandwidth_grid": bandwidth_grid,
-        "best_band": best.as_dict(),
+        "levels": np.array(levels),
+        "kurtosis_grid": grids[0],
+        "center_freq_grid": grids[1],
+        "bandwidth_grid": grids[2],
+        "best_band": max(bands, key=lambda item: item.kurtosis).as_dict(),
         "bands": [band.as_dict() for band in bands],
         "fs": fs,
         "n_levels": n_levels,

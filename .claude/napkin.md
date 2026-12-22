@@ -15,8 +15,8 @@
    Do instead: push right after each commit.
 
 ## Domain Behavior Guardrails
-1. **[2026-12-22] `compute_fast_kurtogram` picks wrong bands and its test tolerance was loosened to pass**
-   Do instead: set the envelope band by hand until the kurtogram is reimplemented and the test is strict again.
+1. **[2026-12-22] On a nearly noise-free signal the kurtogram band misses the resonance, even with ideal filters**
+   Do instead: test kurtogram band location with realistic noise (0.15 of the impact peak) and check the fault line in every case.
 2. **[2026-12-22] `compute_cwt_scalogram` magnitude is not amplitude-calibrated (depends on frequency)**
    Do instead: normalise it before labelling a colour bar with g or mm/s.
 

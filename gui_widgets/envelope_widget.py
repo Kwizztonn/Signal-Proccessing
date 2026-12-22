@@ -50,7 +50,7 @@ class EnvelopeKurtogramWidget(QWidget):
         self.kurt_plot.setMenuEnabled(False)
         self.kurt_item = self.kurt_plot.getPlotItem()
         self.kurt_item.showGrid(x=True, y=True, alpha=0.2)
-        self.kurt_item.setLabel("bottom", "Band center frequency [Hz]")
+        self.kurt_item.setLabel("bottom", "Frequency [Hz]")
         self.kurt_item.setLabel("left", "Kurtogram level")
 
         self.env_plot = pg.PlotWidget(background="w")
@@ -199,17 +199,13 @@ class EnvelopeKurtogramWidget(QWidget):
 
     def _draw_kurtogram(self, state: dict, color_cfg: dict):
         K = np.asarray(state.get("kurtosis_grid", []), dtype=np.float64)
-        centers = np.asarray(state.get("center_freq_grid", []), dtype=np.float64)
         if K.size == 0:
             self._home_ranges["kurt"] = (0.0, 1.0, 0.0, 1.0)
             return
 
         plot_K = np.nan_to_num(K, nan=np.nanmin(K[np.isfinite(K)]) if np.any(np.isfinite(K)) else 0.0)
-        finite_centers = centers[np.isfinite(centers)]
-        if finite_centers.size:
-            x0, x1 = self._finite_range(finite_centers)
-        else:
-            x0, x1 = 0.0, float(state.get("fs", 2.0)) * 0.5
+        levels = np.asarray(state["levels"], dtype=np.float64)
+        x0, x1 = 0.0, float(state["fs"]) * 0.5
         y0, y1 = -0.5, float(K.shape[0]) - 0.5
 
         image = pg.ImageItem(axisOrder="row-major")
@@ -239,21 +235,22 @@ class EnvelopeKurtogramWidget(QWidget):
         try:
             f_low = float(best["f_low"])
             f_high = float(best["f_high"])
-            level = float(best.get("level", 0))
+            row = float(np.searchsorted(levels, best["level"]))
             center = 0.5 * (f_low + f_high)
             self.kurt_item.addItem(pg.InfiniteLine(center, angle=90, pen=pg.mkPen("r", width=1.5)))
-            self.kurt_item.addItem(pg.InfiniteLine(level, angle=0, pen=pg.mkPen("r", width=1.0, style=Qt.DashLine)))
+            self.kurt_item.addItem(pg.InfiniteLine(row, angle=0, pen=pg.mkPen("r", width=1.0, style=Qt.DashLine)))
             band = pg.LinearRegionItem(values=(f_low, f_high), orientation=pg.LinearRegionItem.Vertical, movable=False,
                                        brush=pg.mkBrush(255, 0, 0, 40), pen=pg.mkPen(255, 0, 0, 90))
             self.kurt_item.addItem(band)
             label = pg.TextItem(f"Best: {f_low:.0f}-{f_high:.0f} Hz\nK={float(best.get('kurtosis', 0.0)):.2f}", color="r", anchor=(0, 1))
-            label.setPos(center, min(y1, level + 0.4))
+            label.setPos(center, min(y1, row + 0.4))
             self.kurt_item.addItem(label)
         except Exception:
             pass
 
-        self.kurt_item.setLabel("bottom", "Band center frequency [Hz]")
+        self.kurt_item.setLabel("bottom", "Frequency [Hz]")
         self.kurt_item.setLabel("left", "Kurtogram level")
+        self.kurt_item.getAxis("left").setTicks([[(i, f"{v:.1f}") for i, v in enumerate(levels)]])
         self._home_ranges["kurt"] = (x0, x1, y0, y1)
 
     def _draw_envelope(self, state: dict, envelope_prefix: bool):

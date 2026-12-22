@@ -12,7 +12,7 @@ from PyQt6.QtWidgets import (
     QAbstractItemView, QTabWidget, QSpinBox, QSizePolicy, QProgressBar,
     QScrollArea, QGridLayout, QFrame, QGroupBox, QToolButton, QLineEdit,
     QDialog, QDialogButtonBox, QFormLayout, QColorDialog,
-    QTableWidget, QTableWidgetItem, QHeaderView,QSplitter, QStyle, QStyledItemDelegate
+    QTableWidget, QTableWidgetItem, QHeaderView, QSplitter
 )
 from PyQt6.QtGui import QPixmap, QPainter, QColor, QFont, QIcon
 
@@ -56,13 +56,6 @@ try:
 except Exception:
     pg = None
     _HAVE_PG = False
-
-try:
-    import pyqtgraph.opengl as gl
-    _HAVE_PG_GL = True
-except Exception:
-    gl = None
-    _HAVE_PG_GL = False
 
 # --- Matplotlib: export/report only ---
 import matplotlib
@@ -206,22 +199,9 @@ def normalize_output_type(output_type: str) -> str:
     return "Amplitude"
 
 
-def window_coherent_gain(w: np.ndarray) -> float:
-    w = np.asarray(w, dtype=np.float64)
-    return float(np.sum(w) / max(w.size, 1)) if w.size else 0.0
-
-
 def window_power(w: np.ndarray) -> float:
     w = np.asarray(w, dtype=np.float64)
     return float(np.sum(w * w))
-
-
-def window_enbw_hz(w: np.ndarray, fs: float) -> float:
-    w = np.asarray(w, dtype=np.float64)
-    s1 = float(np.sum(w))
-    if w.size == 0 or s1 == 0.0:
-        return np.nan
-    return float(fs) * float(np.sum(w * w)) / (s1 * s1)
 
 
 def one_sided_correction(nfft: int) -> np.ndarray:
@@ -777,7 +757,6 @@ def compute_order_map(
     S_order_linear = np.maximum(S_order_linear, 0.0)
 
     if str(scale).strip().lower() == "db":
-        eps = 1e-30
         S_order_out = convert_linear_to_db(S_order_linear, output_type)
     else:
         S_order_out = S_order_linear
@@ -872,24 +851,6 @@ def compute_order_tracking_spectrum(
     if return_metadata:
         return orders, amp_spectrum, amp_vs_rpm, meta
     return orders, amp_spectrum, amp_vs_rpm
-
-def compute_one_sided_amp_spectrum_from_segment(
-    segment: np.ndarray,
-    fs: float,
-    nfft: int,
-    amp_conv: str,
-    signal_kind: str,
-    output_type: str,
-    *,
-    window_kind: str = "periodic",
-):
-    """Backward-compatible wrapper for the shared one-sided spectrum kernel.
-
-    Supports Amplitude, Power (RMS²/line), PSD (unit²/Hz), and ASD
-    (unit/√Hz).  Kept under its historical name so existing call sites and
-    plug-ins continue to work.
-    """
-    return compute_spectrum_frame(segment, fs, nfft, amp_conv, signal_kind, output_type, window_kind=window_kind)
 
 def compute_avg_spectrum_from_signal(
     y: np.ndarray,
@@ -1275,6 +1236,132 @@ def read_signal_from_source(path: str, file_type: str, container_name: str, sign
     raise RuntimeError("Unknown file type.")
 
 
+def aggregate_duplicate_rpms(rpms: np.ndarray, spectra: np.ndarray):
+    """Average the spectra (one per row) that share an RPM; returns the sorted RPMs and their mean spectra."""
+    rpms = np.asarray(rpms, dtype=np.float64)
+    spectra = np.asarray(spectra, dtype=np.float64)
+
+    if rpms.size == 0 or spectra.size == 0:
+        return np.array([], dtype=np.float64), np.empty((0, 0), dtype=np.float64)
+
+    uniq, inverse = np.unique(rpms, return_inverse=True)
+    out = np.zeros((uniq.size, spectra.shape[1]), dtype=np.float64)
+    counts = np.zeros(uniq.size, dtype=np.float64)
+
+    for i, idx in enumerate(inverse):
+        out[idx] += spectra[i]
+        counts[idx] += 1.0
+
+    counts[counts <= 0.0] = 1.0
+    out /= counts[:, None]
+    return uniq, out
+
+
+def _show_hover_label(label, text: str, pos) -> None:
+    """Show `text` next to `pos` (pixels in the label's parent), kept inside the parent."""
+    area = label.parentWidget()
+    label.setText(text)
+    label.adjustSize()
+    label.move(
+        min(max(0, int(pos.x()) + 14), max(0, area.width() - label.width() - 4)),
+        min(max(0, int(pos.y()) + 14), max(0, area.height() - label.height() - 4)),
+    )
+    label.setVisible(True)
+    label.raise_()
+
+
+def _add_point_annotation(view, plot_item, annotations: list, ann: dict, label_pos, anchor, pen, z: int) -> None:
+    """Mark the point ann["x"], ann["y"] with ann["text"] and an × button, and append it to `annotations`."""
+    marker = pg.ScatterPlotItem(
+        [ann["x"]], [ann["y"]], symbol="o", size=8, pen=pen, brush=pg.mkBrush(255, 255, 255, 220)
+    )
+    marker.setZValue(z)
+    label = pg.TextItem(
+        html=(
+            "<div style='background: rgba(255,255,255,230); "
+            "border: 1px solid #666; padding: 2px 6px;'>"
+            f"{ann['text']}"
+            "</div>"
+        ),
+        anchor=anchor,
+    )
+    label.setPos(*label_pos)
+    label.setZValue(z + 1)
+    plot_item.addItem(marker)
+    plot_item.addItem(label)
+
+    btn = QToolButton(view.viewport())
+    btn.setText("×")
+    btn.setAutoRaise(True)
+    btn.setFixedSize(16, 16)
+    btn.setStyleSheet(
+        "QToolButton {"
+        "background: rgba(255,255,255,230);"
+        "border: 1px solid #666;"
+        "border-radius: 8px;"
+        "font-weight: bold;"
+        "padding: 0px;"
+        "}"
+    )
+    ann.update(marker=marker, label=label, close_btn=btn)
+    btn.clicked.connect(lambda _=False: _remove_point_annotation(plot_item, annotations, ann))
+    annotations.append(ann)
+    btn.show()
+    _place_annotation_buttons(view, [ann])
+
+
+def _remove_point_annotation(plot_item, annotations: list, ann: dict) -> None:
+    for item in (ann["marker"], ann["label"]):
+        try:
+            plot_item.removeItem(item)
+        except Exception:
+            pass
+    try:
+        ann["close_btn"].hide()
+        ann["close_btn"].deleteLater()
+    except Exception:
+        pass
+    if ann in annotations:
+        annotations.remove(ann)
+
+
+def _place_annotation_buttons(view, annotations: list) -> None:
+    """Move each × button to the top right corner of its label; hide it outside the plot."""
+    for ann in annotations:
+        btn = ann["close_btn"]
+        try:
+            corner = view.mapFromScene(ann["label"].sceneBoundingRect().topRight())
+            btn.move(int(corner.x()) - btn.width() // 2, int(corner.y()) - btn.height() // 2)
+            btn.raise_()
+            btn.setVisible(view.viewport().rect().adjusted(-20, -20, 20, 20).contains(corner))
+        except Exception:
+            btn.setVisible(False)
+
+
+def _export_annotations(annotations: list, *fields: str) -> list:
+    """The annotations at finite positions, reduced to x, y, text and `fields`."""
+    return [
+        {key: ann[key] for key in ("x", "y", "text", *fields)}
+        for ann in annotations
+        if np.isfinite([ann["x"], ann["y"]]).all()
+    ]
+
+
+def _draw_export_annotations(ax, annotations: list) -> None:
+    """Draw exported annotations on a matplotlib axis; the marker edge takes the colour of an order trace."""
+    offsets = [(8, 8), (8, -18), (20, 16), (-20, 10), (22, -22), (-22, -18), (32, 8), (-32, 8)]
+    for i, ann in enumerate(annotations):
+        edge, width = (np.array(ann["color"], dtype=np.float64) / 255.0, 1.0) if "color" in ann else ("red", 0.8)
+        ax.plot(
+            ann["x"], ann["y"], linestyle="None", marker="o", markersize=5, markerfacecolor="white",
+            markeredgecolor=edge, markeredgewidth=width, zorder=6,
+        )
+        ax.annotate(
+            ann["text"], xy=(ann["x"], ann["y"]), xytext=offsets[i % len(offsets)], textcoords="offset points",
+            fontsize=8, bbox=dict(facecolor="white", edgecolor="#666", alpha=0.9, boxstyle="round,pad=0.2"), zorder=7,
+        )
+
+
 class InteractivePlotWidget(QWidget):
     clicked = pyqtSignal()
     color_levels_changed = pyqtSignal(float, float)
@@ -1309,7 +1396,7 @@ class InteractivePlotWidget(QWidget):
         self.root.setContentsMargins(0, 0, 0, 0)
 
     def clear_plot(self):
-        self._clear_click_annotations()
+        self.clear_click_annotations()
 
         self.plot_state = None
         self.plot_key = None
@@ -1440,148 +1527,29 @@ class InteractivePlotWidget(QWidget):
                 return
 
             mp = self._view_box.mapSceneToView(pos)
-            text = f"({mp.x():.6g}, {mp.y():.6g})"
-            self.hover_label.setText(text)
-            self.hover_label.adjustSize()
-
-            local = self.mapFromGlobal(self.cursor().pos())
-            x = min(max(0, local.x() + 14), max(0, self.width() - self.hover_label.width() - 4))
-            y = min(max(0, local.y() + 14), max(0, self.height() - self.hover_label.height() - 4))
-            self.hover_label.move(x, y)
-            self.hover_label.setVisible(True)
-            self.hover_label.raise_()
+            _show_hover_label(self.hover_label, f"({mp.x():.6g}, {mp.y():.6g})", self.mapFromGlobal(self.cursor().pos()))
         except Exception:
             self.hover_label.setVisible(False)
-
-    def _clear_click_annotations(self):
-        for ann in self._click_annotations[:]:
-            self._remove_click_annotation(ann)
-
-    def _remove_click_annotation(self, ann):
-        try:
-            if self._plot_item is not None and ann.get("marker") is not None:
-                self._plot_item.removeItem(ann["marker"])
-        except Exception:
-            pass
-
-        try:
-            if self._plot_item is not None and ann.get("label") is not None:
-                self._plot_item.removeItem(ann["label"])
-        except Exception:
-            pass
-
-        try:
-            btn = ann.get("close_btn")
-            if btn is not None:
-                btn.hide()
-                btn.deleteLater()
-        except Exception:
-            pass
-
-        try:
-            self._click_annotations.remove(ann)
-        except ValueError:
-            pass
 
     def _add_click_annotation(self, x: float, y: float):
         if self._plot_item is None or self._plot_widget is None:
             return
-
-        marker = pg.ScatterPlotItem(
-            [x], [y],
-            symbol="o",
-            size=8,
-            pen=pg.mkPen((200, 40, 40), width=1.2),
-            brush=pg.mkBrush(255, 255, 255, 220),
+        _add_point_annotation(
+            self._plot_widget, self._plot_item, self._click_annotations,
+            {"x": float(x), "y": float(y), "text": f"({x:.6g}, {y:.6g})"},
+            label_pos=(x, y), anchor=(0, 1), pen=pg.mkPen((200, 40, 40), width=1.2), z=1000,
         )
-        marker.setZValue(1000)
-
-        html = (
-            "<div style='background: rgba(255,255,255,230); "
-            "border: 1px solid #666; padding: 2px 6px;'>"
-            f"({x:.6g}, {y:.6g})"
-            "</div>"
-        )
-        label = pg.TextItem(html=html, anchor=(0, 1))
-        label.setPos(x, y)
-        label.setZValue(1001)
-
-        self._plot_item.addItem(marker)
-        self._plot_item.addItem(label)
-
-        btn = QToolButton(self._plot_widget.viewport())
-        btn.setText("×")
-        btn.setAutoRaise(True)
-        btn.setFixedSize(16, 16)
-        btn.setStyleSheet(
-            "QToolButton {"
-            "background: rgba(255,255,255,230);"
-            "border: 1px solid #666;"
-            "border-radius: 8px;"
-            "font-weight: bold;"
-            "padding: 0px;"
-            "}"
-        )
-
-        ann = {
-            "x": float(x),
-            "y": float(y),
-            "marker": marker,
-            "label": label,
-            "close_btn": btn,
-        }
-
-        btn.clicked.connect(lambda _=False, a=ann: self._remove_click_annotation(a))
-
-        self._click_annotations.append(ann)
-        btn.show()
-        self._update_single_annotation_button(ann)
-
-    def _update_single_annotation_button(self, ann):
-        if self._plot_widget is None:
-            return
-
-        btn = ann.get("close_btn")
-        label = ann.get("label")
-        if btn is None or label is None:
-            return
-
-        try:
-            sr = label.sceneBoundingRect()
-            vp_pt = self._plot_widget.mapFromScene(sr.topRight())
-
-            x = int(vp_pt.x()) - btn.width() // 2
-            y = int(vp_pt.y()) - btn.height() // 2
-            btn.move(x, y)
-            btn.raise_()
-
-            viewport_rect = self._plot_widget.viewport().rect()
-            btn.setVisible(viewport_rect.adjusted(-20, -20, 20, 20).contains(vp_pt))
-        except Exception:
-            btn.setVisible(False)
 
     def _update_annotation_buttons(self, *args):
-        for ann in self._click_annotations[:]:
-            self._update_single_annotation_button(ann)
+        if self._plot_widget is not None:
+            _place_annotation_buttons(self._plot_widget, self._click_annotations)
 
     def clear_click_annotations(self):
-        self._clear_click_annotations()
+        for ann in self._click_annotations[:]:
+            _remove_point_annotation(self._plot_item, self._click_annotations, ann)
 
     def get_export_annotations(self):
-        out = []
-        for ann in self._click_annotations:
-            try:
-                x = float(ann["x"])
-                y = float(ann["y"])
-                if np.isfinite(x) and np.isfinite(y):
-                    out.append({
-                        "x": x,
-                        "y": y,
-                        "text": f"({x:.6g}, {y:.6g})"
-                    })
-            except Exception:
-                pass
-        return out
+        return _export_annotations(self._click_annotations)
 
     def resizeEvent(self, event):
         super().resizeEvent(event)
@@ -1608,15 +1576,6 @@ class InteractivePlotWidget(QWidget):
             y1 + padding * dy,
         )
 
-    def store_home_view(self):
-        if self._view_box is None:
-            return
-        try:
-            xr, yr = self._view_box.viewRange()
-            self._home_range = (xr[0], xr[1], yr[0], yr[1])
-        except Exception:
-            pass
-
     def reset_view(self):
         if self._view_box is None or self._home_range is None:
             return
@@ -1636,29 +1595,6 @@ class InteractivePlotWidget(QWidget):
     @staticmethod
     def _safe_pen():
         return pg.mkPen((35, 110, 210), width=1)
-
-    @staticmethod
-    def _state_y_bounds(state: dict):
-        if state["kind"] in ("time", "avg"):
-            all_y = []
-            for s in state.get("series", []):
-                y = np.asarray(s["y"], dtype=np.float64)
-                y = y[np.isfinite(y)]
-                if y.size:
-                    all_y.append((float(np.min(y)), float(np.max(y))))
-            if not all_y:
-                return -1.0, 1.0
-            return min(v[0] for v in all_y), max(v[1] for v in all_y)
-
-        S = np.asarray(state["S"], dtype=np.float64)
-        S = S[np.isfinite(S)]
-        if S.size == 0:
-            return 0.0, 1.0
-        return float(np.min(S)), float(np.max(S))
-
-    @staticmethod
-    def _pg_colormap(name: str, reverse: bool = False):
-        return get_pg_colormap(name, reverse=reverse)
 
     def _on_colorbar_levels_changed(self, *_):
         if self._suspend_colorbar_sync or self._color_bar is None:
@@ -1703,7 +1639,7 @@ class InteractivePlotWidget(QWidget):
             raise RuntimeError(
                 "Waterfall states must be rendered with WaterfallPlotWidget, "
                 "not InteractivePlotWidget. "
-                "Use WaterfallMiniWidget / WaterfallDetailWidget for waterfall plots."
+                "Use WaterfallDetailWidget for waterfall plots."
             )
 
         if kind in ("time", "avg"):
@@ -1838,53 +1774,6 @@ class InteractivePlotWidget(QWidget):
                 pass
 
         self._set_home_range(x0, x1, y0, y1, padding=0.0)
-
-
-class WaterfallSetupDialog(QDialog):
-    def __init__(self, channel_names, parent=None, rpm_guess="", acc_guess=""):
-        super().__init__(parent)
-        self.setWindowTitle("Waterfall setup")
-        self.setModal(True)
-
-        self.cmb_rpm = QComboBox()
-        self.cmb_acc = QComboBox()
-        self.cmb_filter_target = QComboBox()
-        self.cmb_filter_target.addItems(["None", "Acceleration", "RPM", "Both"])
-        self.chk_open_3d = QCheckBox("Open 3D waterfall in separate window after plotting")
-        self.chk_open_3d.setChecked(False)
-
-        self.cmb_rpm.addItems(channel_names)
-        self.cmb_acc.addItems(channel_names)
-
-        if rpm_guess and rpm_guess in channel_names:
-            self.cmb_rpm.setCurrentText(rpm_guess)
-        if acc_guess and acc_guess in channel_names:
-            self.cmb_acc.setCurrentText(acc_guess)
-
-        form = QFormLayout(self)
-        form.addRow("RPM channel:", self.cmb_rpm)
-        form.addRow("Acceleration channel:", self.cmb_acc)
-        form.addRow("Apply Butterworth filter to:", self.cmb_filter_target)
-        form.addRow("", self.chk_open_3d)
-
-        buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel)
-        buttons.accepted.connect(self._accept)
-        buttons.rejected.connect(self.reject)
-        form.addRow(buttons)
-
-    def _accept(self):
-        if self.cmb_rpm.currentText().strip() == self.cmb_acc.currentText().strip():
-            QMessageBox.warning(self, "Selection", "RPM and acceleration channels must be different.")
-            return
-        self.accept()
-
-    def values(self):
-        return {
-            "rpm_name": self.cmb_rpm.currentText().strip(),
-            "acc_name": self.cmb_acc.currentText().strip(),
-            "filter_target": self.cmb_filter_target.currentText().strip(),
-            "open_3d": self.chk_open_3d.isChecked(),
-        }
 
 
 class BandEditorDialog(QDialog):
@@ -2972,17 +2861,6 @@ class WaterfallPlotWidget(QWidget):
         dlg.raise_()
         dlg.activateWindow()
 
-    def _waterfall_color_data(self):
-        for arr in (getattr(self, "_display_S", None), getattr(self, "S", None), getattr(self, "S_full_display", None)):
-            if arr is None:
-                continue
-            data = np.asarray(arr, dtype=np.float64)
-            if data.size:
-                valid = data[np.isfinite(data)]
-                if valid.size:
-                    return valid
-        return np.array([], dtype=np.float64)
-
     def apply_waterfall_display_settings(self, settings: dict):
         settings = dict(settings or {})
         merged = dict(getattr(self, "waterfall_display_settings", {}))
@@ -3108,32 +2986,11 @@ class WaterfallPlotWidget(QWidget):
             pass
 
     @staticmethod
-    def _aggregate_duplicate_rpms(rpms: np.ndarray, spectra: np.ndarray):
-        rpms = np.asarray(rpms, dtype=np.float64)
-        spectra = np.asarray(spectra, dtype=np.float64)
-
-        if rpms.size == 0 or spectra.size == 0:
-            return np.array([], dtype=np.float64), np.empty((0, 0), dtype=np.float64)
-
-        uniq, inverse = np.unique(rpms, return_inverse=True)
-        out = np.zeros((uniq.size, spectra.shape[1]), dtype=np.float64)
-        counts = np.zeros(uniq.size, dtype=np.float64)
-
-        for i, idx in enumerate(inverse):
-            out[idx] += spectra[i]
-            counts[idx] += 1.0
-
-        counts[counts <= 0.0] = 1.0
-        out /= counts[:, None]
-        return uniq, out
-
-    @staticmethod
     def _convert_waterfall_scale(S_linear: np.ndarray, output_type: str, scale: str) -> np.ndarray:
         S_linear = np.asarray(S_linear, dtype=np.float64)
         if str(scale).strip().lower() != "db":
             return S_linear
 
-        eps = 1e-20
         return convert_linear_to_db(S_linear, output_type)
 
     def _debug_zoom_state(self, tag="zoom"):
@@ -3226,7 +3083,7 @@ class WaterfallPlotWidget(QWidget):
                                            view_r_lo: float, view_r_hi: float,
                                            pad_frac_f: float = 0.05,
                                            pad_frac_r: float = 0.08):
-        rpms_u, spectra_u = self._aggregate_duplicate_rpms(self.frame_rpms, self.frame_spectra_linear)
+        rpms_u, spectra_u = aggregate_duplicate_rpms(self.frame_rpms, self.frame_spectra_linear)
         freqs_u = np.asarray(self.freqs_analysis, dtype=np.float64)
 
         if rpms_u.size < 2 or spectra_u.size == 0 or freqs_u.size < 2:
@@ -3429,14 +3286,6 @@ class WaterfallPlotWidget(QWidget):
         span = max(self.freq_max - self.freq_min, 1e-12)
         return float(np.clip(x_value, self.freq_min + 0.02 * span, self.freq_max - 0.02 * span))
 
-    def _ann_html(self, text: str) -> str:
-        return (
-            "<div style='background: rgba(255,255,255,230); "
-            "border: 1px solid #666; padding: 2px 6px;'>"
-            f"{text}"
-            "</div>"
-        )
-
     def _annotation_templates(self):
         return [
             {"dx": 0.012, "dy": 0.030, "anchor": (0, 1)},
@@ -3528,19 +3377,7 @@ class WaterfallPlotWidget(QWidget):
                 return
 
             mp = vb.mapSceneToView(pos)
-            text = f"({mp.x():.6g}, {mp.y():.6g})"
-            self.upper_hover_label.setText(text)
-            self.upper_hover_label.adjustSize()
-
-            vp = self.upper.mapFromScene(pos)
-            x = min(max(0, int(vp.x()) + 14),
-                    max(0, self.upper.viewport().width() - self.upper_hover_label.width() - 4))
-            y = min(max(0, int(vp.y()) + 14),
-                    max(0, self.upper.viewport().height() - self.upper_hover_label.height() - 4))
-
-            self.upper_hover_label.move(x, y)
-            self.upper_hover_label.setVisible(True)
-            self.upper_hover_label.raise_()
+            _show_hover_label(self.upper_hover_label, f"({mp.x():.6g}, {mp.y():.6g})", self.upper.mapFromScene(pos))
         except Exception:
             self.upper_hover_label.setVisible(False)
 
@@ -3568,18 +3405,7 @@ class WaterfallPlotWidget(QWidget):
             else:
                 text = f"{info['order']:.2f}x | ({info['x']:.6g}, {info['y']:.6g})"
 
-            self.lower_hover_label.setText(text)
-            self.lower_hover_label.adjustSize()
-
-            vp = self.lower.mapFromScene(pos)
-            x = min(max(0, int(vp.x()) + 14),
-                    max(0, self.lower.viewport().width() - self.lower_hover_label.width() - 4))
-            y = min(max(0, int(vp.y()) + 14),
-                    max(0, self.lower.viewport().height() - self.lower_hover_label.height() - 4))
-
-            self.lower_hover_label.move(x, y)
-            self.lower_hover_label.setVisible(True)
-            self.lower_hover_label.raise_()
+            _show_hover_label(self.lower_hover_label, text, self.lower.mapFromScene(pos))
         except Exception:
             self.lower_hover_label.setVisible(False)
 
@@ -3624,123 +3450,25 @@ class WaterfallPlotWidget(QWidget):
 
         return best
 
-    def _clear_upper_click_annotations(self):
-        for ann in self._upper_click_annotations[:]:
-            self._remove_upper_click_annotation(ann)
-
     def _clear_lower_click_annotations(self):
         for ann in self._lower_click_annotations[:]:
-            self._remove_lower_click_annotation(ann)
+            _remove_point_annotation(self.lower_item, self._lower_click_annotations, ann)
 
     def clear_click_annotations(self):
-        self._clear_upper_click_annotations()
+        for ann in self._upper_click_annotations[:]:
+            _remove_point_annotation(self.upper_item, self._upper_click_annotations, ann)
         self._clear_lower_click_annotations()
-
-    def _remove_upper_click_annotation(self, ann):
-        try:
-            if ann.get("marker") is not None:
-                self.upper_item.removeItem(ann["marker"])
-        except Exception:
-            pass
-
-        try:
-            if ann.get("label") is not None:
-                self.upper_item.removeItem(ann["label"])
-        except Exception:
-            pass
-
-        try:
-            btn = ann.get("close_btn")
-            if btn is not None:
-                btn.hide()
-                btn.deleteLater()
-        except Exception:
-            pass
-
-        try:
-            self._upper_click_annotations.remove(ann)
-        except ValueError:
-            pass
-
-    def _remove_lower_click_annotation(self, ann):
-        try:
-            if ann.get("marker") is not None:
-                self.lower_item.removeItem(ann["marker"])
-        except Exception:
-            pass
-
-        try:
-            if ann.get("label") is not None:
-                self.lower_item.removeItem(ann["label"])
-        except Exception:
-            pass
-
-        try:
-            btn = ann.get("close_btn")
-            if btn is not None:
-                btn.hide()
-                btn.deleteLater()
-        except Exception:
-            pass
-
-        try:
-            self._lower_click_annotations.remove(ann)
-        except ValueError:
-            pass
 
     def _add_upper_click_annotation(self, x: float, y: float):
         x_span = max(self.freq_max - self.freq_min, 1e-12)
         y_span = max(self.rpm_max - self.rpm_min, 1e-12)
         layout = self._choose_annotation_layout(self._upper_click_annotations, x, y, x_span, y_span)
-
-        marker = pg.ScatterPlotItem(
-            [x], [y],
-            symbol="o",
-            size=8,
-            pen=pg.mkPen((200, 40, 40), width=1.2),
-            brush=pg.mkBrush(255, 255, 255, 220),
+        _add_point_annotation(
+            self.upper, self.upper_item, self._upper_click_annotations,
+            {"x": float(x), "y": float(y), "text": f"({x:.6g}, {y:.6g})"},
+            label_pos=(layout["label_x"], layout["label_y"]), anchor=layout["anchor"],
+            pen=pg.mkPen((200, 40, 40), width=1.2), z=2000,
         )
-        marker.setZValue(2000)
-
-        label = pg.TextItem(
-            html=self._ann_html(f"({x:.6g}, {y:.6g})"),
-            anchor=layout["anchor"]
-        )
-        label.setPos(layout["label_x"], layout["label_y"])
-        label.setZValue(2001)
-
-        self.upper_item.addItem(marker)
-        self.upper_item.addItem(label)
-
-        btn = QToolButton(self.upper.viewport())
-        btn.setText("×")
-        btn.setAutoRaise(True)
-        btn.setFixedSize(16, 16)
-        btn.setStyleSheet(
-            "QToolButton {"
-            "background: rgba(255,255,255,230);"
-            "border: 1px solid #666;"
-            "border-radius: 8px;"
-            "font-weight: bold;"
-            "padding: 0px;"
-            "}"
-        )
-
-        ann = {
-            "x": float(x),
-            "y": float(y),
-            "label_x": float(layout["label_x"]),
-            "label_y": float(layout["label_y"]),
-            "marker": marker,
-            "label": label,
-            "close_btn": btn,
-        }
-
-        btn.clicked.connect(lambda _=False, a=ann: self._remove_upper_click_annotation(a))
-        self._upper_click_annotations.append(ann)
-
-        btn.show()
-        self._update_single_upper_annotation_button(ann)
 
     def _add_lower_click_annotation(self, x: float, y: float, order_value: float, color):
         lower_finite = self.S[np.isfinite(self.S)]
@@ -3750,107 +3478,21 @@ class WaterfallPlotWidget(QWidget):
         y_span = max(y1 - y0, 1e-12)
 
         layout = self._choose_annotation_layout(self._lower_click_annotations, x, y, x_span, y_span)
-
-        marker = pg.ScatterPlotItem(
-            [x], [y],
-            symbol="o",
-            size=8,
-            pen=pg.mkPen(color, width=1.5),
-            brush=pg.mkBrush(255, 255, 255, 220),
+        _add_point_annotation(
+            self.lower, self.lower_item, self._lower_click_annotations,
+            {
+                "x": float(x), "y": float(y), "order": float(order_value), "color": color,
+                "text": f"{order_value:.2f}x | ({x:.6g}, {y:.6g})",
+            },
+            label_pos=(layout["label_x"], layout["label_y"]), anchor=layout["anchor"],
+            pen=pg.mkPen(color, width=1.5), z=2000,
         )
-        marker.setZValue(2000)
-
-        text = f"{order_value:.2f}x | ({x:.6g}, {y:.6g})"
-        label = pg.TextItem(
-            html=self._ann_html(text),
-            anchor=layout["anchor"]
-        )
-        label.setPos(layout["label_x"], layout["label_y"])
-        label.setZValue(2001)
-
-        self.lower_item.addItem(marker)
-        self.lower_item.addItem(label)
-
-        btn = QToolButton(self.lower.viewport())
-        btn.setText("×")
-        btn.setAutoRaise(True)
-        btn.setFixedSize(16, 16)
-        btn.setStyleSheet(
-            "QToolButton {"
-            "background: rgba(255,255,255,230);"
-            "border: 1px solid #666;"
-            "border-radius: 8px;"
-            "font-weight: bold;"
-            "padding: 0px;"
-            "}"
-        )
-
-        ann = {
-            "x": float(x),
-            "y": float(y),
-            "order": float(order_value),
-            "text": text,
-            "color": color,
-            "label_x": float(layout["label_x"]),
-            "label_y": float(layout["label_y"]),
-            "marker": marker,
-            "label": label,
-            "close_btn": btn,
-        }
-
-        btn.clicked.connect(lambda _=False, a=ann: self._remove_lower_click_annotation(a))
-        self._lower_click_annotations.append(ann)
-
-        btn.show()
-        self._update_single_lower_annotation_button(ann)
-
-    def _update_single_upper_annotation_button(self, ann):
-        btn = ann.get("close_btn")
-        label = ann.get("label")
-        if btn is None or label is None:
-            return
-
-        try:
-            sr = label.sceneBoundingRect()
-            vp_pt = self.upper.mapFromScene(sr.topRight())
-
-            x = int(vp_pt.x()) - btn.width() // 2
-            y = int(vp_pt.y()) - btn.height() // 2
-            btn.move(x, y)
-            btn.raise_()
-
-            viewport_rect = self.upper.viewport().rect()
-            btn.setVisible(viewport_rect.adjusted(-20, -20, 20, 20).contains(vp_pt))
-        except Exception:
-            btn.setVisible(False)
-
-    def _update_single_lower_annotation_button(self, ann):
-        btn = ann.get("close_btn")
-        label = ann.get("label")
-        if btn is None or label is None:
-            return
-
-        try:
-            sr = label.sceneBoundingRect()
-            vp_pt = self.lower.mapFromScene(sr.topRight())
-
-            x = int(vp_pt.x()) - btn.width() // 2
-            y = int(vp_pt.y()) - btn.height() // 2
-            btn.move(x, y)
-            btn.raise_()
-
-            viewport_rect = self.lower.viewport().rect()
-            btn.setVisible(viewport_rect.adjusted(-20, -20, 20, 20).contains(vp_pt))
-        except Exception:
-            btn.setVisible(False)
 
     def _update_upper_annotation_buttons(self, *args):
-        for ann in self._upper_click_annotations[:]:
-            self._update_single_upper_annotation_button(ann)
+        _place_annotation_buttons(self.upper, self._upper_click_annotations)
 
     def _update_lower_annotation_buttons(self, *args):
-        for ann in self._lower_click_annotations[:]:
-            self._update_single_lower_annotation_button(ann)
+        _place_annotation_buttons(self.lower, self._lower_click_annotations)
 
     def resizeEvent(self, event):
         super().resizeEvent(event)
@@ -3906,39 +3548,10 @@ class WaterfallPlotWidget(QWidget):
         self.clear_click_annotations()
 
     def get_export_annotations(self):
-        out = []
-        for ann in self._upper_click_annotations:
-            try:
-                x = float(ann["x"])
-                y = float(ann["y"])
-                if np.isfinite(x) and np.isfinite(y):
-                    out.append({
-                        "x": x,
-                        "y": y,
-                        "text": f"({x:.6g}, {y:.6g})",
-                    })
-            except Exception:
-                pass
-        return out
+        return _export_annotations(self._upper_click_annotations)
 
     def get_export_lower_annotations(self):
-        out = []
-        for ann in self._lower_click_annotations:
-            try:
-                x = float(ann["x"])
-                y = float(ann["y"])
-                order_value = float(ann["order"])
-                if np.isfinite(x) and np.isfinite(y):
-                    out.append({
-                        "x": x,
-                        "y": y,
-                        "order": order_value,
-                        "text": ann.get("text", f"{order_value:.2f}x | ({x:.6g}, {y:.6g})"),
-                        "color": ann.get("color", (200, 40, 40)),
-                    })
-            except Exception:
-                pass
-        return out
+        return _export_annotations(self._lower_click_annotations, "order", "color")
 
     def clear_cursors(self):
         self._clear_lower_click_annotations()
@@ -4501,8 +4114,8 @@ class WaterfallPlotWidget(QWidget):
             self._add_lower_click_annotation(
                 ann["x"],
                 ann["y"],
-                ann.get("order", 0.0),
-                ann.get("color", (200, 40, 40)),
+                ann["order"],
+                ann["color"],
             )
 
         self._update_upper_annotation_buttons()
@@ -4516,221 +4129,6 @@ class WaterfallPlotWidget(QWidget):
         self._last_viewport_signature = None
         if not self.mini:
             self._visible_reinterp_timer.start()
-
-
-class TimeDomainZoomFFTWidget(QWidget):
-    clicked = pyqtSignal()
-    color_levels_changed = pyqtSignal(float, float)
-    color_levels_change_finished = pyqtSignal(float, float)
-
-    def __init__(self, mini=False, parent=None):
-        super().__init__(parent)
-        self.mini = bool(mini)
-        self.plot_state = None
-        self.plot_key = None
-
-        self.upper = InteractivePlotWidget(mini=mini)
-        self.upper.clicked.connect(self.clicked.emit)
-
-        self.lbl_zoom_fft = QLabel("Visible time window FFT: -")
-        self.lbl_zoom_fft.setStyleSheet("color: #444;")
-        self.lbl_zoom_fft.setWordWrap(True)
-
-        self.lower = InteractivePlotWidget(mini=mini)
-        self.lower.clicked.connect(self.clicked.emit)
-
-        lay = QVBoxLayout(self)
-        lay.setContentsMargins(0, 0, 0, 0)
-        lay.addWidget(self.upper, 3)
-        lay.addWidget(self.lbl_zoom_fft)
-        lay.addWidget(self.lower, 2)
-
-        self._range_timer = QTimer(self)
-        self._range_timer.setSingleShot(True)
-        self._range_timer.setInterval(120)
-        self._range_timer.timeout.connect(self._update_zoom_fft_from_view)
-
-        self._connected_upper_vb = None
-        self._time_signal = np.array([], dtype=np.float64)
-        self._time_axis = np.array([], dtype=np.float64)
-        self._fft_cfg = {}
-        self._lower_export_data = None
-
-    def _connect_upper_viewbox(self):
-        vb = self.upper.get_view_box()
-        if vb is self._connected_upper_vb:
-            return
-
-        if self._connected_upper_vb is not None:
-            try:
-                self._connected_upper_vb.sigRangeChanged.disconnect(self._on_upper_range_changed)
-            except Exception:
-                pass
-
-        self._connected_upper_vb = vb
-        if vb is not None:
-            try:
-                vb.sigRangeChanged.connect(self._on_upper_range_changed)
-            except Exception:
-                pass
-
-    def _on_upper_range_changed(self, *_):
-        self._range_timer.start()
-
-    def set_rect_zoom_active(self, active: bool):
-        for canvas in (getattr(self, "upper", None), getattr(self, "lower", None)):
-            if canvas is None or not _qt_alive(canvas):
-                continue
-            try:
-                canvas.set_rect_zoom_active(active)
-            except RuntimeError:
-                continue
-
-    def zoom_axes(self, factor: float):
-        self.upper.zoom_axes(factor)
-        self.lower.zoom_axes(factor)
-
-    def reset_view(self):
-        self.upper.reset_view()
-        self.lower.reset_view()
-        self._update_zoom_fft_from_view()
-
-    def clear_click_annotations(self):
-        self.upper.clear_click_annotations()
-        self.lower.clear_click_annotations()
-
-    def get_export_annotations(self):
-        return self.upper.get_export_annotations()
-
-    def get_export_lower_annotations(self):
-        return self.lower.get_export_annotations()
-
-    def get_zoom_fft_export_data(self):
-        return dict(self._lower_export_data) if isinstance(self._lower_export_data, dict) else None
-
-    def set_state(self, state: dict, color_cfg=None, preserve_view=False, preserve_annotations=False):
-        self.plot_state = state
-        self.plot_key = state["key"]
-        self._time_signal = np.asarray(state.get("time_signal", state["series"][0]["y"]), dtype=np.float64)
-        self._time_axis = np.asarray(state.get("time_axis", state["series"][0]["x"]), dtype=np.float64)
-        self._fft_cfg = dict(state.get("fft_zoom_cfg", {}))
-
-        self.upper.set_state(
-            state,
-            color_cfg=color_cfg,
-            preserve_view=preserve_view,
-            preserve_annotations=preserve_annotations,
-        )
-        self._connect_upper_viewbox()
-        self._update_zoom_fft_from_view()
-
-    def _selected_time_window(self):
-        if self._time_axis.size == 0 or self._time_signal.size == 0:
-            return None
-
-        xr = self.upper.get_view_range()
-        if xr is None:
-            x0 = float(self._time_axis[0])
-            x1 = float(self._time_axis[-1])
-        else:
-            x0, x1 = xr[0]
-
-        if x1 < x0:
-            x0, x1 = x1, x0
-
-        lo = float(self._time_axis[0])
-        hi = float(self._time_axis[-1])
-        x0 = float(np.clip(x0, lo, hi))
-        x1 = float(np.clip(x1, lo, hi))
-
-        if x1 <= x0:
-            x0 = lo
-            x1 = hi
-
-        i0 = int(np.searchsorted(self._time_axis, x0, side="left"))
-        i1 = int(np.searchsorted(self._time_axis, x1, side="right"))
-        i0 = max(0, min(i0, self._time_signal.size - 1))
-        i1 = max(i0 + 1, min(i1, self._time_signal.size))
-
-        return x0, x1, i0, i1
-
-    def _update_zoom_fft_from_view(self):
-        self._lower_export_data = None
-
-        if self._time_signal.size == 0 or self._time_axis.size == 0:
-            self.lbl_zoom_fft.setText("Visible time window FFT: -")
-            self.lower.clear_plot()
-            return
-
-        win = self._selected_time_window()
-        if win is None:
-            self.lbl_zoom_fft.setText("Visible time window FFT: -")
-            self.lower.clear_plot()
-            return
-
-        x0, x1, i0, i1 = win
-        y_sel = np.asarray(self._time_signal[i0:i1], dtype=np.float64)
-        if y_sel.size < 2:
-            self.lbl_zoom_fft.setText("Visible time window FFT: selected region is too short.")
-            self.lower.clear_plot()
-            return
-
-        fs = float(self.plot_state.get("fs", 1.0))
-        nfft = int(self._fft_cfg.get("nfft", 1024))
-        overlap_pct = float(self._fft_cfg.get("overlap_pct", 67.0))
-        out_type = str(self._fft_cfg.get("out_type", "Amplitude"))
-        scale = str(self._fft_cfg.get("scale", "Linear"))
-        amp_conv = str(self._fft_cfg.get("amp_conv", "RMS"))
-        signal_kind = str(self._fft_cfg.get("signal_kind", "acc"))
-        _, unit_lbl = get_amp_conv_factor_label(amp_conv, signal_kind)
-        ylabel = build_spectrum_ylabel(out_type, scale, unit_lbl)
-
-        freqs, spec = compute_avg_spectrum_from_signal(
-            y=y_sel,
-            fs=fs,
-            nfft=nfft,
-            overlap_pct=overlap_pct,
-            output_type=out_type,
-            scale=scale,
-            amp_conv=amp_conv,
-            signal_kind=signal_kind,
-            window_kind=str(self._fft_cfg.get("window_kind", "periodic")),
-        )
-
-        if freqs.size == 0 or spec.size == 0:
-            self.lbl_zoom_fft.setText("Visible time window FFT: selected region is empty.")
-            self.lower.clear_plot()
-            return
-
-        dt = max(0.0, float(x1 - x0))
-        title = (
-            f"Visible time window FFT | t=[{x0:.6g}, {x1:.6g}] s | Δt={dt:.6g} s | "
-            f"samples={y_sel.size} | NFFT={nfft} | Overlap={overlap_pct:.1f}%"
-        )
-        self.lbl_zoom_fft.setText(title)
-
-        lower_state = {
-            "key": f"{self.plot_key}|visible_fft",
-            "kind": "avg",
-            "name": f"{self.plot_state.get('name', 'signal')} | Visible FFT",
-            "short_title": "Visible time window FFT",
-            "title": title,
-            "xlabel": "Frequency (Hz)",
-            "ylabel": ylabel,
-            "grid": True,
-            "series": [{"x": freqs, "y": spec, "label": "Visible time window FFT"}],
-            "stats_text": "",
-        }
-        self.lower.set_state(lower_state, preserve_view=False, preserve_annotations=False)
-
-        self._lower_export_data = {
-            "freqs": np.asarray(freqs, dtype=np.float64),
-            "spec": np.asarray(spec, dtype=np.float64),
-            "xlabel": "Frequency (Hz)",
-            "ylabel": ylabel,
-            "title": title,
-            "window": (float(x0), float(x1)),
-        }
 
 
 class PlotMiniWidget(QFrame):
@@ -5041,64 +4439,6 @@ class WaterfallDetailWidget(QWidget):
         self.activated.emit(self.canvas, self.plot_key)
 
 
-class WaterfallMiniWidget(QFrame):
-    """Mini preview card for waterfall states.
-
-    Mirrors the public API of PlotMiniWidget (same signals, same buttons) but
-    its canvas is a WaterfallPlotWidget(mini=True) so that waterfall state
-    dicts — which carry rpms/frame_rpms instead of times — are rendered with
-    the correct widget.  Required because feeding a waterfall state into
-    InteractivePlotWidget.set_state crashes with KeyError: 'times'.
-    """
-    request_open = pyqtSignal(str)
-    request_large = pyqtSignal(str)
-    request_close = pyqtSignal(str)
-    activated = pyqtSignal(object, str)
-
-    def __init__(self, state: dict):
-        super().__init__()
-        self.state = state
-        self.plot_key = state["key"]
-
-        self.setFrameShape(QFrame.Shape.StyledPanel)
-        self.setFrameShadow(QFrame.Shadow.Raised)
-
-        self.lbl = QLabel(state.get("short_title", self.plot_key))
-        self.lbl.setStyleSheet("font-weight: bold;")
-
-        self.btn_open = QPushButton("Open Large")
-        self.btn_close = QPushButton("Close")
-        self.btn_open.setFixedWidth(95)
-        self.btn_close.setFixedWidth(70)
-
-        self.canvas = WaterfallPlotWidget(mini=True)
-        self.canvas.setMinimumHeight(160)
-
-        top = QHBoxLayout()
-        top.addWidget(self.lbl, 1)
-        top.addWidget(self.btn_open)
-        top.addWidget(self.btn_close)
-
-        lay = QVBoxLayout(self)
-        lay.setContentsMargins(6, 6, 6, 6)
-        lay.addLayout(top)
-        lay.addWidget(self.canvas)
-
-        self.btn_open.clicked.connect(lambda: self.request_large.emit(self.plot_key))
-        self.btn_close.clicked.connect(lambda: self.request_close.emit(self.plot_key))
-        self.canvas.clicked.connect(self._on_canvas_clicked)
-
-    def _on_canvas_clicked(self):
-        self.activated.emit(self.canvas, self.plot_key)
-        self.request_open.emit(self.plot_key)
-
-    def set_selected(self, selected: bool):
-        if selected:
-            self.setStyleSheet("QFrame { border: 2px solid #D71920; }")
-        else:
-            self.setStyleSheet("")
-
-
 class FileOpenWorker(QObject):
     finished = pyqtSignal(object)
     error = pyqtSignal(str)
@@ -5211,42 +4551,6 @@ class PlotWorker(QObject):
 
     def _prep_signal(self, y: np.ndarray) -> np.ndarray:
         return self._prep_signal_with_fs(y, float(self.cfg["fs"]))
-
-    def _prep_paired_signals(self, a: np.ndarray, b: np.ndarray):
-        fs = float(self.cfg["fs"])
-        crop = bool(self.cfg["crop"])
-        t0 = float(self.cfg["t0"])
-        t1 = float(self.cfg["t1"])
-        skip_first = bool(self.cfg["skip_first"])
-
-        a = np.asarray(a)
-        b = np.asarray(b)
-
-        if skip_first:
-            if a.size > 0:
-                a = a[1:]
-            if b.size > 0:
-                b = b[1:]
-
-        n = min(int(a.size), int(b.size))
-        if n <= 0:
-            raise RuntimeError("RPM and acceleration signals are empty after preprocessing.")
-        a = a[:n]
-        b = b[:n]
-
-        if crop:
-            i0 = max(0, int(np.floor(t0 * fs)))
-            i1 = min(n, int(np.ceil(t1 * fs)))
-            if i0 >= n:
-                raise ValueError("Start time exceeds signal length.")
-            if i1 <= i0:
-                raise ValueError("End time must be greater than start time.")
-            a = a[i0:i1]
-            b = b[i0:i1]
-
-        a = np.nan_to_num(a, nan=0.0, posinf=0.0, neginf=0.0).astype(np.float64, copy=False)
-        b = np.nan_to_num(b, nan=0.0, posinf=0.0, neginf=0.0).astype(np.float64, copy=False)
-        return a, b
 
     def _time_stats_text(self, name: str, y: np.ndarray, signal_kind: str) -> str:
         unit = self._signal_unit_short(signal_kind)
@@ -5458,72 +4762,12 @@ class PlotWorker(QObject):
 
 
 
-    def _compute_frame_rpm_label(self, rpm_window: np.ndarray, window: np.ndarray, method: str) -> float:
-        """Assign a single RPM to one FFT frame.
-
-        Methods
-        -------
-        Median in window
-            Robust against spikes, but not tied to FFT weighting.
-        Center sample
-            Uses the RPM at the frame center.
-        Window-weighted (Hanning)
-            Uses the same Hann/Hanning window as the FFT, so the RPM label
-            matches the effective weighting of the samples inside the frame.
-            This is generally the most physical choice for ramp/run-up data.
-        """
-        rpm_window = np.asarray(rpm_window, dtype=np.float64)
-        window = np.asarray(window, dtype=np.float64)
-        finite = np.isfinite(rpm_window)
-        if not np.any(finite):
-            return np.nan
-
-        finite_r = rpm_window[finite]
-        method = str(method).strip()
-
-        if method == "Center sample":
-            center_idx = int(np.clip(rpm_window.size // 2, 0, rpm_window.size - 1))
-            center_value = float(rpm_window[center_idx])
-            if np.isfinite(center_value):
-                return center_value
-            return float(np.nanmedian(finite_r))
-
-        if method == "Window-weighted (Hanning)":
-            w = window[finite]
-            w_sum = float(np.sum(w))
-            if np.isfinite(w_sum) and w_sum > 0.0:
-                return float(np.sum(w * finite_r) / w_sum)
-            return float(np.nanmedian(finite_r))
-
-        return float(np.nanmedian(finite_r))
-
-    @staticmethod
-    def _aggregate_duplicate_rpms(rpms: np.ndarray, spectra: np.ndarray):
-        rpms = np.asarray(rpms, dtype=np.float64)
-        spectra = np.asarray(spectra, dtype=np.float64)
-
-        if rpms.size == 0 or spectra.size == 0:
-            return np.array([], dtype=np.float64), np.empty((0, 0), dtype=np.float64)
-
-        uniq, inverse = np.unique(rpms, return_inverse=True)
-        out = np.zeros((uniq.size, spectra.shape[1]), dtype=np.float64)
-        counts = np.zeros(uniq.size, dtype=np.float64)
-
-        for i, idx in enumerate(inverse):
-            out[idx] += spectra[i]
-            counts[idx] += 1.0
-
-        counts[counts <= 0.0] = 1.0
-        out /= counts[:, None]
-        return uniq, out
-
     @staticmethod
     def _convert_waterfall_scale(S_linear: np.ndarray, output_type: str, scale: str) -> np.ndarray:
         S_linear = np.asarray(S_linear, dtype=np.float64)
         if str(scale).strip().lower() != "db":
             return S_linear
 
-        eps = 1e-20
         return convert_linear_to_db(S_linear, output_type)
 
     def _build_dense_waterfall_display(self, frame_rpms: np.ndarray, spectra_linear: np.ndarray,
@@ -5533,7 +4777,7 @@ class PlotWorker(QObject):
         frame_rpms = np.asarray(frame_rpms, dtype=np.float64)
         spectra_linear = np.asarray(spectra_linear, dtype=np.float64)
 
-        frame_rpms_u, spectra_u = self._aggregate_duplicate_rpms(frame_rpms, spectra_linear)
+        frame_rpms_u, spectra_u = aggregate_duplicate_rpms(frame_rpms, spectra_linear)
         if frame_rpms_u.size == 0 or spectra_u.size == 0:
             return np.array([], dtype=np.float64), np.empty((0, 0), dtype=np.float64)
 
@@ -5589,7 +4833,6 @@ class PlotWorker(QObject):
 
         window_kind = self.cfg.get("window_kind", "periodic")
         w = _hann_window(nperseg, window_kind)
-        w_sum = float(np.sum(w)) or float(nperseg)
         freqs = np.fft.rfftfreq(nfft, d=1.0 / fs)
 
         starts = np.arange(n_frames, dtype=np.int64) * hop
@@ -5674,7 +4917,7 @@ class PlotWorker(QObject):
             if target_count == n_valid and np.all(np.diff(frame_rpms) > 0.0):
                 S_analysis_linear = spectra_smoothed
             else:
-                uniq_rpms, uniq_spectra = self._aggregate_duplicate_rpms(frame_rpms, spectra_smoothed)
+                uniq_rpms, uniq_spectra = aggregate_duplicate_rpms(frame_rpms, spectra_smoothed)
                 if uniq_rpms.size < 2:
                     S_analysis_linear = np.repeat(uniq_spectra[:1, :], target_count, axis=0)
                 else:
@@ -6359,7 +5602,6 @@ class PlotWorker(QObject):
 
         for nm in names:
             y = self._get_processed_signal(np.asarray(raw_signals[nm]))
-            short_title = f"{nm} | {signal_name}"
             proc_title = self._processing_title(use_filtered, signal_kind)
             base_key = f"{signal_kind}|{group_or_sheet}|{nm}"
 
@@ -6376,24 +5618,11 @@ class PlotWorker(QObject):
                 "ylabel": self._signal_ylabel(signal_kind),
                 "grid": True,
                 "series": [{"x": t, "y": y, "label": nm}],
-                "time_signal": y.copy(),
-                "time_axis": t.copy(),
                 "fs": fs,
                 "signal_kind": signal_kind,
-                "fft_zoom_cfg": {
-                    "nfft": nfft,
-                    "overlap_pct": overlap_pct,
-                    "out_type": avg_out,
-                    "scale": avg_scale,
-                    "amp_conv": avg_amp_conv,
-                    "signal_kind": signal_kind,
-                    "window_kind": self.cfg.get("window_kind", "periodic"),
-                },
                 "stats_text": self._time_stats_text(nm, y, signal_kind),
             })
 
-            # If neither avg nor stft were requested we still produced a
-            # time-domain state, which is the minimum.
             key = base_key
             if wants_avg:
                 # Temporarily swap amp_conv into cfg so existing helpers pick up
@@ -6482,10 +5711,8 @@ class MainWindow(QMainWindow):
 
         self.wf_acc_path = None
         self.wf_acc_type = None
-        self.wf_acc_containers = []
         self.wf_rpm_path = None
         self.wf_rpm_type = None
-        self.wf_rpm_containers = []
 
         self._file_thread = None
         self._file_worker = None
@@ -6502,7 +5729,6 @@ class MainWindow(QMainWindow):
         self._active_plot_key = None
         self._pending_waterfall_open_3d = False
         self._waterfall_view_widget = None
-        self._waterfall_result_widget = None
         self._waterfall_result_key = None
         self.custom_color_bands = default_custom_color_bands()
 
@@ -6565,44 +5791,6 @@ class MainWindow(QMainWindow):
             "One Plot click produces: Time-domain, Averaged spectrum, and STFT/Spectrogram\n"
             "for every selected channel — separately for each panel of Plot View."
         )
-
-        # ── Legacy "Plot Mode" combo (kept hidden) ────────────────────────
-        # A lot of internal helpers (_is_fourier_mode, _is_velocity_mode, …)
-        # still read this combo, so we keep it as the single source of truth
-        # for downstream code and drive it from cmb_signal_type instead of
-        # exposing it in the UI.
-        self.cmb_mode = QComboBox()
-        self.cmb_mode.addItems([
-            "Time Domain (Acceleration)",
-            "Time Domain (Velocity)",
-            "Fourier Transform (Acceleration)",
-            "Fourier Transform (Velocity)",
-        ])
-        # Default to acceleration FFT — the worker always emits the time
-        # state too, so "Fourier Transform (…)" effectively means "all three".
-        self.cmb_mode.setCurrentText("Fourier Transform (Acceleration)")
-        self.cmb_mode.setVisible(False)
-
-        def _sync_mode_from_signal_type(*_):
-            sig = self.cmb_signal_type.currentText().strip()
-            target = (
-                "Fourier Transform (Velocity)"
-                if sig == "Velocity"
-                else "Fourier Transform (Acceleration)"
-            )
-            if self.cmb_mode.currentText() != target:
-                self.cmb_mode.setCurrentText(target)
-        self.cmb_signal_type.currentIndexChanged.connect(_sync_mode_from_signal_type)
-
-        self.cmb_fourier_method = QComboBox()
-        self.cmb_fourier_method.addItems([
-            "Averaged Spectrum",
-            "STFT (Spectrogram)",
-            "Both (Averaged + STFT)",
-        ])
-        # Default: emit both averaged and STFT alongside the always-emitted
-        # time-domain state.  Users can narrow it down to one method here.
-        self.cmb_fourier_method.setCurrentText("Both (Averaged + STFT)")
 
         # Independent AVG settings — used when the worker builds an averaged
         # spectrum state.  These default to the global Output/Scale/Amplitude
@@ -7005,9 +6193,6 @@ class MainWindow(QMainWindow):
         ctl.addLayout(row3)
 
         row_fft = QHBoxLayout()
-        # The old Fourier Method selector is hidden from the main workflow:
-        # one Plot action now always creates time + avg + STFT.
-        self.cmb_fourier_method.setVisible(False)
         row_fft.addWidget(QLabel("Buffer Size (NFFT):"))
         row_fft.addWidget(self.cmb_nfft)
         row_fft.addWidget(self._make_help_button("Buffer Size / NFFT — Explanation", self._help_html("nfft"), "Buffer Size / NFFT"))
@@ -7144,14 +6329,12 @@ class MainWindow(QMainWindow):
         self.btn_select_all.clicked.connect(self._select_all_channels)
         self.btn_clear_sel.clicked.connect(self._clear_channel_selection)
 
-        self.cmb_mode.currentIndexChanged.connect(self._on_mode_change)
-        self.cmb_fourier_method.currentIndexChanged.connect(self._sync_spectrogram_controls)
+        self.cmb_signal_type.currentIndexChanged.connect(self._on_signal_type_change)
 
         self.fs_spin.valueChanged.connect(self._update_fft_info)
         self.cmb_nfft.currentTextChanged.connect(self._update_fft_info)
         self.ovl_spin.valueChanged.connect(self._update_fft_info)
         self.cmb_amp_conv.currentIndexChanged.connect(self._update_fft_info)
-        self.cmb_mode.currentIndexChanged.connect(self._update_fft_info)
 
         self.cmb_data_source.currentIndexChanged.connect(self._on_data_source_change)
         self.chk_filter.stateChanged.connect(self._on_filter_toggle)
@@ -7172,8 +6355,7 @@ class MainWindow(QMainWindow):
         self.btn_apply_plot_view.clicked.connect(self._apply_plot_view)
         self.btn_export_plot.clicked.connect(self._export_current_plot)
 
-        self._sync_data_source_items()
-        self._on_mode_change()
+        self._on_signal_type_change()
         self._on_filter_type_change()
         self._sync_spectrogram_controls()
         self._update_fft_info()
@@ -7436,7 +6618,7 @@ class MainWindow(QMainWindow):
 
     def _clear_detail_tabs(self):
         for key, widget in list(self._detail_widgets.items()):
-            if widget is getattr(self, "_waterfall_result_widget", None):
+            if widget is self._waterfall_view_widget:
                 continue
             idx = self.plot_pages.indexOf(widget)
             if idx >= 0:
@@ -7690,49 +6872,8 @@ class MainWindow(QMainWindow):
         except Exception:
             pass
 
-    def _is_fourier_mode(self):
-        return self.cmb_mode.currentText().startswith("Fourier Transform")
-
-    def _is_velocity_mode(self):
-        if hasattr(self, "cmb_signal_type"):
-            return self.cmb_signal_type.currentText().strip() == "Velocity"
-        return "Velocity" in self.cmb_mode.currentText()
-
-    def _is_velocity_time_mode(self):
-        return self.cmb_mode.currentText() == "Time Domain (Velocity)"
-
-    def _is_waterfall_mode(self):
-        return self.cmb_mode.currentText() == "Waterfall (RPM + Acceleration)"
-
-    def _guess_rpm_channel(self):
-        names = [self.list_channels.item(i).text() for i in range(self.list_channels.count())]
-        if not names:
-            return ""
-        keys = ["rpm", "tach", "speed", "rev", "rot"]
-        for nm in names:
-            lo = nm.lower()
-            if any(k in lo for k in keys):
-                return nm
-        return names[0]
-
-    def _guess_acc_channel(self):
-        names = [self.list_channels.item(i).text() for i in range(self.list_channels.count())]
-        if not names:
-            return ""
-        keys = ["acc", "vib", "g", "z", "x", "y"]
-        for nm in names:
-            lo = nm.lower()
-            if any(k in lo for k in keys) and ("rpm" not in lo) and ("tach" not in lo):
-                return nm
-        return names[min(1, len(names) - 1)]
-
     def _selected_signal_kind(self):
-        # The visible Signal Type selector is the main user-flow source of
-        # truth.  The hidden legacy cmb_mode is only synchronized for older
-        # helpers and must not decide which plot kinds are generated.
-        if hasattr(self, "cmb_signal_type"):
-            return "vel" if self.cmb_signal_type.currentText().strip() == "Velocity" else "acc"
-        return "vel" if self._is_velocity_mode() else "acc"
+        return "vel" if self.cmb_signal_type.currentText() == "Velocity" else "acc"
 
     def _signal_name(self):
         return "Velocity" if self._selected_signal_kind() == "vel" else "Acceleration"
@@ -7751,7 +6892,7 @@ class MainWindow(QMainWindow):
         return 2.0, f"{unit} p-p"
 
     def _sync_data_source_items(self):
-        velocity_mode = self._is_velocity_mode()
+        velocity_mode = self._selected_signal_kind() == "vel"
 
         self._set_combo_item_enabled(self.cmb_data_source, 0, True)
         self._set_combo_item_enabled(self.cmb_data_source, 1, bool(_HAVE_SCIPY) and not velocity_mode)
@@ -7790,7 +6931,7 @@ class MainWindow(QMainWindow):
         self._sync_filter_enabled_state()
 
     def _sync_filter_enabled_state(self):
-        if self._is_velocity_mode():
+        if self._selected_signal_kind() == "vel":
             if self.chk_filter.isChecked():
                 self.chk_filter.blockSignals(True)
                 self.chk_filter.setChecked(False)
@@ -7839,18 +6980,7 @@ class MainWindow(QMainWindow):
         self._sync_spectrogram_controls()
         self._on_color_controls_changed()
 
-    def _on_mode_change(self):
-        has_fft_settings = True
-
-        # Hidden legacy control: normal Plot View always emits Avg + STFT.
-        self.cmb_fourier_method.setEnabled(False)
-        self.cmb_nfft.setEnabled(has_fft_settings)
-        self.ovl_spin.setEnabled(has_fft_settings)
-        self.cmb_out.setEnabled(has_fft_settings)
-        self.cmb_scale.setEnabled(has_fft_settings)
-        self.cmb_amp_conv.setEnabled(has_fft_settings)
-        self.lbl_fft_info.setEnabled(has_fft_settings)
-
+    def _on_signal_type_change(self):
         self._sync_data_source_items()
         self._sync_filter_enabled_state()
         self._sync_spectrogram_controls()
@@ -8017,7 +7147,7 @@ class MainWindow(QMainWindow):
             self._clear_inline_detail()
         else:
             removed_detail = self._detail_widgets.pop(key, None)
-            if removed_detail is not None and removed_detail is not getattr(self, "_waterfall_result_widget", None):
+            if removed_detail is not None and removed_detail is not self._waterfall_view_widget:
                 if self._active_canvas is getattr(removed_detail, "canvas", None):
                     self._active_canvas = None
                     self._active_plot_key = None
@@ -8044,7 +7174,7 @@ class MainWindow(QMainWindow):
     def _draw_state_on_canvas(self, canvas, state: dict, preserve_limits=False):
         kind = str(state.get("kind", "")).lower()
         # Defensive routing: waterfall states must land on a WaterfallPlotWidget,
-        # everything else on an InteractivePlotWidget / TimeDomainZoomFFTWidget.
+        # everything else on an InteractivePlotWidget.
         if kind == "waterfall" and not isinstance(canvas, WaterfallPlotWidget):
             raise RuntimeError(
                 f"Refusing to draw a waterfall state on {type(canvas).__name__}; "
@@ -8152,10 +7282,6 @@ class MainWindow(QMainWindow):
             raise RuntimeError("Waterfall states must not create Plot View mini widgets.")
         return PlotMiniWidget(st)
 
-    def _show_waterfall_result(self, state: dict):
-        """Compatibility wrapper: waterfall states now render in Waterfall View."""
-        self._show_waterfall_view_result(state)
-
     def _show_waterfall_view_result(self, state: dict):
         """Render a waterfall state in the dedicated large Waterfall View tab.
 
@@ -8181,7 +7307,6 @@ class MainWindow(QMainWindow):
                 pass
             self._detail_widgets.pop(getattr(old, "plot_key", key), None)
             self._waterfall_view_widget = None
-            self._waterfall_result_widget = None
 
         if hasattr(self, "lbl_waterfall_view_empty"):
             self.lbl_waterfall_view_empty.setVisible(False)
@@ -8199,9 +7324,6 @@ class MainWindow(QMainWindow):
         self._draw_state_on_canvas(detail.canvas, state, preserve_limits=False)
 
         self._waterfall_view_widget = detail
-        # Retain the old attribute name only as an alias for legacy cleanup paths;
-        # the widget is no longer embedded in the Waterfall controls tab.
-        self._waterfall_result_widget = detail
         self._waterfall_view_lay.addWidget(detail, 1)
         self._detail_widgets[key] = detail
         self._set_active_canvas(detail.canvas, key)
@@ -8236,7 +7358,6 @@ class MainWindow(QMainWindow):
             self._plot_states.pop(key, None)
             self._detail_widgets.pop(key, None)
         self._waterfall_view_widget = None
-        self._waterfall_result_widget = None
         self._waterfall_result_key = None
         if hasattr(self, "lbl_waterfall_view_empty"):
             self.lbl_waterfall_view_empty.setVisible(True)
@@ -8258,7 +7379,7 @@ class MainWindow(QMainWindow):
         sender = self.sender()
         # Mini widgets emit request_open from two places:
         #   1) btn_open.clicked → sender() is a QPushButton
-        #   2) canvas.clicked   → sender() is the PlotMiniWidget / WaterfallMiniWidget itself
+        #   2) canvas.clicked   → sender() is the PlotMiniWidget itself
         if isinstance(sender, QPushButton):
             self._open_large_plot(key)
         else:
@@ -8458,19 +7579,6 @@ class MainWindow(QMainWindow):
             xlabel = self.edit_xlabel.text().strip()
             ylabel = self.edit_ylabel.text().strip()
 
-        def _mpl_offset_points(i: int):
-            offsets = [
-                (8, 8),
-                (8, -18),
-                (20, 16),
-                (-20, 10),
-                (22, -22),
-                (-22, -18),
-                (32, 8),
-                (-32, 8),
-            ]
-            return offsets[i % len(offsets)]
-
         try:
             if state["kind"] in ("envelope_spectrum", "kurtogram"):
                 if state["kind"] == "kurtogram":
@@ -8641,214 +7749,54 @@ class MainWindow(QMainWindow):
                     except Exception:
                         pass
 
-                for i, ann in enumerate(annotations):
-                    try:
-                        if "x" in ann and "y" in ann:
-                            dx, dy = _mpl_offset_points(i)
-                            ax0.plot(
-                                ann["x"], ann["y"],
-                                linestyle="None",
-                                marker="o",
-                                markersize=5,
-                                markerfacecolor="white",
-                                markeredgecolor="red",
-                                markeredgewidth=0.8,
-                                zorder=6,
-                            )
-                            ax0.annotate(
-                                ann.get("text", ""),
-                                xy=(ann["x"], ann["y"]),
-                                xytext=(dx, dy),
-                                textcoords="offset points",
-                                fontsize=8,
-                                bbox=dict(
-                                    facecolor="white",
-                                    edgecolor="#666",
-                                    alpha=0.9,
-                                    boxstyle="round,pad=0.2"
-                                ),
-                                zorder=7,
-                            )
-                    except Exception:
-                        pass
-
-                for i, ann in enumerate(lower_annotations):
-                    try:
-                        if "x" in ann and "y" in ann:
-                            dx, dy = _mpl_offset_points(i)
-                            color = np.array(ann.get("color", (200, 40, 40)), dtype=np.float64) / 255.0
-                            ax1.plot(
-                                ann["x"], ann["y"],
-                                linestyle="None",
-                                marker="o",
-                                markersize=5,
-                                markerfacecolor="white",
-                                markeredgecolor=color,
-                                markeredgewidth=1.0,
-                                zorder=6,
-                            )
-                            ax1.annotate(
-                                ann.get("text", ""),
-                                xy=(ann["x"], ann["y"]),
-                                xytext=(dx, dy),
-                                textcoords="offset points",
-                                fontsize=8,
-                                bbox=dict(
-                                    facecolor="white",
-                                    edgecolor="#666",
-                                    alpha=0.9,
-                                    boxstyle="round,pad=0.2"
-                                ),
-                                zorder=7,
-                            )
-                    except Exception:
-                        pass
+                _draw_export_annotations(ax0, annotations)
+                _draw_export_annotations(ax1, lower_annotations)
 
                 fig.savefig(path, dpi=150)
                 QMessageBox.information(self, "Export", f"Plot exported successfully:\n{path}")
                 return
 
-            zoom_fft_data = None
-            if state["kind"] == "time" and self._active_canvas is not None and hasattr(self._active_canvas, "get_zoom_fft_export_data"):
-                try:
-                    zoom_fft_data = self._active_canvas.get_zoom_fft_export_data()
-                except Exception:
-                    zoom_fft_data = None
+            fig = Figure(figsize=(12, 6), dpi=150, constrained_layout=True)
+            ax = fig.add_subplot(111)
 
-            if state["kind"] == "time" and zoom_fft_data:
-                fig = Figure(figsize=(12, 9), dpi=150, constrained_layout=True)
-                gs = fig.add_gridspec(2, 1, height_ratios=[3.0, 1.7])
-                ax = fig.add_subplot(gs[0, 0])
-                ax_fft = fig.add_subplot(gs[1, 0])
-
+            if state["kind"] in ("time", "avg"):
                 for series in state["series"]:
                     ax.plot(np.asarray(series["x"]), np.asarray(series["y"]), linewidth=0.9, label=series["label"])
                 ax.set_xlabel(xlabel)
                 ax.set_ylabel(ylabel)
                 ax.grid(True)
                 ax.margins(x=0)
-
-                # ── Capture time domain upper plot zoom viewport ──
-                if self._active_canvas is not None and hasattr(self._active_canvas, "upper"):
-                    try:
-                        _tvr = self._active_canvas.upper.get_view_range()
-                        if _tvr is not None:
-                            (_tx0, _tx1), (_ty0, _ty1) = _tvr
-                            if np.isfinite([_tx0, _tx1, _ty0, _ty1]).all() and _tx1 > _tx0 and _ty1 > _ty0:
-                                ax.set_xlim(_tx0, _tx1)
-                                ax.set_ylim(_ty0, _ty1)
-                    except Exception:
-                        pass
-
-                if zoom_fft_data.get("window") is not None:
-                    x0, x1 = zoom_fft_data["window"]
-                    ax.axvspan(x0, x1, alpha=0.12)
-
-                fft_x = np.asarray(zoom_fft_data.get("freqs", []), dtype=np.float64)
-                fft_y = np.asarray(zoom_fft_data.get("spec", []), dtype=np.float64)
-                ax_fft.plot(fft_x, fft_y, linewidth=1.0)
-                ax_fft.set_xlabel(zoom_fft_data.get("xlabel", "Frequency (Hz)"))
-                ax_fft.set_ylabel(zoom_fft_data.get("ylabel", "Amplitude"))
-                ax_fft.set_title(zoom_fft_data.get("title", "Visible time window FFT"))
-                ax_fft.grid(True)
-                ax_fft.margins(x=0)
-
-                for i, ann in enumerate(lower_annotations):
-                    try:
-                        if "x" in ann and "y" in ann:
-                            dx, dy = _mpl_offset_points(i)
-                            ax_fft.plot(
-                                ann["x"], ann["y"],
-                                linestyle="None",
-                                marker="o",
-                                markersize=5,
-                                markerfacecolor="white",
-                                markeredgecolor="red",
-                                markeredgewidth=0.8,
-                                zorder=6,
-                            )
-                            ax_fft.annotate(
-                                ann.get("text", ""),
-                                xy=(ann["x"], ann["y"]),
-                                xytext=(dx, dy),
-                                textcoords="offset points",
-                                fontsize=8,
-                                bbox=dict(facecolor="white", edgecolor="#666", alpha=0.9, boxstyle="round,pad=0.2"),
-                                zorder=7,
-                            )
-                    except Exception:
-                        pass
             else:
-                fig = Figure(figsize=(12, 6), dpi=150, constrained_layout=True)
-                ax = fig.add_subplot(111)
-                ax_fft = None
+                times = np.asarray(state["times"])
+                freqs = np.asarray(state["freqs"])
+                S = np.asarray(state["S"])
+                color_cfg = self._plot_color_cfg()
 
-                if state["kind"] in ("time", "avg"):
-                    for series in state["series"]:
-                        ax.plot(np.asarray(series["x"]), np.asarray(series["y"]), linewidth=0.9, label=series["label"])
-                    ax.set_xlabel(xlabel)
-                    ax.set_ylabel(ylabel)
-                    ax.grid(True)
-                    ax.margins(x=0)
+                style = resolve_mpl_image_style(S, state.get("scale", "Linear"), color_cfg)
+
+                if style["mode"] == "bands":
+                    mesh = ax.pcolormesh(times, freqs, S, shading="auto", cmap=style["cmap"], norm=style["norm"])
                 else:
-                    times = np.asarray(state["times"])
-                    freqs = np.asarray(state["freqs"])
-                    S = np.asarray(state["S"])
-                    color_cfg = self._plot_color_cfg()
+                    mesh = ax.pcolormesh(
+                        times, freqs, S, shading="auto",
+                        cmap=style["cmap"], vmin=style["vmin"], vmax=style["vmax"]
+                    )
+                cbar = fig.colorbar(mesh, ax=ax)
+                if style["mode"] == "bands":
+                    cbar.set_ticks(style["boundaries"])
+                cbar.set_label(state.get("colorbar_label", ""))
+                ax.set_xlabel(xlabel)
+                ax.set_ylabel(ylabel)
+                ax.grid(False)
 
-                    style = resolve_mpl_image_style(S, state.get("scale", "Linear"), color_cfg)
-
-                    if style["mode"] == "bands":
-                        mesh = ax.pcolormesh(times, freqs, S, shading="auto", cmap=style["cmap"], norm=style["norm"])
-                    else:
-                        mesh = ax.pcolormesh(
-                            times, freqs, S, shading="auto",
-                            cmap=style["cmap"], vmin=style["vmin"], vmax=style["vmax"]
-                        )
-                    cbar = fig.colorbar(mesh, ax=ax)
-                    if style["mode"] == "bands":
-                        cbar.set_ticks(style["boundaries"])
-                    cbar.set_label(state.get("colorbar_label", ""))
-                    ax.set_xlabel(xlabel)
-                    ax.set_ylabel(ylabel)
-                    ax.grid(False)
-
-            for i, ann in enumerate(annotations):
-                try:
-                    if "x" in ann and "y" in ann:
-                        dx, dy = _mpl_offset_points(i)
-                        ax.plot(
-                            ann["x"], ann["y"],
-                            linestyle="None",
-                            marker="o",
-                            markersize=5,
-                            markerfacecolor="white",
-                            markeredgecolor="red",
-                            markeredgewidth=0.8,
-                            zorder=6,
-                        )
-                        ax.annotate(
-                            ann.get("text", ""),
-                            xy=(ann["x"], ann["y"]),
-                            xytext=(dx, dy),
-                            textcoords="offset points",
-                            fontsize=8,
-                            bbox=dict(facecolor="white", edgecolor="#666", alpha=0.9, boxstyle="round,pad=0.2"),
-                            zorder=7,
-                        )
-                except Exception:
-                    pass
-
+            _draw_export_annotations(ax, annotations)
             ax.set_title(state["title"])
 
             # ── Capture current zoom viewport from PyQtGraph ──
             if self._active_canvas is not None:
                 _export_vr = None
                 try:
-                    if hasattr(self._active_canvas, "get_view_range"):
-                        _export_vr = self._active_canvas.get_view_range()
-                    elif hasattr(self._active_canvas, "upper") and hasattr(self._active_canvas.upper, "get_view_range"):
-                        _export_vr = self._active_canvas.upper.get_view_range()
+                    _export_vr = self._active_canvas.get_view_range()
                 except Exception:
                     pass
 
@@ -9275,41 +8223,6 @@ before integration to suppress DC drift, then converted to mm/s.</p>""")
         }
         return help_map[key]
 
-    def _show_num_spectra_help(self):
-        QMessageBox.information(
-            self, "Number of Spectra — Explanation",
-            "<b>Number of Spectra</b><br><br>"
-            "Controls how many RPM rows appear in the waterfall analysis/display grid after interpolation.<br><br>"
-            "<b>Frequency resolution:</b> unchanged by this setting; Δf = fs / NFFT, and only NFFT/effective window length changes true frequency-bin spacing.<br><br>"
-            "<b>What it does:</b> the raw FFT computation produces one spectrum per hop "
-            "(frame), typically a few hundred to a few thousand frames. "
-            "After sorting by RPM, the code interpolates those frames onto a uniform RPM grid "
-            "with this many analysis rows; denser image rows are display-only interpolation.<br><br>"
-            "<b>Important:</b> increasing Num Spectra beyond the number of raw frames only "
-            "adds <i>interpolated</i> rows — it does not create new physical information. "
-            "The apparent smoothness of the waterfall increases, but the underlying data "
-            "resolution does not.<br><br>"
-            "<b>Rule of thumb:</b> set Num Spectra ≈ number of raw FFT frames for a 1-to-1 "
-            "display. Check the stats label after plotting to see how many raw frames were used.",
-        )
-
-    def _show_num_buffers_help(self):
-        QMessageBox.information(
-            self, "Number of Buffers — Explanation",
-            "<b>Number of Buffers</b><br><br>"
-            "Controls how many neighboring raw FFT frames are averaged together for each "
-            "RPM position using a sliding-window mean.<br><br>"
-            "<b>What it does:</b><br>"
-            "  Num Buffers = 1 → no smoothing; each frame is its own spectrum.<br>"
-            "  Num Buffers = N → each RPM slice is the average of ±N/2 surrounding frames.<br><br>"
-            "<b>Effect:</b> smooths noisy spectra and reduces random variance. "
-            "However, large values can blur sharp spectral peaks and hide rapid RPM-speed "
-            "transitions that are physically real.<br><br>"
-            "<b>Rule of thumb:</b> keep Num Buffers ≤ 3–5 for typical run-up / coast-down data. "
-            "Only increase it if your data is very noisy and you have confirmed that the "
-            "features of interest are broad.",
-        )
-
     def _build_waterfall_view_tab(self):
         """Build the dedicated large waterfall result tab.
 
@@ -9373,7 +8286,6 @@ before integration to suppress DC drift, then converted to mm/s.</p>""")
         lay.addWidget(self._waterfall_view_host, 1)
 
         self._waterfall_view_widget = None
-        self._waterfall_result_widget = None
         self._waterfall_result_key = None
 
         self.btn_wfv_rect_zoom.toggled.connect(self._on_waterfall_view_rect_zoom_toggled)
@@ -10253,13 +9165,11 @@ before integration to suppress DC drift, then converted to mm/s.</p>""")
         if which == "acc":
             self.wf_acc_path = path
             self.wf_acc_type = file_type
-            self.wf_acc_containers = containers
             self.lbl_wf_acc_file.setText(f"Acceleration source: {path}")
             combo = self.cmb_wf_acc_group
         else:
             self.wf_rpm_path = path
             self.wf_rpm_type = file_type
-            self.wf_rpm_containers = containers
             self.lbl_wf_rpm_file.setText(f"RPM source: {path}")
             combo = self.cmb_wf_rpm_group
 
@@ -10382,7 +9292,6 @@ before integration to suppress DC drift, then converted to mm/s.</p>""")
             "overlap_pct": float(self.wf_ovl_spin.value()),
             "out_type": self.wf_out.currentText(),
             "scale": self.wf_scale.currentText(),
-            "method": "Averaged Spectrum",
             "amp_conv": self.wf_amp_conv.currentText(),
             "waterfall_filter_target": self.cmb_wf_filter_target.currentText(),
             "waterfall_num_spectra": int(self.wf_num_spectra_spin.value()),
@@ -10465,30 +9374,10 @@ before integration to suppress DC drift, then converted to mm/s.</p>""")
             return
 
         names = self._get_selected_names()
-        wf_cfg = None
-
-        if self._is_waterfall_mode():
-            all_names = [self.list_channels.item(i).text() for i in range(self.list_channels.count())]
-            if len(all_names) < 2:
-                self._err("At least two channels are needed for waterfall mode: one RPM and one acceleration.")
-                return
-
-            dlg = WaterfallSetupDialog(
-                all_names,
-                self,
-                rpm_guess=self._guess_rpm_channel(),
-                acc_guess=self._guess_acc_channel(),
-            )
-            if dlg.exec() != QDialog.DialogCode.Accepted:
-                return
-            wf_cfg = dlg.values()
-            self._pending_waterfall_open_3d = bool(wf_cfg.get("open_3d", False))
-            names = [wf_cfg["rpm_name"], wf_cfg["acc_name"]]
-        else:
-            if not names:
-                self._err("No channel/column selected.")
-                return
-            self._pending_waterfall_open_3d = False
+        if not names:
+            self._err("No channel/column selected.")
+            return
+        self._pending_waterfall_open_3d = False
 
         cfg = {
             "file_path": self.file_path,
@@ -10501,15 +9390,11 @@ before integration to suppress DC drift, then converted to mm/s.</p>""")
             "t1": t1,
             "skip_first": self.chk_skip_first.isChecked(),
 
-            "mode": self.cmb_mode.currentText(),
+            "mode": "Time / Average / STFT",
             "signal_kind": signal_kind,
             "signal_name": self._signal_name(),
 
-           "use_filtered": (
-                (self.cmb_data_source.currentText() == "Filtered")
-                if (not self._is_waterfall_mode() and not self._is_velocity_mode())
-                else False
-            ),
+            "use_filtered": signal_kind != "vel" and self.cmb_data_source.currentText() == "Filtered",
             "filter_enabled": self.chk_filter.isChecked(),
             "filter_type": self.cmb_filter_type.currentText(),
             "filter_order": int(self.cmb_filter_order.currentText()),
@@ -10520,7 +9405,6 @@ before integration to suppress DC drift, then converted to mm/s.</p>""")
             "overlap_pct": float(self.ovl_spin.value()),
             "out_type": self.cmb_out.currentText(),
             "scale": self.cmb_scale.currentText(),
-            "method": "Both (Averaged + STFT)",
             "amp_conv": self.cmb_amp_conv.currentText(),
             "window_kind": self.cmb_window_kind.currentText().lower(),
             "velocity_integration_method": "Time-domain trapezoidal",
@@ -10540,11 +9424,6 @@ before integration to suppress DC drift, then converted to mm/s.</p>""")
             "stft_cmap": self.cmb_spec_cmap.currentText(),
             "stft_dyn_range_db": int(self.spec_levels_spin.value()),
         }
-
-        if wf_cfg is not None:
-            cfg["waterfall_rpm_name"] = wf_cfg["rpm_name"]
-            cfg["waterfall_acc_name"] = wf_cfg["acc_name"]
-            cfg["waterfall_filter_target"] = wf_cfg["filter_target"]
 
         self._start_plot_worker(cfg)
 
@@ -10633,14 +9512,14 @@ before integration to suppress DC drift, then converted to mm/s.</p>""")
 
             dt = t1 - t0
             summary_lines = [
-                f"Cropped TDMS exported successfully!",
-                f"",
+                "Cropped TDMS exported successfully!",
+                "",
                 f"File: {output_path}",
                 f"Group: {tdms_group}",
                 f"Original window: [{t0:.6g}, {t1:.6g}] s",
                 f"Zero-aligned window: [0, {dt:.6g}] s",
                 f"Sampling rate: {fs:.6g} Hz  |  wf_increment: {1.0/fs:.8g} s",
-                f"",
+                "",
             ]
             for ch_info in info:
                 summary_lines.append(
@@ -10679,7 +9558,6 @@ def run_signal_processing_self_tests(verbose: bool = True) -> bool:
 
     Returns True if all tests pass.
     """
-    import traceback
     PASS = "[PASS]"
     FAIL = "[FAIL]"
     results = []
@@ -10859,17 +9737,6 @@ def run_signal_processing_self_tests(verbose: bool = True) -> bool:
     return n_pass == n_total
 
 
-def run_regression_tests(verbose: bool = True):
-    """Run headless DSP regression tests without launching the GUI."""
-    try:
-        from trdsp_regression_tests import run_regression_tests as _run
-        return _run(verbose=verbose)
-    except Exception as e:
-        if verbose:
-            print(f"Regression test runner failed to start: {e}")
-        return {"passed": 0, "failed": 1, "skipped": 0, "details": [("FAIL", "runner", str(e))]}
-
-
 def _close_pyinstaller_splash():
     """Close PyInstaller splash screen after the main Qt window is visible."""
     try:
@@ -10882,8 +9749,7 @@ def _close_pyinstaller_splash():
 
 def main():
     if "--self-test" in sys.argv:
-        summary = run_regression_tests(verbose=True)
-        sys.exit(0 if int(summary.get("failed", 1)) == 0 else 1)
+        sys.exit(0 if run_signal_processing_self_tests() else 1)
 
     # Keep the PyQt5 look on Windows: Qt 6 would scale the layout with the display and use the Windows 11 style and font.
     os.environ.setdefault("QT_ENABLE_HIGHDPI_SCALING", "0")

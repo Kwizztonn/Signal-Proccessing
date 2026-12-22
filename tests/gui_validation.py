@@ -16,8 +16,10 @@ from __future__ import annotations
 
 import argparse
 import os
+import subprocess
 import sys
 import tempfile
+import threading
 import time
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
@@ -67,6 +69,15 @@ def write_synthetic_tdms(path: str) -> None:
     }
     with TdmsWriter(path) as writer:
         writer.write_segment([ChannelObject("G", name, data) for name, data in channels.items()])
+
+
+def measure_worker_threads() -> None:
+    """Let coverage.py follow the QThread workers; it only hooks threads started through `threading`."""
+    for worker in (trdsp.FileOpenWorker, trdsp.SheetLoadWorker, trdsp.PlotWorker):
+        def traced(self, _run=worker.run):
+            sys.settrace(threading.gettrace())
+            _run(self)
+        worker.run = traced
 
 
 class GuiSession:
@@ -229,6 +240,27 @@ def test_mouse(runner: TestRunner, gui: GuiSession):
     errors = gui.take_errors()
     runner.check("A click marks one point on the waterfall", marks == 1 and not errors, f"{marks} marks, errors={errors}")
 
+    w.tabs.setCurrentWidget(w.tab_plot)
+    w._show_inline_detail(gui.state("avg")["key"])
+    plain = w._active_canvas
+    gui.app.processEvents()
+    view, box = plain._plot_widget, plain._view_box
+    pos = view.mapFromScene(box.mapViewToScene(QPointF(box.viewRect().center())))
+    QTest.mouseMove(view.viewport(), pos)
+    QTest.qWait(60)
+    hover = plain.hover_label
+    runner.check("Spectrum shows coordinates under the pointer", hover.isVisible() and hover.text() != "", hover.text())
+    QTest.mouseClick(view.viewport(), Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier, pos)
+
+    for name, item, annotations in (("waterfall", waterfall.upper_item, waterfall._upper_click_annotations),
+                                    ("spectrum", plain._plot_item, plain._click_annotations)):
+        drawn = len(item.items)
+        QTest.mouseClick(annotations[0]["close_btn"], Qt.MouseButton.LeftButton)
+        errors = gui.take_errors()
+        runner.check(f"The x button removes the mark and its label from the {name}",
+                     not annotations and drawn - len(item.items) == 2 and not errors,
+                     f"{len(annotations)} marks left, {drawn - len(item.items)} items removed, errors={errors}")
+
 
 def test_envelope_tab(runner: TestRunner, gui: GuiSession):
     w = gui.window
@@ -385,16 +417,25 @@ def test_canvas_guard(runner: TestRunner, gui: GuiSession):
             runner.check(f"{type(canvas).__name__} refuses {kind}", False, "expected RuntimeError")
 
 
+def test_self_test_flag(runner: TestRunner, gui: GuiSession):
+    program = os.path.join(REPO_ROOT, trdsp.__name__ + ".py")
+    run = subprocess.run([sys.executable, program, "--self-test"], capture_output=True, text=True, timeout=60)
+    runner.check("--self-test runs the embedded checks and exits with 0",
+                 run.returncode == 0 and "tests passed" in run.stdout, f"exit {run.returncode} {run.stderr[-200:]}")
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[1])
     parser.add_argument("--no-show", action="store_true", help="accepted for suite consistency; always headless")
     parser.parse_args()
 
+    if threading.gettrace():
+        measure_worker_threads()
     runner = TestRunner()
     with tempfile.TemporaryDirectory() as work_dir:
         gui = GuiSession(work_dir)
         for test in (test_load_and_spectrum, test_waterfall_is_drawn, test_dialogs, test_mouse, test_envelope_tab,
-                     test_wavelet_tab, test_canvas_guard):
+                     test_wavelet_tab, test_canvas_guard, test_self_test_flag):
             print(f"\n{test.__name__}")
             try:
                 test(runner, gui)

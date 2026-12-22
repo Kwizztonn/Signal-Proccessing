@@ -1,0 +1,220 @@
+"""
+gui_validation.py
+─────────────────────────────────────────────────────────────────────────────
+End-to-end check of the main window: load a synthetic TDMS file, run every
+analysis route through the real PlotWorker thread, and confirm that each result
+is drawn and exported.  Runs headless (Qt "offscreen" platform).
+
+Units: Hz, s, rev/min; vibration amplitude in g.
+
+USAGE
+-----
+    python tests/gui_validation.py --no-show
+"""
+
+from __future__ import annotations
+
+import argparse
+import os
+import sys
+import tempfile
+import time
+
+os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+
+import numpy as np  # noqa: E402
+
+REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+if REPO_ROOT not in sys.path:
+    sys.path.insert(0, REPO_ROOT)
+
+from nptdms import ChannelObject, TdmsWriter  # noqa: E402
+from PyQt5.QtWidgets import QApplication, QFileDialog, QMessageBox  # noqa: E402
+
+import Son_wth_logo_alphav1 as trdsp  # noqa: E402
+from tests.envelope_validation import TestRunner  # noqa: E402
+
+FS_HZ = 4096.0
+DURATION_S = 8.0
+TONE_HZ = 250.0
+TONE_PEAK_G = 2.0
+FAULT_HZ = 64.0  # divides FS_HZ, so the impulse spacing is exactly 64 samples
+RESONANCE_HZ = 1300.0
+
+
+def write_synthetic_tdms(path: str) -> None:
+    """Run-up with a unit 1X line, a steady tone and a bearing-like impulse train."""
+    t = np.arange(int(FS_HZ * DURATION_S)) / FS_HZ
+    noise = 0.01 * np.random.default_rng(1).standard_normal((3, t.size))
+    rpm = 1200.0 + 3600.0 * t / DURATION_S
+    phase = 2.0 * np.pi * np.cumsum(rpm / 60.0) / FS_HZ
+
+    impulses = np.zeros_like(t)
+    impulses[:: int(FS_HZ / FAULT_HZ)] = 1.0
+    tau = np.arange(64) / FS_HZ
+    ring = np.exp(-300.0 * tau) * np.sin(2.0 * np.pi * RESONANCE_HZ * tau)
+
+    channels = {
+        "Acc_runup": np.sin(phase) + noise[0],
+        "Acc_tone": TONE_PEAK_G * np.sin(2.0 * np.pi * TONE_HZ * t) + noise[1],
+        "Acc_bearing": np.convolve(impulses, ring)[: t.size] + noise[2],
+        "RPM": rpm,
+    }
+    with TdmsWriter(path) as writer:
+        writer.write_segment([ChannelObject("G", name, data) for name, data in channels.items()])
+
+
+class GuiSession:
+    """Main window with file dialogs answered and every reported error recorded."""
+
+    def __init__(self, work_dir: str):
+        self.work_dir = work_dir
+        self.source = os.path.join(work_dir, "synthetic.tdms")
+        self.errors: list[str] = []
+        write_synthetic_tdms(self.source)
+        self.app = QApplication.instance() or QApplication([])
+        QFileDialog.getOpenFileName = staticmethod(lambda *a, **k: (self.source, ""))
+        QMessageBox.critical = staticmethod(lambda *a, **k: self.errors.append(str(a[2])))
+        QMessageBox.information = staticmethod(lambda *a, **k: None)
+        # PyQt5 routes exceptions raised inside slots here instead of to the caller.
+        sys.excepthook = lambda _type, exc, _tb: self.errors.append(repr(exc))
+        self.window = trdsp.MainWindow()
+        self.window.show()
+
+    def wait(self, timeout_s: float = 60.0) -> None:
+        w = self.window
+        deadline = time.monotonic() + timeout_s
+        while time.monotonic() < deadline:
+            self.app.processEvents()
+            if not any(w._thread_running(th) for th in (w._file_thread, w._sheet_thread, w._plot_thread)):
+                break
+            time.sleep(0.005)
+        else:
+            self.errors.append(f"worker still running after {timeout_s} s")
+        self.app.processEvents()
+
+    def take_errors(self) -> list[str]:
+        errors, self.errors = self.errors, []
+        return errors
+
+    def state(self, kind: str) -> dict | None:
+        found = [st for st in self.window._plot_states.values() if st.get("kind") == kind]
+        return found[-1] if found else None
+
+    def export(self, suffix: str) -> str:
+        path = os.path.join(self.work_dir, f"export{suffix}")
+        QFileDialog.getSaveFileName = staticmethod(lambda *a, **k: (path, ""))
+        self.window._export_current_plot()
+        return path
+
+
+def test_load_and_spectrum(runner: TestRunner, gui: GuiSession):
+    w = gui.window
+    w.open_file()
+    gui.wait()
+    names = [w.list_channels.item(i).text() for i in range(w.list_channels.count())]
+    runner.check("TDMS channels listed", names == ["Acc_runup", "Acc_tone", "Acc_bearing", "RPM"], str(names))
+
+    w.fs_spin.setValue(FS_HZ)
+    w.list_channels.clearSelection()
+    w.list_channels.item(names.index("Acc_tone")).setSelected(True)
+    w.plot()
+    gui.wait()
+    errors = gui.take_errors()
+    series = gui.state("avg")["series"][0]
+    freqs, amp = np.asarray(series["x"], float), np.asarray(series["y"], float)
+    peak = int(np.argmax(np.where(freqs > 5.0, amp, 0.0)))
+    # A steady tone centred on a bin must read its own RMS; 1 % covers the added noise.
+    ok = abs(freqs[peak] - TONE_HZ) < 1.0 and abs(amp[peak] - TONE_PEAK_G / np.sqrt(2.0)) < 0.01 * TONE_PEAK_G
+    runner.check("Averaged spectrum reads tone frequency and RMS", ok and not errors,
+                 f"{freqs[peak]:.2f} Hz, {amp[peak]:.4f} g RMS, errors={errors}")
+
+
+def test_waterfall_is_drawn(runner: TestRunner, gui: GuiSession):
+    w = gui.window
+    w._open_waterfall_source("acc")
+    w._open_waterfall_source("rpm")
+    w.cmb_wf_acc_channel.setCurrentText("Acc_runup")
+    w.cmb_wf_rpm_channel.setCurrentText("RPM")
+    w.wf_fs_spin.setValue(FS_HZ)
+    w.wf_rpm_fs_spin.setValue(FS_HZ)
+    w.wf_nfft.setCurrentText("4096")
+    w.plot_waterfall()
+    gui.wait()
+    errors = gui.take_errors()
+
+    state = gui.state("waterfall")
+    freqs, rpms, amp = (np.asarray(state[k], float) for k in ("freqs", "rpms", "S"))
+    offset_hz = np.abs(freqs[np.argmax(amp, axis=1)] - rpms / 60.0)
+    df = freqs[1] - freqs[0]
+    runner.check("Waterfall ridge follows 1X", float(offset_hz.max()) <= df,
+                 f"max |f - RPM/60| = {offset_hz.max():.2f} Hz, df = {df:.2f} Hz")
+
+    view = w._waterfall_view_widget
+    drawn = view is not None and view.canvas.state is state
+    runner.check("Waterfall is drawn on its canvas", drawn and not errors, f"errors={errors}")
+
+    active = w._active_plot_key == state["key"]
+    path = gui.export("_waterfall.png")
+    errors = gui.take_errors()
+    runner.check("Waterfall export writes a file", active and os.path.isfile(path) and not errors, f"errors={errors}")
+
+
+def test_envelope_tab(runner: TestRunner, gui: GuiSession):
+    w = gui.window
+    w.cmb_env_channel.setCurrentText("Acc_bearing")
+    w.env_fs_spin.setValue(FS_HZ)
+    w.env_band_low_spin.setValue(RESONANCE_HZ - 300.0)
+    w.env_band_high_spin.setValue(RESONANCE_HZ + 300.0)
+    for kind, button in (("envelope_spectrum", w.btn_env_compute), ("kurtogram", w.btn_env_kurtogram)):
+        button.click()
+        gui.wait()
+        errors = gui.take_errors()
+        state = gui.state(kind)
+        drawn = w._active_canvas is not None and w._active_canvas.plot_state is state
+        runner.check(f"{kind} is drawn on its canvas", state is not None and drawn and not errors, f"errors={errors}")
+        path = gui.export(f"_{kind}.png")
+        errors = gui.take_errors()
+        runner.check(f"{kind} export writes a file", os.path.isfile(path) and not errors, f"errors={errors}")
+        if kind == "envelope_spectrum":
+            freqs, spec = state["freqs"], state["spectrum"]
+            peak = float(freqs[np.argmax(np.where(freqs > 5.0, spec, 0.0))])
+            runner.check("Envelope spectrum peaks at the fault frequency", abs(peak - FAULT_HZ) <= 1.0 / DURATION_S,
+                         f"{peak:.3f} Hz, expected {FAULT_HZ:.1f} Hz")
+
+
+def test_canvas_guard(runner: TestRunner, gui: GuiSession):
+    """States of one family must still be refused by the canvas of another."""
+    w = gui.window
+    waterfall_canvas = trdsp.WaterfallPlotWidget()
+    plain_canvas = trdsp.InteractivePlotWidget()
+    for kind, canvas in (("stft", waterfall_canvas), ("kurtogram", waterfall_canvas),
+                         ("waterfall", plain_canvas), ("envelope_spectrum", plain_canvas)):
+        try:
+            w._draw_state_on_canvas(canvas, {"kind": kind})
+        except RuntimeError as exc:
+            runner.check(f"{type(canvas).__name__} refuses {kind}", "Refusing to draw" in str(exc), str(exc))
+        else:
+            runner.check(f"{type(canvas).__name__} refuses {kind}", False, "expected RuntimeError")
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description=__doc__.splitlines()[1])
+    parser.add_argument("--no-show", action="store_true", help="accepted for suite consistency; always headless")
+    parser.parse_args()
+
+    runner = TestRunner()
+    with tempfile.TemporaryDirectory() as work_dir:
+        gui = GuiSession(work_dir)
+        for test in (test_load_and_spectrum, test_waterfall_is_drawn, test_envelope_tab, test_canvas_guard):
+            print(f"\n{test.__name__}")
+            try:
+                test(runner, gui)
+            except Exception as exc:
+                runner.check(test.__name__, False, repr(exc))
+        gui.window.close()
+    return 0 if runner.summary() else 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())

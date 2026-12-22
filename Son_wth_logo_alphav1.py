@@ -7985,7 +7985,7 @@ class MainWindow(QMainWindow):
                     f"Refusing to draw an Envelope/Kurtogram state on {type(canvas).__name__}; "
                     "these states require EnvelopeKurtogramWidget."
                 )
-        elif isinstance(canvas, WaterfallPlotWidget):
+        elif kind != "waterfall" and isinstance(canvas, WaterfallPlotWidget):
             raise RuntimeError(
                 f"Refusing to draw a non-waterfall state (kind={kind!r}) "
                 "on a WaterfallPlotWidget."
@@ -8452,6 +8452,10 @@ class MainWindow(QMainWindow):
                         ax_env.text(float(freq), ax_env.get_ylim()[1], label, rotation=90, va="top", color="red", fontsize=8)
                     except Exception:
                         pass
+
+                fig.savefig(path, dpi=150)
+                QMessageBox.information(self, "Export", f"Plot exported successfully:\n{path}")
+                return
             elif state["kind"] == "waterfall":
                 fig = Figure(figsize=(12, 9), dpi=150, constrained_layout=True)
                 gs = fig.add_gridspec(2, 1, height_ratios=[3.0, 1.6])

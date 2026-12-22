@@ -9,3 +9,6 @@ __pycache__/
 v2_test*.png
 rm_test*.png
 envelope_validation_outputs/
+
+# Published recordings fetched by tests/real_data_validation.py (sources in its docstring)
+real_data_cache/

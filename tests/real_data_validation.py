@@ -32,6 +32,8 @@ Detected recordings, kurtogram band / full band / recordings with a defect:
 - Torino at ~1000 N, 450-150 um, 28 of the 35 files: radial y 8 / 4 / 23,
   radial z 6 / 4 / 23
 Missing ball and small defects are therefore a known limit of this route.
+On the recordings of this script the kurtogram before commit d5fad25 detected
+CWRU inner + outer 0/8, Torino radial y 0/5 and radial z 1/5.
 
 USAGE
 -----

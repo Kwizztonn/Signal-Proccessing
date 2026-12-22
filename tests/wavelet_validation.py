@@ -74,6 +74,14 @@ def test_cwt_has_no_false_low_frequency_rows(runner: TestRunner) -> None:
     runner.check("3 kHz tone leaves the 5-60 Hz rows empty", worst < 1e-6, f"largest false reading {worst:.2e}")
 
 
+def test_cwt_ignores_offset(runner: TestRunner) -> None:
+    """The zero padding would turn a sensor offset into a step at both record ends."""
+    x = tone(100.0)
+    difference = np.abs(compute_cwt_scalogram(x + 5.0, FS_HZ)[2] - compute_cwt_scalogram(x, FS_HZ)[2]).max()
+    # Round-off of an offset of 5 in double precision.
+    runner.check("A constant offset does not change the scalogram", difference < 1e-9, f"{difference:.1e}")
+
+
 def test_cwt_peak_hold(runner: TestRunner) -> None:
     x = 0.01 * np.random.default_rng(0).standard_normal(N_SAMPLES)
     x[7003] += 5.0
@@ -143,7 +151,7 @@ def main() -> int:
     parser.parse_args()
     runner = TestRunner()
     for test in (test_cwt_amplitude, test_cwt_has_no_false_low_frequency_rows, test_cwt_peak_hold,
-                 test_cwt_input_checks, test_dwt):
+                 test_cwt_ignores_offset, test_cwt_input_checks, test_dwt):
         print(f"\n{test.__name__}")
         try:
             test(runner)

@@ -15,7 +15,8 @@ CRITERIA (written before the first run)
    true fault frequency.  Same decision rule as the envelope test; required for
    the CWRU inner- and outer-race defects at every load.
 3. DWT: every CWRU inner- and outer-race recording has more energy per sample in
-   D1 (3-6 kHz, where impacts excite the housing) than every healthy recording.
+   D1 (3-6 kHz, where impacts excite the housing) than every healthy recording,
+   and the band energies of every recording add up to its own energy within 1 %.
 4. Denoising with the defaults of the Wavelet tab loses none of the CWRU inner-
    and outer-race detections of the full-band envelope spectrum.
 Ball defects and Torino are printed, not required: known limits of the envelope
@@ -86,6 +87,7 @@ def test_amplitude(runner: TestRunner, recordings: list[Recording]) -> None:
     rows = np.array([20.0, 80.0, 320.0, 1280.0])  # below fs/5, where sampling psi adds no error
     for name, _, x, fs, _ in recordings:
         x = x[: int(fs)]
+        x = x - x.mean()  # as the scalogram does
         _, times, magnitude = compute_cwt_scalogram(x, fs, rows)
         columns = np.arange(0, x.size, x.size // 40)
         direct = np.array([direct_morlet_magnitude(x, fs, f, times[columns]) for f in rows])
@@ -111,9 +113,14 @@ def test_cwru(runner: TestRunner, recordings: list[Recording]) -> None:
 def test_dwt_energy(runner: TestRunner, recordings: list[Recording]) -> None:
     print("\nCWRU, DWT D1 energy per sample [g^2]")
     d1: dict[str, list[float]] = {}
+    excess = []
     for _, truth, x, _, _ in recordings:
-        coeffs = compute_dwt_multilevel(x - x.mean(), DWT_WAVELET, DWT_LEVEL)
-        d1.setdefault(truth, []).append(float(compute_dwt_band_energies(coeffs)[-1] / x.size))
+        x = x - x.mean()
+        energy = compute_dwt_band_energies(compute_dwt_multilevel(x, DWT_WAVELET, DWT_LEVEL, mode="periodization"))
+        d1.setdefault(truth, []).append(float(energy[-1] / x.size))
+        excess.append(float(energy.sum() / np.sum(x**2) - 1.0))
+    runner.check("Band energies add up to the signal energy", max(map(abs, excess)) < 0.01,
+                 f"largest difference {max(map(abs, excess)):.1e}")
     for truth, values in d1.items():
         print(f"    {truth:7s} " + " ".join(f"{v:.2e}" for v in values))
     for fault in REQUIRED_FAULTS:

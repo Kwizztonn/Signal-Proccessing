@@ -117,6 +117,29 @@ try:
 except Exception:
     EnvelopeKurtogramWidget = None
 
+# --- Wavelet backend (needs PyWavelets) + widget ---
+try:
+    from dsp_core.wavelet_core import (
+        compute_cwt_scalogram,
+        compute_dwt_band_energies,
+        compute_dwt_multilevel,
+        dwt_band_frequencies,
+        dwt_denoise,
+    )
+    from gui_widgets.wavelet_widget import WaveletWidget, build_wavelet_figure
+    _WAVELET_IMPORT_ERROR = None
+except Exception as exc:
+    WaveletWidget = None
+    _WAVELET_IMPORT_ERROR = exc
+
+# Plot kinds with their own canvas; every other kind but "waterfall" uses InteractivePlotWidget.
+DEDICATED_CANVAS = {
+    "kurtogram": EnvelopeKurtogramWidget,
+    "envelope_spectrum": EnvelopeKurtogramWidget,
+    "wavelet_scalogram": WaveletWidget,
+}
+COLOR_PLOT_KINDS = ("stft", "waterfall", "kurtogram", "wavelet_scalogram")
+
 # --- TDMS (npTDMS) ---
 try:
     from nptdms import TdmsFile
@@ -4754,10 +4777,8 @@ class PlotMiniWidget(QFrame):
         self.btn_open.setFixedWidth(95)
         self.btn_close.setFixedWidth(70)
 
-        if str(state.get("kind", "")).lower() in ("kurtogram", "envelope_spectrum") and EnvelopeKurtogramWidget is not None:
-            self.canvas = EnvelopeKurtogramWidget(mini=True)
-        else:
-            self.canvas = InteractivePlotWidget(mini=True)
+        canvas_class = DEDICATED_CANVAS.get(str(state.get("kind", "")).lower()) or InteractivePlotWidget
+        self.canvas = canvas_class(mini=True)
         self.canvas.setMinimumHeight(160)
 
         top = QHBoxLayout()
@@ -4799,11 +4820,9 @@ class DetailPlotWidget(QWidget):
 
         # Use a plain InteractivePlotWidget for normal non-waterfall kinds so
         # that the time-domain detail shows ONLY the time-domain trace.
-        # Envelope/Kurtogram states use their dedicated modular widget.
-        if str(state.get("kind", "")).lower() in ("kurtogram", "envelope_spectrum") and EnvelopeKurtogramWidget is not None:
-            self.canvas = EnvelopeKurtogramWidget(mini=False)
-        else:
-            self.canvas = InteractivePlotWidget(mini=False)
+        # Envelope/Kurtogram and wavelet states use their dedicated modular widgets.
+        canvas_class = DEDICATED_CANVAS.get(str(state.get("kind", "")).lower()) or InteractivePlotWidget
+        self.canvas = canvas_class(mini=False)
         self.canvas.setMinimumHeight(360)
 
         lay = QVBoxLayout(self)
@@ -6254,6 +6273,68 @@ class PlotWorker(QObject):
             "stats_text": f"Envelope spectrum | {name} | fs={fs:g} Hz | samples={y.size} | band={band_txt}",
         }]
 
+    def _build_wavelet_state(self):
+        """Build the scalogram, DWT band energies and denoised record in the worker thread."""
+        fs = float(self.cfg["fs"])
+        name = self.cfg["names"][0]
+        group_or_sheet = self.cfg["group_or_sheet"]
+        file_base = os.path.splitext(os.path.basename(self.cfg["file_path"]))[0]
+        y = np.asarray(self._load_selected_signals()[name], dtype=np.float64)
+        t0 = 0.0
+        if self.cfg["crop"]:
+            y = self._slice_by_time_window(y, fs, float(self.cfg["t0"]), float(self.cfg["t1"]))
+            t0 = np.floor(float(self.cfg["t0"]) * fs) / fs
+        # Not zero-filled like the other routes: the step into a gap would read as an impact.
+        if not np.all(np.isfinite(y)):
+            raise ValueError(f"'{name}' contains NaN or infinite samples; crop to a window without them.")
+
+        wavelet, voices = self.cfg["cwt_wavelet"], int(self.cfg["cwt_voices"])
+        dwt_wavelet, levels, rule = self.cfg["dwt_wavelet"], int(self.cfg["dwt_levels"]), self.cfg["denoise_rule"]
+        # 2000 columns already exceed the pixels of the plot; longer records are reduced by peak hold.
+        freqs, times, magnitude = compute_cwt_scalogram(y, fs, wavelet=wavelet, voices_per_octave=voices, max_columns=2000)
+        energy = compute_dwt_band_energies(
+            compute_dwt_multilevel(y - y.mean(), dwt_wavelet, levels, mode="periodization")
+        )
+        total = float(energy.sum())
+        scale = self.cfg["scale"]
+        factor, unit_lbl = get_amp_conv_factor_label(self.cfg["amp_conv"], self.cfg["signal_kind"])
+        return {
+            "key": f"wavelet_scalogram|{group_or_sheet}|{name}",
+            "kind": "wavelet_scalogram",
+            "name": name,
+            "short_title": f"Wavelet: {name}",
+            "title": (
+                f"{file_base} | {group_or_sheet} | Wavelet | {name} | {wavelet}, {voices} voices/octave | "
+                f"DWT {dwt_wavelet}, {levels} levels, {rule}"
+            ),
+            "xlabel": "Time [s]",
+            "ylabel": "Frequency [Hz]",
+            "times": t0 + times,
+            "freqs": freqs,
+            "S": convert_linear_to_db(factor * magnitude, "Amplitude") if scale == "dB" else factor * magnitude,
+            "t_start": t0,
+            "t_end": t0 + y.size / fs,
+            "voices_per_octave": voices,
+            "scale": scale,
+            "colorbar_label": build_spectrum_ylabel("Amplitude", scale, unit_lbl),
+            "fs": fs,
+            "dwt": {
+                "bands": dwt_band_frequencies(fs, levels, levels),
+                "share_pct": 100.0 * energy / total if total > 0.0 else energy,
+            },
+            "signal": {
+                "times": t0 + np.arange(y.size) / fs,
+                "raw": y,
+                "denoised": dwt_denoise(y, dwt_wavelet, levels, method=rule),
+                "rule": rule,
+                "ylabel": f"{self.cfg['signal_name']} [g]",
+            },
+            "stats_text": (
+                f"Wavelet | {name} | fs={fs:g} Hz | samples={y.size} | {freqs.size} rows, "
+                f"{freqs[0]:.3g}-{freqs[-1]:.4g} Hz"
+            ),
+        }
+
     def _build_plot_states(self):
         fs = float(self.cfg["fs"])
         crop = bool(self.cfg["crop"])
@@ -6271,6 +6352,9 @@ class PlotWorker(QObject):
 
         if mode == "Envelope / Kurtogram":
             return self._build_envelope_analysis_state()
+
+        if mode == "Wavelet":
+            return [self._build_wavelet_state()]
 
         raw_signals = self._load_selected_signals()
         states = []
@@ -6844,12 +6928,14 @@ class MainWindow(QMainWindow):
         self.tab_controls = QWidget()
         self.tab_waterfall = QWidget()
         self.tab_envelope = QWidget()
+        self.tab_wavelet = QWidget()
         self.tab_waterfall_view = QWidget()
         self.tab_plot = QWidget()
         self.tab_info = QWidget()
         self.tabs.addTab(self.tab_controls, self._make_tab_icon("controls"), "Controls")
         self.tabs.addTab(self.tab_waterfall, self._make_tab_icon("waterfall"), "Waterfall")
         self.tabs.addTab(self.tab_envelope, self._make_tab_icon("plot"), "Envelope / Kurtogram")
+        self.tabs.addTab(self.tab_wavelet, self._make_tab_icon("plot"), "Wavelet")
         self.tabs.addTab(self.tab_waterfall_view, self._make_tab_icon("waterfall"), "Waterfall View")
         self.tabs.addTab(self.tab_plot, self._make_tab_icon("plot"), "Plot View")
         self.tabs.addTab(self.tab_info, self._make_tab_icon("help"), "Help / Info")
@@ -6998,6 +7084,7 @@ class MainWindow(QMainWindow):
 
         self._build_waterfall_tab_ui()
         self._build_envelope_tab_ui()
+        self._build_wavelet_tab_ui()
         self._build_waterfall_view_tab()
         self._build_help_tab_ui()
 
@@ -7162,6 +7249,12 @@ class MainWindow(QMainWindow):
             self.btn_env_export.setEnabled((self._active_plot_key in self._plot_states) and not busy)
             self.cmb_env_channel.setEnabled(self.cmb_env_channel.count() > 0 and not busy)
 
+        if hasattr(self, "btn_wav_compute"):
+            self.btn_wav_compute.setEnabled(export_ready)
+            self.btn_wav_clear.setEnabled(not busy)
+            self.btn_wav_export.setEnabled((self._active_plot_key in self._plot_states) and not busy)
+            self.cmb_wav_channel.setEnabled(self.cmb_wav_channel.count() > 0 and not busy)
+
         if hasattr(self, "btn_wf_plot"):
             wf_ready = (
                 bool(getattr(self, "wf_acc_path", None)) and
@@ -7206,7 +7299,7 @@ class MainWindow(QMainWindow):
 
     def _has_active_color_plot(self):
         state = self._plot_states.get(self._active_plot_key) if self._active_plot_key else None
-        return bool(state and state.get("kind") in ("stft", "waterfall", "kurtogram"))
+        return bool(state and state.get("kind") in COLOR_PLOT_KINDS)
 
     def _on_canvas_color_levels_changed(self, vmin: float, vmax: float):
         if self._active_canvas is None or not self._has_active_color_plot():
@@ -7235,7 +7328,7 @@ class MainWindow(QMainWindow):
         if self._active_plot_key not in self._plot_states:
             return
         state = self._plot_states[self._active_plot_key]
-        if state.get("kind") not in ("stft", "waterfall", "kurtogram"):
+        if state.get("kind") not in COLOR_PLOT_KINDS:
             return
         self._sync_spectrogram_controls()
         self._refresh_plot_views_for_key(
@@ -7471,7 +7564,7 @@ class MainWindow(QMainWindow):
         self.cmb_sheet.blockSignals(False)
 
         self.list_channels.clear()
-        self._sync_envelope_channel_combo()
+        self._sync_diagnostic_channel_combos()
         self.lbl_stats.setText("")
         self._reset_plot_workspace()
         self._refresh_enabled_state()
@@ -7539,7 +7632,7 @@ class MainWindow(QMainWindow):
 
         self._set_busy(True, f"Loading '{name}' in background...")
         self.list_channels.clear()
-        self._sync_envelope_channel_combo()
+        self._sync_diagnostic_channel_combos()
         self.lbl_stats.setText("")
         self._refresh_enabled_state()
 
@@ -7605,7 +7698,7 @@ class MainWindow(QMainWindow):
             self.list_channels.setCurrentRow(idx)
             self.list_channels.item(idx).setSelected(True)
 
-        self._sync_envelope_channel_combo()
+        self._sync_diagnostic_channel_combos()
         self._refresh_enabled_state()
 
     def _get_selected_names(self):
@@ -7743,7 +7836,7 @@ class MainWindow(QMainWindow):
 
     def _sync_spectrogram_controls(self):
         state = self._plot_states.get(self._active_plot_key) if self._active_plot_key else None
-        is_color_plot = bool(state and state.get("kind") in ("stft", "waterfall", "kurtogram"))
+        is_color_plot = bool(state and state.get("kind") in COLOR_PLOT_KINDS)
         is_db = bool(is_color_plot and str(state.get("scale", "")).strip().lower() == "db")
         custom_mode = self.cmb_color_mode.currentText().strip() == "Custom Bands"
         manual = self.chk_manual_clim.isChecked() and not custom_mode
@@ -7980,11 +8073,12 @@ class MainWindow(QMainWindow):
                 f"Refusing to draw a waterfall state on {type(canvas).__name__}; "
                 "waterfall plots require WaterfallPlotWidget."
             )
-        if kind in ("kurtogram", "envelope_spectrum"):
-            if EnvelopeKurtogramWidget is None or not isinstance(canvas, EnvelopeKurtogramWidget):
+        if kind in DEDICATED_CANVAS:
+            expected = DEDICATED_CANVAS[kind]
+            if expected is None or not isinstance(canvas, expected):
                 raise RuntimeError(
-                    f"Refusing to draw an Envelope/Kurtogram state on {type(canvas).__name__}; "
-                    "these states require EnvelopeKurtogramWidget."
+                    f"Refusing to draw a {kind} state on {type(canvas).__name__}; "
+                    "it requires its dedicated widget."
                 )
         elif kind != "waterfall" and isinstance(canvas, WaterfallPlotWidget):
             raise RuntimeError(
@@ -8235,6 +8329,8 @@ class MainWindow(QMainWindow):
         self.lbl_stats.setText("\n".join(all_stats[:12]))
         if any(st.get("kind") in ("envelope_spectrum", "kurtogram") for st in normal_states) and hasattr(self, "lbl_env_status"):
             self.lbl_env_status.setText("Envelope/Kurtogram result ready in Plot View.")
+        if any(st.get("kind") == "wavelet_scalogram" for st in normal_states):
+            self.lbl_wav_status.setText("Wavelet result ready in Plot View.")
         self._reflow_overview_grid()
         self.tabs.setCurrentWidget(self.tab_plot)
 
@@ -8249,6 +8345,7 @@ class MainWindow(QMainWindow):
             self.lbl_wf_status.setText("")
         if hasattr(self, "lbl_env_status"):
             self.lbl_env_status.setText("")
+        self.lbl_wav_status.setText("")
         self._err(f"Plot error:\n{msg}")
 
     def _start_plot_worker(self, cfg: dict):
@@ -8450,6 +8547,17 @@ class MainWindow(QMainWindow):
                         pass
 
                 fig.savefig(path, dpi=150)
+                QMessageBox.information(self, "Export", f"Plot exported successfully:\n{path}")
+                return
+            elif state["kind"] == "wavelet_scalogram":
+                # Custom colour bands are not drawn on the wavelet canvas either.
+                style = resolve_mpl_image_style(
+                    state["S"], state["scale"], {**self._plot_color_cfg(), "color_mode": "Continuous"}
+                )
+                fig = build_wavelet_figure(
+                    {**state, "xlabel": xlabel, "ylabel": ylabel}, style, self._active_canvas.get_view_range()
+                )
+                fig.savefig(path, dpi=300)
                 QMessageBox.information(self, "Export", f"Plot exported successfully:\n{path}")
                 return
             elif state["kind"] == "waterfall":
@@ -9352,6 +9460,34 @@ before integration to suppress DC drift, then converted to mm/s.</p>""")
         if hasattr(canvas, "clear_cursors"):
             canvas.clear_cursors()
 
+    def _make_diagnostic_signal_group(self):
+        """Return the group box and its channel, fs, crop, start and end controls (Hz, s)."""
+        group = QGroupBox("Signal")
+        sig = QGridLayout(group)
+        channel = QComboBox()
+        fs_spin = QDoubleSpinBox()
+        fs_spin.setRange(1e-9, 1_000_000_000.0)
+        fs_spin.setDecimals(6)
+        fs_spin.setValue(float(self.fs_spin.value()))
+        fs_spin.setToolTip("Sampling frequency used for this computation.")
+        self.fs_spin.valueChanged.connect(lambda v: fs_spin.setValue(float(v)))
+        crop = QCheckBox("Use crop window")
+        t0_spin, t1_spin = QDoubleSpinBox(), QDoubleSpinBox()
+        for spin, value in ((t0_spin, 0.0), (t1_spin, 1.0)):
+            spin.setRange(0.0, 1_000_000_000.0)
+            spin.setDecimals(6)
+            spin.setValue(value)
+        sig.addWidget(QLabel("Acceleration channel:"), 0, 0)
+        sig.addWidget(channel, 0, 1, 1, 3)
+        sig.addWidget(QLabel("Sampling frequency (Hz):"), 1, 0)
+        sig.addWidget(fs_spin, 1, 1)
+        sig.addWidget(crop, 1, 2)
+        sig.addWidget(QLabel("Start (s):"), 2, 0)
+        sig.addWidget(t0_spin, 2, 1)
+        sig.addWidget(QLabel("End (s):"), 2, 2)
+        sig.addWidget(t1_spin, 2, 3)
+        return group, channel, fs_spin, crop, t0_spin, t1_spin
+
     def _build_envelope_tab_ui(self):
         """Build the modular Envelope/Kurtogram diagnostic controls."""
         lay = QVBoxLayout(self.tab_envelope)
@@ -9363,33 +9499,8 @@ before integration to suppress DC drift, then converted to mm/s.</p>""")
         self.lbl_env_status.setStyleSheet("color: #444;")
         lay.addWidget(self.lbl_env_status)
 
-        grp_signal = QGroupBox("Signal")
-        sig = QGridLayout(grp_signal)
-        self.cmb_env_channel = QComboBox()
-        self.env_fs_spin = QDoubleSpinBox()
-        self.env_fs_spin.setRange(1e-9, 1_000_000_000.0)
-        self.env_fs_spin.setDecimals(6)
-        self.env_fs_spin.setValue(float(self.fs_spin.value()))
-        self.env_fs_spin.setToolTip("Sampling frequency used for this envelope/kurtogram computation.")
-        self.chk_env_crop = QCheckBox("Use crop window")
-        self.chk_env_crop.setChecked(False)
-        self.env_t0_spin = QDoubleSpinBox()
-        self.env_t0_spin.setRange(0.0, 1_000_000_000.0)
-        self.env_t0_spin.setDecimals(6)
-        self.env_t0_spin.setValue(0.0)
-        self.env_t1_spin = QDoubleSpinBox()
-        self.env_t1_spin.setRange(0.0, 1_000_000_000.0)
-        self.env_t1_spin.setDecimals(6)
-        self.env_t1_spin.setValue(1.0)
-        sig.addWidget(QLabel("Acceleration channel:"), 0, 0)
-        sig.addWidget(self.cmb_env_channel, 0, 1, 1, 3)
-        sig.addWidget(QLabel("Sampling frequency (Hz):"), 1, 0)
-        sig.addWidget(self.env_fs_spin, 1, 1)
-        sig.addWidget(self.chk_env_crop, 1, 2)
-        sig.addWidget(QLabel("Start (s):"), 2, 0)
-        sig.addWidget(self.env_t0_spin, 2, 1)
-        sig.addWidget(QLabel("End (s):"), 2, 2)
-        sig.addWidget(self.env_t1_spin, 2, 3)
+        (grp_signal, self.cmb_env_channel, self.env_fs_spin, self.chk_env_crop,
+         self.env_t0_spin, self.env_t1_spin) = self._make_diagnostic_signal_group()
         lay.addWidget(grp_signal)
 
         grp_analysis = QGroupBox("Envelope / Kurtogram settings")
@@ -9449,24 +9560,97 @@ before integration to suppress DC drift, then converted to mm/s.</p>""")
         self.btn_env_clear.clicked.connect(self._clear_envelope_result)
         self.btn_env_export.clicked.connect(self._export_current_plot)
         self.btn_env_bearing.clicked.connect(self._calculate_env_bearing_freqs)
-        self.fs_spin.valueChanged.connect(lambda v: self.env_fs_spin.setValue(float(v)))
-        self._sync_envelope_channel_combo()
 
-    def _sync_envelope_channel_combo(self):
-        if not hasattr(self, "cmb_env_channel"):
+    def _build_wavelet_tab_ui(self):
+        """Build the controls of the wavelet diagnostics (CWT scalogram, DWT bands, DWT denoising)."""
+        lay = QVBoxLayout(self.tab_wavelet)
+        lay.setContentsMargins(8, 8, 8, 8)
+        lay.setSpacing(8)
+        self.lbl_wav_status = QLabel("Load a data file, choose a vibration channel, then compute the wavelet analysis.")
+        self.lbl_wav_status.setWordWrap(True)
+        self.lbl_wav_status.setStyleSheet("color: #444;")
+        lay.addWidget(self.lbl_wav_status)
+
+        (grp_signal, self.cmb_wav_channel, self.wav_fs_spin, self.chk_wav_crop,
+         self.wav_t0_spin, self.wav_t1_spin) = self._make_diagnostic_signal_group()
+        lay.addWidget(grp_signal)
+
+        grp_settings = QGroupBox("Wavelet settings")
+        grid = QGridLayout(grp_settings)
+        self.cmb_wav_cwt = QComboBox()
+        for name, use in (("cmor1.0-1.0", "sharper in time, for impacts"), ("cmor1.5-1.0", "balanced"),
+                          ("cmor1.5-3.0", "sharper in frequency, for tones and orders")):
+            self.cmb_wav_cwt.addItem(f"{name} ({use})", name)
+        self.cmb_wav_cwt.setCurrentIndex(1)
+        self.wav_voices_spin = QSpinBox()
+        self.wav_voices_spin.setRange(4, 48)
+        self.wav_voices_spin.setValue(10)
+        self.wav_voices_spin.setToolTip("Scalogram rows per octave.")
+        self.cmb_wav_dwt = QComboBox()
+        self.cmb_wav_dwt.addItems(["sym8", "db4", "db8", "coif2"])
+        self.wav_levels_spin = QSpinBox()
+        self.wav_levels_spin.setRange(1, 20)
+        self.wav_levels_spin.setValue(6)
+        self.wav_levels_spin.setToolTip("Level k covers fs/2^(k+1) to fs/2^k; the rest goes to the approximation band.")
+        self.cmb_wav_rule = QComboBox()
+        self.cmb_wav_rule.addItems(["bayesshrink", "sure", "level_adaptive", "universal"])
+        self.cmb_wav_rule.setToolTip("Threshold rule of the denoising; the later ones remove more.")
+        self.btn_wav_compute = QPushButton("Compute Wavelet Analysis")
+        self.btn_wav_clear = QPushButton("Clear")
+        self.btn_wav_export = QPushButton("Export Figure")
+        grid.addWidget(QLabel("CWT wavelet:"), 0, 0)
+        grid.addWidget(self.cmb_wav_cwt, 0, 1)
+        grid.addWidget(QLabel("Voices per octave:"), 0, 2)
+        grid.addWidget(self.wav_voices_spin, 0, 3)
+        grid.addWidget(QLabel("DWT wavelet:"), 1, 0)
+        grid.addWidget(self.cmb_wav_dwt, 1, 1)
+        grid.addWidget(QLabel("DWT levels:"), 1, 2)
+        grid.addWidget(self.wav_levels_spin, 1, 3)
+        grid.addWidget(QLabel("Denoising rule:"), 2, 0)
+        grid.addWidget(self.cmb_wav_rule, 2, 1)
+        grid.addWidget(self.btn_wav_compute, 3, 0, 1, 2)
+        grid.addWidget(self.btn_wav_clear, 3, 2)
+        grid.addWidget(self.btn_wav_export, 3, 3)
+        lay.addWidget(grp_settings)
+        lay.addStretch(1)
+
+        self.btn_wav_compute.clicked.connect(self._start_wavelet_diagnostic)
+        self.btn_wav_clear.clicked.connect(self._clear_wavelet_result)
+        self.btn_wav_export.clicked.connect(self._export_current_plot)
+
+    def _sync_diagnostic_channel_combos(self):
+        names = [self.list_channels.item(i).text() for i in range(self.list_channels.count())]
+        for combo in (self.cmb_env_channel, self.cmb_wav_channel):
+            current = combo.currentText()
+            combo.blockSignals(True)
+            combo.clear()
+            combo.addItems(names)
+            if current in names:
+                combo.setCurrentText(current)
+            combo.blockSignals(False)
+
+    def _start_wavelet_diagnostic(self):
+        if _WAVELET_IMPORT_ERROR is not None:
+            self._err(f"Wavelet analysis is not available (pip install PyWavelets):\n{_WAVELET_IMPORT_ERROR}")
             return
-        current = self.cmb_env_channel.currentText()
-        self.cmb_env_channel.blockSignals(True)
-        self.cmb_env_channel.clear()
-        for i in range(self.list_channels.count()):
-            self.cmb_env_channel.addItem(self.list_channels.item(i).text())
-        if current:
-            idx = self.cmb_env_channel.findText(current)
-            if idx >= 0:
-                self.cmb_env_channel.setCurrentIndex(idx)
-        if self.cmb_env_channel.count() == 0 and self.list_channels.currentItem() is not None:
-            self.cmb_env_channel.addItem(self.list_channels.currentItem().text())
-        self.cmb_env_channel.blockSignals(False)
+        cfg = self._diagnostic_cfg("Wavelet", self.cmb_wav_channel, self.wav_fs_spin, self.chk_wav_crop,
+                                   self.wav_t0_spin, self.wav_t1_spin)
+        if cfg is None:
+            return
+        cfg.update({
+            "cwt_wavelet": self.cmb_wav_cwt.currentData(),
+            "cwt_voices": self.wav_voices_spin.value(),
+            "dwt_wavelet": self.cmb_wav_dwt.currentText(),
+            "dwt_levels": self.wav_levels_spin.value(),
+            "denoise_rule": self.cmb_wav_rule.currentText(),
+        })
+        self.lbl_wav_status.setText("Wavelet processing in background...")
+        self._start_plot_worker(cfg)
+
+    def _clear_wavelet_result(self):
+        for key in [k for k, st in self._plot_states.items() if st.get("kind") == "wavelet_scalogram"]:
+            self._close_plot_by_key(key)
+        self.lbl_wav_status.setText("Wavelet result cleared.")
 
     def _clear_envelope_result(self):
         keys = [k for k, st in self._plot_states.items() if st.get("kind") in ("envelope_spectrum", "kurtogram")]
@@ -9504,49 +9688,37 @@ before integration to suppress DC drift, then converted to mm/s.</p>""")
             raise ValueError("Envelope bandpass high frequency must be greater than low frequency.")
         return (low, high)
 
-    def _start_envelope_diagnostic(self, diagnostic_kind: str):
-        if not _HAVE_ENVELOPE_BACKEND:
-            self._err("Envelope/Kurtogram backend is not available.")
-            return
-        self._sync_envelope_channel_combo()
-        channel = self.cmb_env_channel.currentText().strip() if hasattr(self, "cmb_env_channel") else ""
+    def _diagnostic_cfg(self, mode, channel_combo, fs_spin, crop_box, t0_spin, t1_spin):
+        """Return the worker configuration of a diagnostic tab, or None after reporting unusable inputs."""
+        self._sync_diagnostic_channel_combos()
+        channel = channel_combo.currentText().strip()
         if not channel:
-            self._err("No acceleration channel selected for Envelope/Kurtogram analysis.")
-            return
+            self._err(f"No acceleration channel selected for {mode} analysis.")
+            return None
         if not self.file_path or not self.file_type:
             self._err("No data file is loaded.")
-            return
-        fs = float(self.env_fs_spin.value())
-        crop = self.chk_env_crop.isChecked()
-        t0 = float(self.env_t0_spin.value())
-        t1 = float(self.env_t1_spin.value())
+            return None
+        crop = crop_box.isChecked()
+        t0, t1 = float(t0_spin.value()), float(t1_spin.value())
         if crop and t1 <= t0:
-            self._err("Envelope crop end time must be greater than start time.")
-            return
-        try:
-            band = self._envelope_band_from_ui()
-        except ValueError as e:
-            self._err(str(e))
-            return
-        cfg = {
+            self._err(f"{mode} crop end time must be greater than start time.")
+            return None
+        return {
             "file_path": self.file_path,
             "file_type": self.file_type,
             "group_or_sheet": self.cmb_sheet.currentText(),
             "names": [channel],
-            "fs": fs,
+            "fs": float(fs_spin.value()),
             "crop": crop,
             "t0": t0,
             "t1": t1,
             "skip_first": False,
-            "mode": "Envelope / Kurtogram",
+            "mode": mode,
             "signal_kind": "acc",
             "signal_name": "Acceleration",
             "use_filtered": False,
-            "diagnostic_kind": str(diagnostic_kind),
-            "envelope_band": band,
-            "kurtogram_levels": int(self.env_levels_spin.value()),
-            "bearing_freqs": dict(self._env_bearing_freqs) if isinstance(self._env_bearing_freqs, dict) else None,
-            # Defaults required by shared worker helpers, not used in this diagnostic path.
+            "amp_conv": self.cmb_amp_conv.currentText(),
+            # Defaults required by shared worker helpers, not used in the diagnostic paths.
             "filter_enabled": False,
             "filter_type": "Band-pass",
             "filter_order": 4,
@@ -9556,9 +9728,28 @@ before integration to suppress DC drift, then converted to mm/s.</p>""")
             "overlap_pct": float(self.ovl_spin.value()),
             "out_type": self.cmb_out.currentText(),
             "scale": self.cmb_scale.currentText(),
-            "amp_conv": self.cmb_amp_conv.currentText(),
             "window_kind": self.cmb_window_kind.currentText().lower(),
         }
+
+    def _start_envelope_diagnostic(self, diagnostic_kind: str):
+        if not _HAVE_ENVELOPE_BACKEND:
+            self._err("Envelope/Kurtogram backend is not available.")
+            return
+        cfg = self._diagnostic_cfg("Envelope / Kurtogram", self.cmb_env_channel, self.env_fs_spin, self.chk_env_crop,
+                                   self.env_t0_spin, self.env_t1_spin)
+        if cfg is None:
+            return
+        try:
+            band = self._envelope_band_from_ui()
+        except ValueError as e:
+            self._err(str(e))
+            return
+        cfg.update({
+            "diagnostic_kind": str(diagnostic_kind),
+            "envelope_band": band,
+            "kurtogram_levels": int(self.env_levels_spin.value()),
+            "bearing_freqs": dict(self._env_bearing_freqs) if isinstance(self._env_bearing_freqs, dict) else None,
+        })
         self.lbl_env_status.setText("Envelope/Kurtogram processing in background...")
         self._start_plot_worker(cfg)
 

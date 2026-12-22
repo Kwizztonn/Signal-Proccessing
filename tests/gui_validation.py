@@ -22,12 +22,14 @@ import time
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
+import matplotlib  # noqa: E402
 import numpy as np  # noqa: E402
 
 REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 if REPO_ROOT not in sys.path:
     sys.path.insert(0, REPO_ROOT)
 
+import pyqtgraph as pg  # noqa: E402
 from nptdms import ChannelObject, TdmsWriter  # noqa: E402
 from PyQt5.QtWidgets import QApplication, QFileDialog, QMessageBox  # noqa: E402
 
@@ -58,6 +60,7 @@ def write_synthetic_tdms(path: str) -> None:
         "Acc_runup": np.sin(phase) + noise[0],
         "Acc_tone": TONE_PEAK_G * np.sin(2.0 * np.pi * TONE_HZ * t) + noise[1],
         "Acc_bearing": np.convolve(impulses, ring)[: t.size] + noise[2],
+        "Acc_gap": np.where(np.abs(t - 4.0) < 0.001, np.nan, 1.0),
         "RPM": rpm,
     }
     with TdmsWriter(path) as writer:
@@ -113,7 +116,7 @@ def test_load_and_spectrum(runner: TestRunner, gui: GuiSession):
     w.open_file()
     gui.wait()
     names = [w.list_channels.item(i).text() for i in range(w.list_channels.count())]
-    runner.check("TDMS channels listed", names == ["Acc_runup", "Acc_tone", "Acc_bearing", "RPM"], str(names))
+    runner.check("TDMS channels listed", names == ["Acc_runup", "Acc_tone", "Acc_bearing", "Acc_gap", "RPM"], str(names))
 
     w.fs_spin.setValue(FS_HZ)
     w.list_channels.clearSelection()
@@ -186,6 +189,117 @@ def test_envelope_tab(runner: TestRunner, gui: GuiSession):
     image_hz = canvas._image_item.mapRectToParent(canvas._image_item.boundingRect())
     runner.check("Kurtogram image spans 0 to fs/2", np.allclose([image_hz.left(), image_hz.right()], [0.0, FS_HZ / 2]),
                  f"{image_hz.left():.1f} to {image_hz.right():.1f} Hz")
+    check_recolour(runner, gui, "Kurtogram")
+
+
+def check_recolour(runner: TestRunner, gui: GuiSession, label: str):
+    """Colour changes keep the zoom, replace the colour bar and leave "reset view" on the full range."""
+    w = gui.window
+    canvas = w._active_canvas
+    full = np.array(canvas._image_item.getViewBox().viewRange())
+    canvas.zoom_axes(0.5)
+    zoomed = np.array(canvas._image_item.getViewBox().viewRange())
+    w.cmb_spec_cmap.setCurrentText("hot")
+    w.chk_spec_cmap_reverse.setChecked(True)
+    kept = np.allclose(canvas._image_item.getViewBox().viewRange(), zoomed)
+    bars = sum(isinstance(item, pg.ColorBarItem) for item in canvas._image_item.scene().items())
+    lowest = canvas._image_item.getColorMap().map(0.0, mode="float")
+    expected = matplotlib.colormaps["hot_r"](0.0)
+    canvas.reset_view()
+    restored = np.allclose(canvas._image_item.getViewBox().viewRange(), full)
+    errors = gui.take_errors()
+    runner.check(f"{label}: new colormap keeps the zoom", kept and not errors, f"errors={errors}")
+    runner.check(f"{label}: one colour bar after a redraw", bars == 1, str(bars))
+    runner.check(f"{label}: the chosen colormap is shown", np.allclose(lowest, expected, atol=0.01), str(lowest))
+    runner.check(f"{label}: reset view restores the full range", restored, "")
+
+    low, high = canvas._color_bar.levels()
+    target = (low + 0.25 * (high - low), low + 0.5 * (high - low))
+    canvas._color_bar.setLevels(target)
+    canvas._color_bar.sigLevelsChangeFinished.emit(canvas._color_bar)  # what a drag of the bar ends with
+    shown = canvas._image_item.levels
+    # The limits pass through spin boxes with 6 decimals.
+    ok = np.allclose(shown, target, atol=1e-6) and w.chk_manual_clim.isChecked()
+    errors = gui.take_errors()
+    runner.check(f"{label}: dragged colour limits are kept", ok and not errors, f"{shown}, expected {target}, {errors}")
+    w.chk_manual_clim.setChecked(False)
+    w.chk_spec_cmap_reverse.setChecked(False)
+    w.cmb_spec_cmap.setCurrentText("viridis")
+
+
+def test_wavelet_tab(runner: TestRunner, gui: GuiSession):
+    w = gui.window
+    w.wav_fs_spin.setValue(FS_HZ)
+    w.cmb_wav_channel.setCurrentText("Acc_tone")
+    w.chk_wav_crop.setChecked(True)
+    w.wav_t0_spin.setValue(2.0)
+    w.wav_t1_spin.setValue(6.0)
+    w.btn_wav_compute.click()
+    gui.wait()
+    errors = gui.take_errors()
+    state = gui.state("wavelet_scalogram")
+    drawn = state is not None and w._active_canvas.plot_state is state
+    runner.check("Wavelet result is drawn on its canvas", drawn and not errors, f"errors={errors}")
+
+    middle = state["S"][:, state["times"].size // 2]
+    row = int(np.argmax(middle))
+    # RMS convention like the spectrum; 1 voice = 7 % in frequency, and half a voice off costs 2 % of the amplitude.
+    runner.check("Scalogram reads tone frequency and RMS",
+                 abs(state["freqs"][row] / TONE_HZ - 1) < 0.07 and abs(middle[row] * np.sqrt(2) / TONE_PEAK_G - 1) < 0.03,
+                 f"{state['freqs'][row]:.1f} Hz, {middle[row]:.4f}, {state['colorbar_label']}")
+    span = float(state["times"][0]), float(state["times"][-1])
+    runner.check("Crop window sets the time axis", np.allclose(span, (2.0, 6.0), atol=0.02), str(span))
+    rect = w._active_canvas._image_item.mapRectToParent(w._active_canvas._image_item.boundingRect())
+    half_voice = 2.0 ** (0.5 / 10)
+    runner.check("Scalogram image spans the computed frequencies",
+                 np.allclose([10**rect.top(), 10**rect.bottom()],
+                             [state["freqs"][0] / half_voice, state["freqs"][-1] * half_voice]),
+                 f"{10**rect.top():.3g} to {10**rect.bottom():.4g} Hz")
+    share = dict(zip((b[0] for b in state["dwt"]["bands"]), state["dwt"]["share_pct"]))
+    runner.check("DWT energy share adds to 100 % and peaks in the tone's band (128-256 Hz)",
+                 abs(sum(share.values()) - 100) < 1e-6 and max(share, key=share.__getitem__) == "D4",
+                 ", ".join(f"{band} {value:.2f}" for band, value in share.items()))
+    # The noise alone puts 0.0001 % there; a mirrored record end put 4 %.
+    runner.check("A tone puts no energy into the lowest DWT band", share["A6"] < 0.01, f"{share['A6']:.4f} %")
+    check_recolour(runner, gui, "Scalogram")
+    for suffix in (".png", ".pdf"):
+        path = gui.export("_wavelet" + suffix)
+        errors = gui.take_errors()
+        runner.check(f"Wavelet export writes a {suffix} file", os.path.isfile(path) and not errors, f"errors={errors}")
+
+    linear = gui.state("wavelet_scalogram")["S"]
+    w.cmb_scale.setCurrentText("dB")
+    w.btn_wav_compute.click()
+    gui.wait()
+    state = gui.state("wavelet_scalogram")
+    low, high = w._active_canvas._image_item.levels
+    runner.check("Scalogram follows the dB scale and its 80 dB colour range",
+                 np.allclose(state["S"], 20 * np.log10(linear)) and "dB" in state["colorbar_label"]
+                 and abs(high - state["S"].max()) < 1e-9 and abs(high - low - 80) < 1e-9,
+                 f"{low:.1f} to {high:.1f}, {state['colorbar_label']}, {gui.take_errors()}")
+    w.cmb_scale.setCurrentText("Linear")
+
+    axis = w._active_canvas.plots["scalogram"].getAxis("left")
+    for hertz, height in (((1.0, 1600.0), 100), ((1.0, 1600.0), 600), ((240.0, 270.0), 300)):
+        values = [v for _, level in axis.tickValues(*np.log10(hertz), height) for v in level]
+        gaps = np.diff(np.sort(values)) / np.diff(np.log10(hertz)) * height
+        # 14 px is the height of one label line.
+        runner.check(f"Frequency labels fit in {height} px for {hertz[0]:g}-{hertz[1]:g} Hz",
+                     len(values) >= 2 and gaps.min() > 14, str(axis.tickStrings(values, 1.0, None)))
+
+    w.wav_levels_spin.setValue(12)
+    w.btn_wav_compute.click()
+    gui.wait()
+    errors = gui.take_errors()
+    runner.check("Too many DWT levels are reported", len(errors) == 1 and "DWT level must be" in errors[0], str(errors))
+    w.wav_levels_spin.setValue(6)
+    w.cmb_wav_channel.setCurrentText("Acc_gap")
+    w.btn_wav_compute.click()
+    gui.wait()
+    errors = gui.take_errors()
+    runner.check("Missing samples are reported, not read as an impact", len(errors) == 1 and "NaN" in errors[0], str(errors))
+    w.btn_wav_clear.click()
+    runner.check("Clear removes the wavelet result", gui.state("wavelet_scalogram") is None, "")
 
 
 def test_canvas_guard(runner: TestRunner, gui: GuiSession):
@@ -194,7 +308,8 @@ def test_canvas_guard(runner: TestRunner, gui: GuiSession):
     waterfall_canvas = trdsp.WaterfallPlotWidget()
     plain_canvas = trdsp.InteractivePlotWidget()
     for kind, canvas in (("stft", waterfall_canvas), ("kurtogram", waterfall_canvas),
-                         ("waterfall", plain_canvas), ("envelope_spectrum", plain_canvas)):
+                         ("waterfall", plain_canvas), ("envelope_spectrum", plain_canvas),
+                         ("wavelet_scalogram", plain_canvas)):
         try:
             w._draw_state_on_canvas(canvas, {"kind": kind})
         except RuntimeError as exc:
@@ -211,7 +326,7 @@ def main() -> int:
     runner = TestRunner()
     with tempfile.TemporaryDirectory() as work_dir:
         gui = GuiSession(work_dir)
-        for test in (test_load_and_spectrum, test_waterfall_is_drawn, test_envelope_tab, test_canvas_guard):
+        for test in (test_load_and_spectrum, test_waterfall_is_drawn, test_envelope_tab, test_wavelet_tab, test_canvas_guard):
             print(f"\n{test.__name__}")
             try:
                 test(runner, gui)

@@ -17,11 +17,18 @@
 ## Domain Behavior Guardrails
 1. **[2026-12-22] On a nearly noise-free signal the kurtogram band misses the resonance, even with ideal filters**
    Do instead: test kurtogram band location with realistic noise (0.15 of the impact peak) and check the fault line in every case.
-2. **[2026-12-22] `compute_cwt_scalogram` magnitude is not amplitude-calibrated (depends on frequency)**
-   Do instead: normalise it before labelling a colour bar with g or mm/s.
-
+2. **[2026-12-22] `pywt.cwt` amplitudes are wrong: scale-dependent gain, and high-frequency content reappears in the low rows**
+   Do instead: use `dsp_core.wavelet_core.compute_cwt_scalogram` (closed-form Morlet response, reads peak amplitude).
 3. **[2026-12-22] The Torino rig runs up to 15 % below its nominal speed (no tachometer)**
    Do instead: take the shaft speed from the 1X line before computing BPFO/BPFI, never from the file name.
+4. **[2026-12-22] DWT band energies only add up to the signal energy with `mode="periodization"`; the default puts about 5 % too much into the lowest band**
+   Do instead: pass `mode="periodization"` to `compute_dwt_multilevel` whenever energies are reported.
+
+## GUI (pyqtgraph)
+1. **[2026-12-22] `ColorMap.reverse()` works in place and returns None; `pg.colormap.get("jet")` without a source is not found**
+   Do instead: `pg.colormap.get(name + "_r", source="matplotlib")`.
+2. **[2026-12-22] `PlotItem.clear()` leaves a `ColorBarItem` in the layout, and its default rounding snaps levels to integers**
+   Do instead: draw images through `PlotStackWidget._add_image`.
 
 ## User Directives
 1. **[2026-12-22] Validate with real signals from papers and published datasets; synthetic signals are a general sanity check and the last resort**

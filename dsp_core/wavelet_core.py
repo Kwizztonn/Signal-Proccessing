@@ -162,7 +162,9 @@ def compute_cwt_scalogram(signal, fs, freqs_of_interest=None,
         Column times (s); with peak hold, the centre of each column.
     magnitude : 2-D array, shape (n_freqs, n_columns)
         Peak amplitude in the unit of ``signal``.  Within about one wavelet
-        length of the record ends the reading is too low (nothing beyond them).
+        length of the record ends the reading is too low (nothing beyond them),
+        and a signal cut off there leaves a trace in the low-frequency rows.
+        The mean is removed first; it would be a step at both ends.
     """
     x = _as_clean_1d(signal, name="signal")
     fs = _validate_fs(fs)
@@ -184,7 +186,7 @@ def compute_cwt_scalogram(signal, fs, freqs_of_interest=None,
     tail = int(np.ceil(4.0 * np.sqrt(bandwidth) * center / freqs[0] * fs))
     hold = 1 if max_columns is None else 2 ** max(0, int(np.ceil(np.log2(x.size / max_columns))))
     nfft = hold * next_fast_len(-(-(x.size + tail) // hold))
-    spectrum = rfft(x, nfft)
+    spectrum = rfft(x - x.mean(), nfft)
     nu = rfftfreq(nfft, 1.0 / fs)
     starts = np.arange(0, x.size, hold)
 
@@ -269,7 +271,14 @@ def dwt_band_frequencies(fs, level, max_level):
 
 
 def compute_dwt_band_energies(coeffs):
-    """Energy (sum of squared coefficients) in each DWT band."""
+    """
+    Energy (sum of squared coefficients) in each DWT band.
+
+    The bands add up to the signal energy only for an orthogonal wavelet and
+    coefficients made with mode='periodization'.  The other modes extend the
+    record, which adds energy, most of it to the lowest band (about 5 % for a
+    tone of 16384 samples, 'sym8', 6 levels).
+    """
     return np.array([np.sum(c ** 2) for c in coeffs])
 
 

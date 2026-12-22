@@ -53,7 +53,7 @@ import shutil
 import sys
 import urllib.request
 import zipfile
-from collections.abc import Iterator
+from collections.abc import Callable, Iterable, Iterator
 from concurrent.futures import ThreadPoolExecutor
 
 import numpy as np
@@ -108,6 +108,7 @@ TORINO_RECORDS = {  # 0A healthy, 1A 450 um inner-race dent; the three digits ar
 
 FloatArray = NDArray[np.float64]
 Recording = tuple[str, str, FloatArray, float, dict[str, float]]
+SpectrumMethod = Callable[[FloatArray, float], tuple[FloatArray, FloatArray]]  # (x, fs) -> (freqs, spectrum)
 
 
 class _RemoteFile(io.RawIOBase):
@@ -215,10 +216,24 @@ def torino_recordings(cache_dir: str, channel: int) -> Iterator[Recording]:
         yield f"Torino {name}", truth, data[:204800, channel], TORINO_FS_HZ, _fault_frequencies(shaft_hz, TORINO_BEARING)
 
 
-def line_score(x: FloatArray, fs: float, band: tuple[float, float] | None, fault_hz: float) -> float:
+def kurtogram_band_spectrum(x: FloatArray, fs: float) -> tuple[FloatArray, FloatArray]:
+    """Return the envelope spectrum of the band with the highest kurtosis."""
+    best = compute_fast_kurtogram(x, fs, n_levels=N_LEVELS)["best_band"]
+    envelope = compute_envelope_spectrum(x, fs, band=(best["f_low"], best["f_high"]))
+    return envelope["freqs"], envelope["spectrum"]
+
+
+def full_band_spectrum(x: FloatArray, fs: float) -> tuple[FloatArray, FloatArray]:
+    """Return the envelope spectrum of the unfiltered signal."""
+    envelope = compute_envelope_spectrum(x, fs)
+    return envelope["freqs"], envelope["spectrum"]
+
+
+ENVELOPE_METHODS: dict[str, SpectrumMethod] = {"kurtogram": kurtogram_band_spectrum, "full band": full_band_spectrum}
+
+
+def line_score(freqs: FloatArray, spectrum: FloatArray, fault_hz: float) -> float:
     """Return the mean log10(line / local median) over the first three harmonics of ``fault_hz`` [Hz]."""
-    envelope = compute_envelope_spectrum(x, fs, band=band)
-    freqs, spectrum = envelope["freqs"], envelope["spectrum"]
     scores = []
     for k in (1, 2, 3):
         offset = np.abs(freqs - k * fault_hz)
@@ -228,32 +243,31 @@ def line_score(x: FloatArray, fs: float, band: tuple[float, float] | None, fault
     return float(np.mean(scores))
 
 
-def evaluate(recordings: Iterator[Recording]) -> dict[str, dict[str, list[bool]]]:
-    """Return detections per demodulation band ("kurtogram", "full band") and true fault type."""
+def evaluate(recordings: Iterable[Recording], methods: dict[str, SpectrumMethod]) -> dict[str, dict[str, list[bool]]]:
+    """Return detections per method and true fault type."""
     rows = []
     for name, truth, x, fs, fault_hz in recordings:
-        best = compute_fast_kurtogram(x, fs, n_levels=N_LEVELS)["best_band"]
-        bands = {"kurtogram": (best["f_low"], best["f_high"]), "full band": None}
-        scores = {m: {t: line_score(x, fs, b, f) for t, f in fault_hz.items()} for m, b in bands.items()}
+        spectra = {m: method(x, fs) for m, method in methods.items()}
+        scores = {m: {t: line_score(*s, f) for t, f in fault_hz.items()} for m, s in spectra.items()}
         rows.append((name, truth, scores))
         shown = " | ".join(f"{m}: " + " ".join(f"{t} {v:.2f}" for t, v in s.items()) for m, s in scores.items())
-        print(f"    {name:20s} {truth:7s} {best['f_low']:6.0f}-{best['f_high']:<6.0f} Hz | {shown}")
+        print(f"    {name:20s} {truth:7s} | {shown}")
 
     found: dict[str, dict[str, list[bool]]] = {}
-    for method in ("kurtogram", "full band"):
+    for method in methods:
         limit = max(max(s[method].values()) for _, truth, s in rows if truth == "healthy")
         found[method] = {}
         for _, truth, s in rows:
             if truth != "healthy":
                 hit = max(s[method], key=s[method].__getitem__) == truth and s[method][truth] > limit
                 found[method].setdefault(truth, []).append(hit)
-        print(f"  {method:9s} detected: " + ", ".join(f"{t} {sum(h)}/{len(h)}" for t, h in found[method].items()))
+        print(f"  {method:14s} detected: " + ", ".join(f"{t} {sum(h)}/{len(h)}" for t, h in found[method].items()))
     return found
 
 
 def test_cwru(runner: TestRunner, cache_dir: str) -> None:
     print("\nCWRU 12 kHz drive end, 0.007 in defects")
-    found = evaluate(cwru_recordings(cache_dir))["kurtogram"]
+    found = evaluate(cwru_recordings(cache_dir), ENVELOPE_METHODS)["kurtogram"]
     for fault in ("inner", "outer"):
         runner.check(f"CWRU {fault}-race defect found at every load", all(found[fault]), f"{sum(found[fault])}/4")
     # Ball defects are printed, not required: known limit, neither the kurtogram band nor the full band finds them.
@@ -262,7 +276,7 @@ def test_cwru(runner: TestRunner, cache_dir: str) -> None:
 def test_torino(runner: TestRunner, cache_dir: str) -> None:
     for channel, label in TORINO_CHANNELS.items():
         print(f"\nTorino A1 {label}, 450 um inner-race dent")
-        found = evaluate(torino_recordings(cache_dir, channel))
+        found = evaluate(torino_recordings(cache_dir, channel), ENVELOPE_METHODS)
         hits, reference = sum(found["kurtogram"]["inner"]), sum(found["full band"]["inner"])
         # Regression floor = result measured on 2026-12-22, not a target; it may only go up.
         runner.check(f"Torino inner-race dent, {label}", hits >= 3, f"{hits}/5")

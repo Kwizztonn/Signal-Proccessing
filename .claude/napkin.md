@@ -1,0 +1,25 @@
+# Napkin Runbook
+
+## Curation Rules
+- Re-prioritize on every read.
+- Keep recurring, high-value notes only.
+- Max 10 items per category.
+- Each item includes date + "Do instead".
+
+## Execution & Validation (Highest Priority)
+1. **[2026-12-22] The newest branch is not the most correct one**
+   Do instead: survey all remote branches and PRs first, then run each candidate on synthetic data before choosing a base.
+2. **[2026-12-22] Green backend suites do not cover the GUI**
+   Do instead: run `python tests/gui_validation.py --no-show` after any change to `Son_wth_logo_alphav1.py`.
+3. **[2026-12-22] Unpushed commits are lost when the cloud container is replaced**
+   Do instead: push right after each commit.
+
+## Domain Behavior Guardrails
+1. **[2026-12-22] `compute_fast_kurtogram` picks wrong bands and its test tolerance was loosened to pass**
+   Do instead: set the envelope band by hand until the kurtogram is reimplemented and the test is strict again.
+2. **[2026-12-22] `compute_cwt_scalogram` magnitude is not amplitude-calibrated (depends on frequency)**
+   Do instead: normalise it before labelling a colour bar with g or mm/s.
+
+## User Directives
+1. **[2026-12-22] Correctness decides which version to build on, not recency; uploads on `main` are unrelated to TRDSP**
+   Do instead: build on `claude/trdsp-diagnostic-suite-YYwxr` with `Son_wth_logo_alphav1.py`.

@@ -3,8 +3,9 @@ import sys
 import numpy as np
 import pandas as pd
 
-from PyQt5.QtCore import Qt, QObject, QThread, QTimer, pyqtSignal, pyqtSlot, QRectF
-from PyQt5.QtWidgets import (
+from PyQt6 import sip
+from PyQt6.QtCore import QPoint, Qt, QObject, QThread, QTimer, pyqtSignal, pyqtSlot, QRectF
+from PyQt6.QtWidgets import (
     QApplication, QMainWindow, QWidget, QVBoxLayout, QHBoxLayout,
     QPushButton, QLabel, QFileDialog, QComboBox, QDoubleSpinBox,
     QCheckBox, QMessageBox, QListWidget, QListWidgetItem,
@@ -13,34 +14,11 @@ from PyQt5.QtWidgets import (
     QDialog, QDialogButtonBox, QFormLayout, QColorDialog,
     QTableWidget, QTableWidgetItem, QHeaderView,QSplitter, QStyle, QStyledItemDelegate
 )
-from PyQt5.QtGui import QPixmap, QPainter, QColor, QIcon
-
-try:
-    from PyQt5 import sip as _qt_sip
-except Exception:
-    try:
-        import sip as _qt_sip
-    except Exception:
-        _qt_sip = None
-
+from PyQt6.QtGui import QPixmap, QPainter, QColor, QFont, QIcon
 
 def _qt_alive(obj) -> bool:
     """Return False when a PyQt wrapper already lost its C++ QObject."""
-    if obj is None:
-        return False
-    if _qt_sip is not None:
-        try:
-            if _qt_sip.isdeleted(obj):
-                return False
-        except Exception:
-            pass
-    try:
-        obj.objectName()
-        return True
-    except RuntimeError:
-        return False
-    except Exception:
-        return True
+    return obj is not None and not sip.isdeleted(obj)
 
 
 def resource_path(relative_path: str) -> str:
@@ -94,8 +72,8 @@ matplotlib.rcParams["path.simplify"] = True
 matplotlib.rcParams["path.simplify_threshold"] = 1.0
 matplotlib.rcParams["agg.path.chunksize"] = 10000
 from matplotlib.figure import Figure
-from matplotlib.backends.backend_qt5agg import FigureCanvasQTAgg as FigureCanvas
-from matplotlib.backends.backend_qt5agg import NavigationToolbar2QT as NavigationToolbar
+from matplotlib.backends.backend_qtagg import FigureCanvasQTAgg as FigureCanvas
+from matplotlib.backends.backend_qtagg import NavigationToolbar2QT as NavigationToolbar
 # External branding wrapper removed: the built-in _build_logo_header() is used instead.
 
 # --- Envelope / kurtogram backend + widget ---
@@ -1167,7 +1145,7 @@ def resolve_mpl_image_style(S: np.ndarray, scale: str, color_cfg: dict):
 
 def make_colormap_preview_icon(name: str, width: int = 72, height: int = 14):
     pix = QPixmap(width, height)
-    pix.fill(Qt.transparent)
+    pix.fill(Qt.GlobalColor.transparent)
     painter = QPainter(pix)
     try:
         cmap = matplotlib.colormaps.get_cmap(name)
@@ -1356,7 +1334,7 @@ class InteractivePlotWidget(QWidget):
     def _create_plot_widget(self):
         pw = pg.PlotWidget(background="w")
         pw.setMenuEnabled(False)
-        pw.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Expanding)
+        pw.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding)
         pi = pw.getPlotItem()
         vb = pi.getViewBox()
         vb.setMouseMode(pg.ViewBox.RectMode if self._rect_zoom_active else pg.ViewBox.PanMode)
@@ -1431,7 +1409,7 @@ class InteractivePlotWidget(QWidget):
             return
 
         try:
-            if event.button() == Qt.LeftButton:
+            if event.button() == Qt.MouseButton.LeftButton:
                 self.clicked.emit()
 
                 if self._rect_zoom_active or not self.enable_click_annotations:
@@ -1889,7 +1867,7 @@ class WaterfallSetupDialog(QDialog):
         form.addRow("Apply Butterworth filter to:", self.cmb_filter_target)
         form.addRow("", self.chk_open_3d)
 
-        buttons = QDialogButtonBox(QDialogButtonBox.Ok | QDialogButtonBox.Cancel)
+        buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel)
         buttons.accepted.connect(self._accept)
         buttons.rejected.connect(self.reject)
         form.addRow(buttons)
@@ -1918,11 +1896,11 @@ class BandEditorDialog(QDialog):
         self.table = QTableWidget(0, 3, self)
         self.table.setHorizontalHeaderLabels(["Min", "Max", "Color"])
         self.table.verticalHeader().setVisible(False)
-        self.table.setSelectionBehavior(QAbstractItemView.SelectRows)
-        self.table.setSelectionMode(QAbstractItemView.SingleSelection)
-        self.table.horizontalHeader().setSectionResizeMode(0, QHeaderView.Stretch)
-        self.table.horizontalHeader().setSectionResizeMode(1, QHeaderView.Stretch)
-        self.table.horizontalHeader().setSectionResizeMode(2, QHeaderView.ResizeToContents)
+        self.table.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
+        self.table.setSelectionMode(QAbstractItemView.SelectionMode.SingleSelection)
+        self.table.horizontalHeader().setSectionResizeMode(0, QHeaderView.ResizeMode.Stretch)
+        self.table.horizontalHeader().setSectionResizeMode(1, QHeaderView.ResizeMode.Stretch)
+        self.table.horizontalHeader().setSectionResizeMode(2, QHeaderView.ResizeMode.ResizeToContents)
         self.table.cellDoubleClicked.connect(self._on_cell_double_clicked)
 
         self.btn_add = QPushButton("Add Band")
@@ -1937,7 +1915,7 @@ class BandEditorDialog(QDialog):
         row_btn.addWidget(self.btn_reset)
         row_btn.addStretch(1)
 
-        buttons = QDialogButtonBox(QDialogButtonBox.Ok | QDialogButtonBox.Cancel)
+        buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel)
 
         lay = QVBoxLayout(self)
         lay.addWidget(QLabel("Define numeric intervals and colors. Double-click a color cell to change it."))
@@ -2038,7 +2016,7 @@ class ExportCroppedTdmsDialog(QDialog):
 
         # ── Channel selection ──
         self.list_channels = QListWidget()
-        self.list_channels.setSelectionMode(QAbstractItemView.ExtendedSelection)
+        self.list_channels.setSelectionMode(QAbstractItemView.SelectionMode.ExtendedSelection)
         self.list_channels.setMinimumHeight(120)
         for nm in channel_names:
             self.list_channels.addItem(QListWidgetItem(nm))
@@ -2113,7 +2091,7 @@ class ExportCroppedTdmsDialog(QDialog):
 
         form.addRow(self.lbl_preview)
 
-        buttons = QDialogButtonBox(QDialogButtonBox.Ok | QDialogButtonBox.Cancel)
+        buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel)
         buttons.accepted.connect(self._accept)
         buttons.rejected.connect(self.reject)
         form.addRow(buttons)
@@ -2657,7 +2635,7 @@ class WaterfallPlotWidget(QWidget):
     def __init__(self, mini=False, parent=None):
         super().__init__(parent)
         self.mini = bool(mini)
-        self.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Expanding)
+        self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding)
         if not self.mini:
             self.setMinimumHeight(500)
         self.state = None
@@ -2870,7 +2848,7 @@ class WaterfallPlotWidget(QWidget):
         lay.setContentsMargins(0, 0, 0, 0)
         if not self.mini:
             lay.addLayout(topbar)
-            self.waterfall_splitter = QSplitter(Qt.Vertical)
+            self.waterfall_splitter = QSplitter(Qt.Orientation.Vertical)
             self.waterfall_splitter.addWidget(self.upper)
             self.waterfall_splitter.addWidget(self.lower)
             self.waterfall_splitter.setStretchFactor(0, 7)
@@ -3497,7 +3475,7 @@ class WaterfallPlotWidget(QWidget):
 
     def _on_upper_mouse_clicked(self, event):
         try:
-            if event.button() == Qt.LeftButton:
+            if event.button() == Qt.MouseButton.LeftButton:
                 self.clicked.emit()
 
                 if self._rect_zoom_active or not self.enable_click_annotations:
@@ -3515,7 +3493,7 @@ class WaterfallPlotWidget(QWidget):
 
     def _on_lower_mouse_clicked(self, event):
         try:
-            if event.button() == Qt.LeftButton:
+            if event.button() == Qt.MouseButton.LeftButton:
                 self.clicked.emit()
 
                 if self.mini or self._rect_zoom_active or not self.enable_click_annotations:
@@ -4297,7 +4275,7 @@ class WaterfallPlotWidget(QWidget):
         state_for_window["rpms_display"] = self.rpms.copy()
         state_for_window["S_display"] = self.S.copy()
         dlg = Waterfall3DWindow(state_for_window, self)
-        dlg.exec_()
+        dlg.exec()
 
     def open_2d_standalone_window(self):
         """Open standalone 2D waterfall window with current colormap, color range, and viewport."""
@@ -4347,7 +4325,7 @@ class WaterfallPlotWidget(QWidget):
             color_limits=color_limits,
             color_cfg=dict(self._last_color_cfg or {}),
         )
-        dlg.exec_()
+        dlg.exec()
 
     def set_state(self, state: dict, color_cfg=None, preserve_view=False, preserve_annotations=False):
         color_cfg = color_cfg or {}
@@ -4766,8 +4744,8 @@ class PlotMiniWidget(QFrame):
         self.state = state
         self.plot_key = state["key"]
 
-        self.setFrameShape(QFrame.StyledPanel)
-        self.setFrameShadow(QFrame.Raised)
+        self.setFrameShape(QFrame.Shape.StyledPanel)
+        self.setFrameShadow(QFrame.Shadow.Raised)
 
         self.lbl = QLabel(state.get("short_title", self.plot_key))
         self.lbl.setStyleSheet("font-weight: bold;")
@@ -4945,7 +4923,7 @@ class WaterfallAdvancedSettingsDialog(QDialog):
         wf = self.waterfall_widget
         current = getattr(wf, "waterfall_display_settings", {}).get("custom_color_bands", default_custom_color_bands())
         dlg = BandEditorDialog(current, self)
-        if dlg.exec_() == QDialog.Accepted:
+        if dlg.exec() == QDialog.DialogCode.Accepted:
             settings = dict(getattr(wf, "waterfall_display_settings", {}) or {})
             settings["custom_color_bands"] = dlg.bands()
             wf.waterfall_display_settings.update(settings)
@@ -5049,11 +5027,11 @@ class WaterfallDetailWidget(QWidget):
         self.title.setStyleSheet("font-weight: bold;")
 
         self.canvas = WaterfallPlotWidget(mini=False)
-        self.canvas.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Expanding)
+        self.canvas.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding)
         self.canvas.setMinimumHeight(500)
         self.canvas.clicked.connect(self._emit_active)
 
-        self.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Expanding)
+        self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding)
 
         lay = QVBoxLayout(self)
         lay.addWidget(self.title)
@@ -5082,8 +5060,8 @@ class WaterfallMiniWidget(QFrame):
         self.state = state
         self.plot_key = state["key"]
 
-        self.setFrameShape(QFrame.StyledPanel)
-        self.setFrameShadow(QFrame.Raised)
+        self.setFrameShape(QFrame.Shape.StyledPanel)
+        self.setFrameShadow(QFrame.Shadow.Raised)
 
         self.lbl = QLabel(state.get("short_title", self.plot_key))
         self.lbl.setStyleSheet("font-weight: bold;")
@@ -6547,7 +6525,7 @@ class MainWindow(QMainWindow):
         self.cmb_sheet.setEnabled(False)
 
         self.list_channels = QListWidget()
-        self.list_channels.setSelectionMode(QAbstractItemView.ExtendedSelection)
+        self.list_channels.setSelectionMode(QAbstractItemView.SelectionMode.ExtendedSelection)
         self.list_channels.setEnabled(False)
         self.list_channels.setMinimumHeight(110)
 
@@ -6837,7 +6815,7 @@ class MainWindow(QMainWindow):
             )
             scroll = QScrollArea()
             scroll.setWidgetResizable(True)
-            scroll.setFrameShape(QFrame.NoFrame)
+            scroll.setFrameShape(QFrame.Shape.NoFrame)
             inner = QWidget()
             inner_lay = QVBoxLayout(inner)
             inner_lay.setContentsMargins(4, 4, 4, 4)
@@ -6874,7 +6852,7 @@ class MainWindow(QMainWindow):
             "Click a mini plot above to open it in the detail view."
         )
         self.lbl_inline_detail_empty.setStyleSheet("color: #666;")
-        self.lbl_inline_detail_empty.setAlignment(Qt.AlignCenter)
+        self.lbl_inline_detail_empty.setAlignment(Qt.AlignmentFlag.AlignCenter)
         inline_lay.addWidget(self.lbl_inline_detail_empty, 1)
         self._inline_detail_lay = inline_lay
         self._inline_detail_widget = None
@@ -6893,8 +6871,7 @@ class MainWindow(QMainWindow):
 
         # The Plot View tab body uses a vertical splitter so the user can
         # adjust how much room minis vs. detail vs. large-tabs get.
-        from PyQt5.QtWidgets import QSplitter
-        self.plot_view_splitter = QSplitter(Qt.Vertical)
+        self.plot_view_splitter = QSplitter(Qt.Orientation.Vertical)
         self.plot_view_splitter.addWidget(mini_row_widget)
         self.plot_view_splitter.addWidget(self.inline_detail_holder)
         self.plot_view_splitter.addWidget(self.large_tabs)
@@ -7347,7 +7324,7 @@ class MainWindow(QMainWindow):
 
     def _edit_custom_bands(self):
         dlg = BandEditorDialog(self.custom_color_bands, self)
-        if dlg.exec_() != QDialog.Accepted:
+        if dlg.exec() != QDialog.DialogCode.Accepted:
             return
         try:
             self.custom_color_bands = dlg.bands()
@@ -8216,7 +8193,7 @@ class MainWindow(QMainWindow):
         detail = WaterfallDetailWidget(state)
         if hasattr(detail.canvas, "set_embedded_toolbar_mode"):
             detail.canvas.set_embedded_toolbar_mode(True)
-        detail.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Expanding)
+        detail.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding)
         detail.activated.connect(self._set_active_canvas)
         self._connect_canvas_color_signals(detail.canvas)
         self._draw_state_on_canvas(detail.canvas, state, preserve_limits=False)
@@ -8282,11 +8259,7 @@ class MainWindow(QMainWindow):
         # Mini widgets emit request_open from two places:
         #   1) btn_open.clicked → sender() is a QPushButton
         #   2) canvas.clicked   → sender() is the PlotMiniWidget / WaterfallMiniWidget itself
-        try:
-            from PyQt5.QtWidgets import QPushButton as _QPB
-        except Exception:
-            _QPB = None
-        if _QPB is not None and isinstance(sender, _QPB):
+        if isinstance(sender, QPushButton):
             self._open_large_plot(key)
         else:
             self._show_inline_detail(key)
@@ -8415,13 +8388,13 @@ class MainWindow(QMainWindow):
         self._plot_view_aux_widget.setVisible(True)
         dlg_lay.addWidget(self._plot_view_aux_widget, 1)
 
-        btns = QDialogButtonBox(QDialogButtonBox.Close)
+        btns = QDialogButtonBox(QDialogButtonBox.StandardButton.Close)
         btns.rejected.connect(dlg.reject)
         btns.accepted.connect(dlg.accept)
         dlg_lay.addWidget(btns)
 
         dlg.resize(720, 220)
-        dlg.exec_()
+        dlg.exec()
 
         # Restore the aux widget to its hidden home in the Plot View tab.
         self._plot_view_aux_widget.setParent(old_parent)
@@ -8908,7 +8881,7 @@ class MainWindow(QMainWindow):
 
     def _make_logo_label(self, path: str, fallback_text: str) -> QLabel:
         lbl = QLabel()
-        lbl.setAlignment(Qt.AlignVCenter | Qt.AlignHCenter)
+        lbl.setAlignment(Qt.AlignmentFlag.AlignVCenter | Qt.AlignmentFlag.AlignHCenter)
         h = self._LOGO_HEIGHT_PX
         resolved_path = resource_path(path) if path else ""
         if resolved_path and os.path.isfile(resolved_path):
@@ -8916,7 +8889,7 @@ class MainWindow(QMainWindow):
             if not pix.isNull():
                 pix = pix.scaled(
                     pix.width() * h // max(pix.height(), 1), h,
-                    Qt.KeepAspectRatio, Qt.SmoothTransformation,
+                    Qt.AspectRatioMode.KeepAspectRatio, Qt.TransformationMode.SmoothTransformation,
                 )
                 lbl.setPixmap(pix)
                 lbl.setFixedSize(pix.width(), h)
@@ -8931,7 +8904,7 @@ class MainWindow(QMainWindow):
     def _build_logo_header(self) -> QFrame:
         # TRMOTOR-inspired palette: deep black background, red accent, light text.
         frame = QFrame()
-        frame.setFrameShape(QFrame.NoFrame)
+        frame.setFrameShape(QFrame.Shape.NoFrame)
         frame.setFixedHeight(self._LOGO_HEIGHT_PX + 10)
         frame.setStyleSheet(
             "QFrame { background: qlineargradient(x1:0, y1:0, x2:1, y2:0,"
@@ -8952,13 +8925,13 @@ class MainWindow(QMainWindow):
             "color: #FFFFFF; font-size: 18pt; font-weight: bold;"
             " letter-spacing: 4px;"
         )
-        title_lbl.setAlignment(Qt.AlignVCenter | Qt.AlignLeft)
+        title_lbl.setAlignment(Qt.AlignmentFlag.AlignVCenter | Qt.AlignmentFlag.AlignLeft)
         lay.addWidget(title_lbl)
 
         # Vertical red separator between TRDSP and the subtitle.
         sep = QFrame()
-        sep.setFrameShape(QFrame.VLine)
-        sep.setFrameShadow(QFrame.Plain)
+        sep.setFrameShape(QFrame.Shape.VLine)
+        sep.setFrameShadow(QFrame.Shadow.Plain)
         sep.setStyleSheet("color: #D71920; background: #D71920;")
         sep.setFixedWidth(2)
         sep.setFixedHeight(self._LOGO_HEIGHT_PX - 8)
@@ -8969,7 +8942,7 @@ class MainWindow(QMainWindow):
             "color: #F5F5F5; font-size: 11pt; font-weight: 500;"
             " letter-spacing: 1px;"
         )
-        sub_lbl.setAlignment(Qt.AlignVCenter | Qt.AlignLeft)
+        sub_lbl.setAlignment(Qt.AlignmentFlag.AlignVCenter | Qt.AlignmentFlag.AlignLeft)
         lay.addWidget(sub_lbl)
 
         lay.addStretch(1)
@@ -8994,9 +8967,9 @@ class MainWindow(QMainWindow):
     @staticmethod
     def _make_tab_icon(kind: str) -> QIcon:
         pix = QPixmap(20, 20)
-        pix.fill(Qt.transparent)
+        pix.fill(Qt.GlobalColor.transparent)
         p = QPainter(pix)
-        p.setRenderHint(QPainter.Antialiasing, True)
+        p.setRenderHint(QPainter.RenderHint.Antialiasing, True)
 
         red = QColor("#D71920")
         dark = QColor("#222222")
@@ -9010,7 +8983,7 @@ class MainWindow(QMainWindow):
             p.drawRect(3, 6, 14, 2)
             p.drawRect(3, 13, 14, 2)
             p.setBrush(red)
-            p.setPen(Qt.NoPen)
+            p.setPen(Qt.PenStyle.NoPen)
             p.drawEllipse(11, 4, 6, 6)
             p.drawEllipse(5, 11, 6, 6)
         elif kind == "waterfall":
@@ -9018,7 +8991,7 @@ class MainWindow(QMainWindow):
             colors = [QColor("#3A3A3A"), QColor("#D71920"),
                       QColor("#F5F5F5"), QColor("#D71920"),
                       QColor("#3A3A3A")]
-            p.setPen(Qt.NoPen)
+            p.setPen(Qt.PenStyle.NoPen)
             for i, c in enumerate(colors):
                 p.setBrush(c)
                 p.drawRect(3, 3 + i * 3, 14, 3)
@@ -9031,13 +9004,12 @@ class MainWindow(QMainWindow):
             pen.setWidth(2)
             pen.setColor(red)
             p.setPen(pen)
-            from PyQt5.QtCore import QPoint
             pts = [QPoint(4, 14), QPoint(8, 9), QPoint(12, 12), QPoint(16, 5)]
             for a, b in zip(pts, pts[1:]):
                 p.drawLine(a, b)
         elif kind == "help":
             # Red circle with white "?".
-            p.setPen(Qt.NoPen)
+            p.setPen(Qt.PenStyle.NoPen)
             p.setBrush(red)
             p.drawEllipse(2, 2, 16, 16)
             p.setPen(white)
@@ -9045,7 +9017,7 @@ class MainWindow(QMainWindow):
             f.setBold(True)
             f.setPointSize(11)
             p.setFont(f)
-            p.drawText(pix.rect(), Qt.AlignCenter, "?")
+            p.drawText(pix.rect(), Qt.AlignmentFlag.AlignCenter, "?")
         else:
             p.setPen(dark)
             p.setBrush(dark)
@@ -9074,7 +9046,7 @@ class MainWindow(QMainWindow):
         # --- Scroll area ------------------------------------------------
         scroll = QScrollArea()
         scroll.setWidgetResizable(True)
-        scroll.setFrameShape(QFrame.NoFrame)
+        scroll.setFrameShape(QFrame.Shape.NoFrame)
         outer.addWidget(scroll, 1)
 
         inner = QWidget()
@@ -9094,7 +9066,7 @@ class MainWindow(QMainWindow):
             )
             lbl = QLabel(html)
             lbl.setWordWrap(True)
-            lbl.setTextFormat(Qt.RichText)
+            lbl.setTextFormat(Qt.TextFormat.RichText)
             lbl.setOpenExternalLinks(False)
             lbl.setStyleSheet("font-size: 9pt; font-weight: normal;")
             glay = QVBoxLayout(gb)
@@ -9385,7 +9357,7 @@ before integration to suppress DC drift, then converted to mm/s.</p>""")
         lay.addWidget(self.lbl_waterfall_view_meta)
 
         self._waterfall_view_host = QWidget()
-        self._waterfall_view_host.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Expanding)
+        self._waterfall_view_host.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding)
         self._waterfall_view_lay = QVBoxLayout(self._waterfall_view_host)
         self._waterfall_view_lay.setContentsMargins(0, 0, 0, 0)
         self._waterfall_view_lay.setSpacing(0)
@@ -9394,9 +9366,9 @@ before integration to suppress DC drift, then converted to mm/s.</p>""")
             "No waterfall result yet. Configure acceleration/RPM sources in the Waterfall tab, "
             "then click Plot Waterfall."
         )
-        self.lbl_waterfall_view_empty.setAlignment(Qt.AlignCenter)
+        self.lbl_waterfall_view_empty.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self.lbl_waterfall_view_empty.setStyleSheet("color: #666; font-size: 14px;")
-        self.lbl_waterfall_view_empty.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Expanding)
+        self.lbl_waterfall_view_empty.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding)
         self._waterfall_view_lay.addWidget(self.lbl_waterfall_view_empty, 1)
         lay.addWidget(self._waterfall_view_host, 1)
 
@@ -10507,7 +10479,7 @@ before integration to suppress DC drift, then converted to mm/s.</p>""")
                 rpm_guess=self._guess_rpm_channel(),
                 acc_guess=self._guess_acc_channel(),
             )
-            if dlg.exec_() != QDialog.Accepted:
+            if dlg.exec() != QDialog.DialogCode.Accepted:
                 return
             wf_cfg = dlg.values()
             self._pending_waterfall_open_3d = bool(wf_cfg.get("open_3d", False))
@@ -10615,7 +10587,7 @@ before integration to suppress DC drift, then converted to mm/s.</p>""")
             skip_first_default=self.chk_skip_first.isChecked(),
         )
 
-        if dlg.exec_() != QDialog.Accepted:
+        if dlg.exec() != QDialog.DialogCode.Accepted:
             return
 
         vals = dlg.values()
@@ -10913,7 +10885,12 @@ def main():
         summary = run_regression_tests(verbose=True)
         sys.exit(0 if int(summary.get("failed", 1)) == 0 else 1)
 
+    # Keep the PyQt5 look on Windows: Qt 6 would scale the layout with the display and use the Windows 11 style and font.
+    os.environ.setdefault("QT_ENABLE_HIGHDPI_SCALING", "0")
     app = QApplication(sys.argv)
+    if sys.platform == "win32":
+        app.setStyle("windowsvista")
+        app.setFont(QFont("Tahoma", 8))
     try:
         app.setWindowIcon(QIcon(resource_path("logo.png")))
     except Exception:
@@ -10927,7 +10904,7 @@ def main():
     w.resize(1600, 900)
     w.show()
     QTimer.singleShot(300, _close_pyinstaller_splash)
-    sys.exit(app.exec_())
+    sys.exit(app.exec())
 
 
 if __name__ == "__main__":

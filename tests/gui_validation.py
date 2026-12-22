@@ -31,7 +31,9 @@ if REPO_ROOT not in sys.path:
 
 import pyqtgraph as pg  # noqa: E402
 from nptdms import ChannelObject, TdmsWriter  # noqa: E402
-from PyQt5.QtWidgets import QApplication, QFileDialog, QMessageBox  # noqa: E402
+from PyQt6.QtCore import QPointF, Qt, QTimer  # noqa: E402
+from PyQt6.QtTest import QTest  # noqa: E402
+from PyQt6.QtWidgets import QApplication, QDialog, QFileDialog, QMessageBox  # noqa: E402
 
 import Son_wth_logo_alphav1 as trdsp  # noqa: E402
 from tests.envelope_validation import TestRunner  # noqa: E402
@@ -79,7 +81,7 @@ class GuiSession:
         QFileDialog.getOpenFileName = staticmethod(lambda *a, **k: (self.source, ""))
         QMessageBox.critical = staticmethod(lambda *a, **k: self.errors.append(str(a[2])))
         QMessageBox.information = staticmethod(lambda *a, **k: None)
-        # PyQt5 routes exceptions raised inside slots here instead of to the caller.
+        # PyQt6 routes exceptions raised inside slots here instead of to the caller.
         sys.excepthook = lambda _type, exc, _tb: self.errors.append(repr(exc))
         self.window = trdsp.MainWindow()
         self.window.show()
@@ -103,6 +105,26 @@ class GuiSession:
     def state(self, kind: str) -> dict | None:
         found = [st for st in self.window._plot_states.values() if st.get("kind") == kind]
         return found[-1] if found else None
+
+    def run_dialog(self, open_dialog, accept: bool = True) -> str:
+        """Call open_dialog(), answer the modal dialog it shows, and return the dialog's class name."""
+        seen: list[str] = []
+
+        def answer():
+            dialog = QApplication.activeModalWidget()
+            if dialog is None:
+                return
+            timer.stop()
+            seen.append(type(dialog).__name__)
+            dialog.grab()  # paints every child, so paint-time errors surface too
+            dialog.done(QDialog.DialogCode.Accepted if accept else QDialog.DialogCode.Rejected)
+
+        timer = QTimer()
+        timer.timeout.connect(answer)
+        timer.start(20)
+        open_dialog()
+        timer.stop()
+        return seen[0] if seen else "none"
 
     def export(self, suffix: str) -> str:
         path = os.path.join(self.work_dir, f"export{suffix}")
@@ -161,6 +183,51 @@ def test_waterfall_is_drawn(runner: TestRunner, gui: GuiSession):
     path = gui.export("_waterfall.png")
     errors = gui.take_errors()
     runner.check("Waterfall export writes a file", active and os.path.isfile(path) and not errors, f"errors={errors}")
+
+
+def test_dialogs(runner: TestRunner, gui: GuiSession):
+    w = gui.window
+    waterfall = w._waterfall_view_widget.canvas
+    dialogs = [
+        ("BandEditorDialog", w._edit_custom_bands),
+        ("QDialog", w._open_plot_view_advanced_dialog),
+        ("ExportCroppedTdmsDialog", w._export_cropped_tdms),
+        ("Waterfall2DStandaloneWindow", waterfall.open_2d_standalone_window),
+        ("Waterfall3DWindow", waterfall.open_3d_window),
+    ]
+    for expected, open_dialog in dialogs:
+        shown = gui.run_dialog(open_dialog, accept=expected == "BandEditorDialog")
+        errors = gui.take_errors()
+        runner.check(f"{expected} opens and closes ({open_dialog.__name__})", shown == expected and not errors,
+                     f"shown: {shown}, errors={errors}")
+
+    waterfall._open_waterfall_advanced_settings()
+    advanced = waterfall._waterfall_advanced_dialog
+    bands_dialog = gui.run_dialog(advanced._edit_bands)
+    waterfall.waterfall_display_settings["color_mode"] = "Continuous"
+    advanced.close()
+    errors = gui.take_errors()
+    runner.check("Waterfall advanced settings open the band editor", bands_dialog == "BandEditorDialog" and not errors,
+                 f"shown: {bands_dialog}, errors={errors}")
+
+
+def test_mouse(runner: TestRunner, gui: GuiSession):
+    """A real left click marks a point; moving the pointer shows its coordinates."""
+    w = gui.window
+    waterfall = w._waterfall_view_widget.canvas
+    w.tabs.setCurrentWidget(w.tab_waterfall_view)
+    gui.app.processEvents()
+    view, box = waterfall.upper, waterfall.upper_item.getViewBox()
+    pos = view.mapFromScene(box.mapViewToScene(QPointF(box.viewRect().center())))
+    QTest.mouseMove(view.viewport(), pos)
+    QTest.qWait(60)  # the hover label is rate limited to 35 updates per second
+    hover = waterfall.upper_hover_label
+    runner.check("Waterfall shows coordinates under the pointer", hover.isVisible() and hover.text() != "", hover.text())
+    QTest.mouseClick(view.viewport(), Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier, pos)
+    gui.app.processEvents()
+    marks = len(waterfall._upper_click_annotations)
+    errors = gui.take_errors()
+    runner.check("A click marks one point on the waterfall", marks == 1 and not errors, f"{marks} marks, errors={errors}")
 
 
 def test_envelope_tab(runner: TestRunner, gui: GuiSession):
@@ -326,7 +393,8 @@ def main() -> int:
     runner = TestRunner()
     with tempfile.TemporaryDirectory() as work_dir:
         gui = GuiSession(work_dir)
-        for test in (test_load_and_spectrum, test_waterfall_is_drawn, test_envelope_tab, test_wavelet_tab, test_canvas_guard):
+        for test in (test_load_and_spectrum, test_waterfall_is_drawn, test_dialogs, test_mouse, test_envelope_tab,
+                     test_wavelet_tab, test_canvas_guard):
             print(f"\n{test.__name__}")
             try:
                 test(runner, gui)

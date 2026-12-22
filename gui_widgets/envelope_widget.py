@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import numpy as np
 import pyqtgraph as pg
-from PyQt5.QtCore import QRectF, Qt
+from PyQt6.QtCore import QRectF, Qt
 
 from gui_widgets.plot_stack import PlotStackWidget
 
@@ -49,7 +49,7 @@ class EnvelopeKurtogramWidget(PlotStackWidget):
             row = float(np.searchsorted(levels, best["level"]))
             center = 0.5 * (f_low + f_high)
             self.kurt_item.addItem(pg.InfiniteLine(center, angle=90, pen=pg.mkPen("r", width=1.5)))
-            self.kurt_item.addItem(pg.InfiniteLine(row, angle=0, pen=pg.mkPen("r", width=1.0, style=Qt.DashLine)))
+            self.kurt_item.addItem(pg.InfiniteLine(row, angle=0, pen=pg.mkPen("r", width=1.0, style=Qt.PenStyle.DashLine)))
             band = pg.LinearRegionItem(values=(f_low, f_high), orientation=pg.LinearRegionItem.Vertical, movable=False,
                                        brush=pg.mkBrush(255, 0, 0, 40), pen=pg.mkPen(255, 0, 0, 90))
             self.kurt_item.addItem(band)
@@ -112,7 +112,7 @@ class EnvelopeKurtogramWidget(PlotStackWidget):
                 f = float(freq)
                 if f <= 0.0 or not np.isfinite(f):
                     continue
-                line = pg.InfiniteLine(f, angle=90, pen=pg.mkPen("#d71920", width=1.0, style=Qt.DashLine))
+                line = pg.InfiniteLine(f, angle=90, pen=pg.mkPen("#d71920", width=1.0, style=Qt.PenStyle.DashLine))
                 self.env_item.addItem(line)
                 txt = pg.TextItem(str(label), color="#d71920", anchor=(0, 1))
                 txt.setPos(f, ymax)

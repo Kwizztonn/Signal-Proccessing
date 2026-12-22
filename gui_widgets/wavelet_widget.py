@@ -12,7 +12,7 @@ import numpy as np
 import pyqtgraph as pg
 from matplotlib.figure import Figure
 from matplotlib.ticker import MaxNLocator
-from PyQt5.QtCore import QRectF
+from PyQt6.QtCore import QRectF
 
 from gui_widgets.plot_stack import PlotStackWidget
 

@@ -9,8 +9,8 @@ from typing import Any
 
 import numpy as np
 import pyqtgraph as pg
-from PyQt5.QtCore import QRectF, Qt, pyqtSignal
-from PyQt5.QtWidgets import QHBoxLayout, QLabel, QSizePolicy, QVBoxLayout, QWidget
+from PyQt6.QtCore import QRectF, Qt, pyqtSignal
+from PyQt6.QtWidgets import QHBoxLayout, QLabel, QSizePolicy, QVBoxLayout, QWidget
 
 __all__ = ["PlotStackWidget"]
 
@@ -57,7 +57,7 @@ class PlotStackWidget(QWidget):
         plot = pg.PlotWidget(background="w", **axes)
         plot.setMenuEnabled(False)
         plot.showGrid(x=True, y=True, alpha=0.2)
-        plot.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Expanding)
+        plot.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding)
         plot.scene().sigMouseClicked.connect(self._on_mouse_clicked)
         self.plots[name] = plot
         return plot
@@ -66,7 +66,7 @@ class PlotStackWidget(QWidget):
         raise NotImplementedError
 
     def _on_mouse_clicked(self, event) -> None:
-        if event.button() == Qt.LeftButton:
+        if event.button() == Qt.MouseButton.LeftButton:
             self.clicked.emit()
 
     def set_state(self, state: dict, color_cfg=None, preserve_view=False, preserve_annotations=False) -> None:

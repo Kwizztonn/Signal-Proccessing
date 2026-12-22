@@ -1,0 +1,27 @@
+# Dependencies of the TRDSP program (Son_wth_logo_alphav1.py): python -m pip install .
+# Tested with Python 3.13.18, PyQt6 6.12.2, pyqtgraph 0.14.0, matplotlib 3.11.2, numpy 2.5.3,
+# scipy 1.18.1, pandas 3.0.5, npTDMS 1.14.0, PyWavelets 1.10.0, openpyxl 3.1.5.
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "trdsp"
+version = "0.1.0"
+description = "TRMOTOR Digital Signal Processor: vibration analysis of rotating machinery"
+requires-python = ">=3.10"
+dependencies = [
+    "PyQt6",
+    "pyqtgraph",
+    "matplotlib",
+    "numpy",
+    "scipy",
+    "pandas",
+    "npTDMS",
+    "PyWavelets",
+    "openpyxl",
+]
+
+# The program runs from this folder, so nothing is packaged.
+[tool.setuptools]
+packages = []

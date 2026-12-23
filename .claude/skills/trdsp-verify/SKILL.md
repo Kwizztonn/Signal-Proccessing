@@ -47,7 +47,17 @@ git worktree remove /tmp/trdsp_ref
 - An image differs: look at both files. Show the user the pair and ask, unless they requested that change.
 - `states.json` differs: a result changed. Find which field and explain it before committing.
 
-## 3. Report
+## 3. Changed tests
 
-State the passed counts, the coverage, the snapshot result, and what this cannot show: the look on real Windows
+```bash
+git diff HEAD -- tests '*validation*.py'
+```
+
+- Bug fix: run the new test in `/tmp/trdsp_ref` (section 2) too. It must fail there, or it does not test the bug.
+- An expected value must not come from a run of the code under test: use a formula, a paper or a measured record.
+- Name every changed tolerance, expected value, skipped or deleted test in the report, with the reason.
+
+## 4. Report
+
+State the passed counts, the coverage, the snapshot result, the changed tests, and what this cannot show: the look on real Windows
 (style `windowsvista`, Tahoma 8 pt) and the PyInstaller build.

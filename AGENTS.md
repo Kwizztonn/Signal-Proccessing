@@ -202,7 +202,8 @@ this file.
 - Arayüz beğeniliyor: istenmeyen hiçbir görünüm değişikliği yapma. Görünümü değiştirmemesi gereken her değişiklikte
   `tests/ui_snapshot.py` farkı 0 olmalı; fark varsa iki görüntüyü göster ve sor.
 - Doğrulama önce yayımlanmış gerçek ölçümlerle (CWRU, Torino; VMD için Zenodo 14388093); sentetik sinyal yalnız genel kontrol için.
-  Geçme ölçütü sonuç görülmeden yazılır.
+  Geçme ölçütü sonuç görülmeden yazılır. Ölçümü bulunmayan durumlar (fazı bilinen kalkış gibi) için `.claude/skills/rotor-simulation/SKILL.md`;
+  ROSS'un çatlak, sürtme ve eksen kaçıklığı modelleri referans sayılmaz.
 - Kontroller: `.claude/skills/trdsp-verify/SKILL.md` (bütün testler, dal kapsamı, ekran görüntüsü karşılaştırması).
   Kapsam tabanı %67 (23 Aralık 2026 ölçümü: %67,59), yalnız yukarı gider.
 - Eksikler: kritik fonksiyon listesi henüz seçilmedi (röportaj), `scripts/check_*.py` yalnız

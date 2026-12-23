@@ -2,6 +2,12 @@
 
 ## 2026-12-23
 
+- New skill `.claude/skills/rotor-simulation`: when and how to use ROSS (ross-rotordynamics 3.2.0) for a simulated
+  reference, and which of its fault models were measured to be wrong. It points to the recipes that ship with the ROSS
+  package instead of copying them. ROSS is not a dependency of the program.
+- `trdsp-verify` has a section on changed tests (idea from the pull request skills of petrobras/ross, commit 94f7a1e):
+  a bug-fix test must fail on the old code, and every changed tolerance or expected value is reported.
+- `AGENTS.md` ("This repo") names the new skill and the limit on the ROSS fault models.
 - New tab "VMD": variational mode decomposition in time, or in shaft angle with modes that start at 1X, 2X, 3X when a
   constant speed or the RPM channel of the Waterfall tab is given (`dsp_core/vmd_decomposition.py`,
   `gui_widgets/vmd_widget.py`, design and results in `docs/specs/vmd-tab.md`). The other tabs are unchanged.

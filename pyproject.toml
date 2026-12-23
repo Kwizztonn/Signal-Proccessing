@@ -22,6 +22,10 @@ dependencies = [
     "openpyxl",
 ]
 
+# Needed only by the test suites: vmdpy is the published VMD code the own one is compared with.
+[project.optional-dependencies]
+test = ["vmdpy==0.2", "coverage", "ruff"]
+
 # The program runs from this folder, so nothing is packaged.
 [tool.setuptools]
 packages = []
@@ -39,4 +43,4 @@ include = [
 
 [tool.coverage.report]
 show_missing = true
-fail_under = 65  # measured baseline 65.33 % on 2026-12-22; raise it, never lower it
+fail_under = 67  # measured 67.59 % on 2026-12-23; raise it, never lower it

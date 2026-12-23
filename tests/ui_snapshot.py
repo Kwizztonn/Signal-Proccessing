@@ -108,8 +108,11 @@ def save(out: str, repo: str) -> list[str]:
     w.wav_fs_spin.setValue(gv.FS_HZ)
     w.cmb_env_channel.setCurrentText("Acc_bearing")
     w.cmb_wav_channel.setCurrentText("Acc_bearing")
+    w.vmd_fs_spin.setValue(gv.FS_HZ)
+    w.cmb_vmd_channel.setCurrentText("Acc_runup")
+    w.cmb_vmd_speed.setCurrentIndex(w.cmb_vmd_speed.findData("channel"))
     for name, button in (("envelope", w.btn_env_compute), ("kurtogram", w.btn_env_kurtogram),
-                         ("wavelet", w.btn_wav_compute)):
+                         ("wavelet", w.btn_wav_compute), ("vmd", w.btn_vmd_compute)):
         button.click()
         shot(name)
         export(name)

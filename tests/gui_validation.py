@@ -401,6 +401,120 @@ def test_wavelet_tab(runner: TestRunner, gui: GuiSession):
     runner.check("Clear removes the wavelet result", gui.state("wavelet_scalogram") is None, "")
 
 
+def compute_vmd_state(gui: GuiSession, channel: str, speed: str, n_modes: int, rpm: float = 0.0) -> dict | None:
+    """Run the VMD tab with its default alpha; speed is "none", "constant" or "channel"."""
+    w = gui.window
+    w.cmb_vmd_channel.setCurrentText(channel)
+    w.cmb_vmd_speed.setCurrentIndex(w.cmb_vmd_speed.findData(speed))
+    w.vmd_rpm_spin.setValue(rpm)
+    w.vmd_modes_spin.setValue(n_modes)
+    w.btn_vmd_compute.click()
+    gui.wait()
+    return gui.state("vmd_modes")
+
+
+def test_vmd_tab(runner: TestRunner, gui: GuiSession):
+    w = gui.window
+    w.vmd_fs_spin.setValue(FS_HZ)
+    for speed, defaults in (("constant", (3, 10000.0)), ("none", (5, 1000.0))):
+        w.cmb_vmd_speed.setCurrentIndex(w.cmb_vmd_speed.findData(speed))
+        shown = (w.vmd_modes_spin.value(), w.vmd_alpha_spin.value())
+        runner.check(f"Defaults for speed source '{speed}'", shown == defaults, str(shown))
+
+    state = compute_vmd_state(gui, "Acc_tone", "none", 1)
+    errors = gui.take_errors()
+    canvas = w._active_canvas
+    runner.check("VMD result is drawn on its canvas", state is not None and canvas.plot_state is state and not errors,
+                 f"errors={errors}")
+    rms = float(np.median(state["amplitude"]["modes"][0]))
+    # RMS convention like the spectrum; the added noise moves both by well under 1 %.
+    runner.check("Without a speed: tone frequency and RMS",
+                 abs(state["centers"][0] - TONE_HZ) < 1.0 and abs(rms * np.sqrt(2) / TONE_PEAK_G - 1) < 0.01,
+                 f"{state['labels']}, {rms:.4f}, {state['amplitude_label']}")
+    line = state["spectrum"]
+    peak = int(np.argmax(line["modes"][0]))
+    runner.check("Mode spectrum reads the same line in Hz",
+                 abs(line["x"][peak] - TONE_HZ) < 0.2 and abs(line["modes"][0][peak] / rms - 1) < 0.01
+                 and "Hz" in line["xlabel"], f"{line['x'][peak]:.2f}, {line['modes'][0][peak]:.4f}")
+
+    w.chk_vmd_crop.setChecked(True)
+    w.vmd_t0_spin.setValue(2.0)
+    w.vmd_t1_spin.setValue(6.0)
+    state = compute_vmd_state(gui, "Acc_tone", "constant", 2, rpm=30.0 * TONE_HZ)  # the tone is 2X
+    rms = float(np.median(state["amplitude"]["modes"][1]))
+    span = float(state["times"][0]), float(state["times"][-1])
+    runner.check("Constant speed: the tone is the 2X mode",
+                 abs(state["centers"][1] - 2.0) < 0.01 and state["labels"][1].startswith("2.00×")
+                 and abs(rms * np.sqrt(2) / TONE_PEAK_G - 1) < 0.01 and "Order" in state["spectrum"]["xlabel"],
+                 f"{state['labels']}, {rms:.4f}")
+    runner.check("Constant speed: amplitude over time, inside the crop window",
+                 np.allclose(span, (2.0, 6.0), atol=0.01) and "Time" in state["amplitude"]["xlabel"], str(span))
+    w.chk_vmd_crop.setChecked(False)
+
+    state = compute_vmd_state(gui, "Acc_runup", "channel", 1)
+    errors = gui.take_errors()
+    amplitude = state["amplitude"]
+    # Without 10 of the 400 revolutions at each end: the mirrored record has a kink there, felt for about 5 revolutions.
+    level = amplitude["modes"][0][50:-50]
+    runner.check("Speed channel: 1X keeps its RMS over the whole run-up",
+                 "rpm" in amplitude["xlabel"] and np.allclose(level * np.sqrt(2), 1.0, atol=0.03) and not errors,
+                 f"{level.min():.4f} to {level.max():.4f}, errors={errors}")
+    runner.check("Speed channel: the axis is the measured speed",
+                 np.allclose(amplitude["x"][[0, -1]], (1200.0, 4800.0), atol=20.0), str(amplitude["x"][[0, -1]]))
+
+    canvas = w._active_canvas
+    full = {name: plot.viewRange() for name, plot in canvas.plots.items()}
+    canvas.zoom_axes(0.5)
+    zoomed = canvas.plots["amplitude"].viewRange()
+    canvas.reset_view()
+    ok = all(np.allclose(plot.viewRange(), full[name]) for name, plot in canvas.plots.items())
+    runner.check("VMD: reset view restores the full range", ok and not np.allclose(zoomed, full["amplitude"]), "")
+    for suffix in (".png", ".pdf"):
+        path = gui.export("_vmd" + suffix)
+        errors = gui.take_errors()
+        runner.check(f"VMD export writes a {suffix} file", os.path.isfile(path) and not errors, f"errors={errors}")
+
+
+def test_vmd_reports(runner: TestRunner, gui: GuiSession):
+    """What the user must be told: unusable input, a wrong speed record, a result that cannot be trusted."""
+    w = gui.window
+    # The speed is given 1/1.4 times too low, so the tone lies at 1.4X.
+    state = compute_vmd_state(gui, "Acc_tone", "constant", 1, rpm=60.0 * TONE_HZ / 1.4)
+    runner.check("A mode that left its order is reported in the title", "1× mode moved to 1.40×" in state["title"],
+                 state["title"])
+    run = trdsp.compute_vmd
+    trdsp.compute_vmd = lambda *args, **kwargs: run(*args, **kwargs, max_iterations=2)
+    state = compute_vmd_state(gui, "Acc_tone", "none", 3)
+    trdsp.compute_vmd = run
+    runner.check("A result that did not converge is reported in the title", "not converged" in state["title"],
+                 state["title"])
+    gui.take_errors()
+
+    compute_vmd_state(gui, "Acc_gap", "none", 1)
+    errors = gui.take_errors()
+    runner.check("VMD: missing samples are reported", len(errors) == 1 and "NaN" in errors[0], str(errors))
+    compute_vmd_state(gui, "Acc_tone", "constant", 1, rpm=0.0)
+    errors = gui.take_errors()
+    runner.check("VMD: zero speed is reported", len(errors) == 1 and "above zero" in errors[0], str(errors))
+    w.wf_rpm_fs_spin.setValue(2 * FS_HZ)
+    compute_vmd_state(gui, "Acc_runup", "channel", 1)
+    errors = gui.take_errors()
+    runner.check("VMD: a speed record that ends early is reported", len(errors) == 1 and "ends at" in errors[0],
+                 str(errors))
+    w.wf_rpm_fs_spin.setValue(FS_HZ / 2)
+    state = compute_vmd_state(gui, "Acc_runup", "channel", 1)
+    runner.check("VMD: speed and vibration records of different length are reported",
+                 "RPM record lasts 16 s, vibration 8 s" in state["title"], state["title"])
+    w.wf_rpm_fs_spin.setValue(FS_HZ)
+    path, w.wf_rpm_path = w.wf_rpm_path, None
+    compute_vmd_state(gui, "Acc_runup", "channel", 1)
+    w.wf_rpm_path = path
+    errors = gui.take_errors()
+    runner.check("VMD: a missing speed source is reported", len(errors) == 1 and "Waterfall tab" in errors[0], str(errors))
+    w.btn_vmd_clear.click()
+    runner.check("Clear removes the VMD result", gui.state("vmd_modes") is None, "")
+
+
 def test_canvas_guard(runner: TestRunner, gui: GuiSession):
     """States of one family must still be refused by the canvas of another."""
     w = gui.window
@@ -408,7 +522,7 @@ def test_canvas_guard(runner: TestRunner, gui: GuiSession):
     plain_canvas = trdsp.InteractivePlotWidget()
     for kind, canvas in (("stft", waterfall_canvas), ("kurtogram", waterfall_canvas),
                          ("waterfall", plain_canvas), ("envelope_spectrum", plain_canvas),
-                         ("wavelet_scalogram", plain_canvas)):
+                         ("wavelet_scalogram", plain_canvas), ("vmd_modes", plain_canvas)):
         try:
             w._draw_state_on_canvas(canvas, {"kind": kind})
         except RuntimeError as exc:
@@ -435,7 +549,7 @@ def main() -> int:
     with tempfile.TemporaryDirectory() as work_dir:
         gui = GuiSession(work_dir)
         for test in (test_load_and_spectrum, test_waterfall_is_drawn, test_dialogs, test_mouse, test_envelope_tab,
-                     test_wavelet_tab, test_canvas_guard, test_self_test_flag):
+                     test_wavelet_tab, test_vmd_tab, test_vmd_reports, test_canvas_guard, test_self_test_flag):
             print(f"\n{test.__name__}")
             try:
                 test(runner, gui)

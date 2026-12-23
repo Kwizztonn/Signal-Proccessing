@@ -1,5 +1,17 @@
 # Changelog
 
+## 2026-12-23
+
+- New tab "VMD": variational mode decomposition in time, or in shaft angle with modes that start at 1X, 2X, 3X when a
+  constant speed or the RPM channel of the Waterfall tab is given (`dsp_core/vmd_decomposition.py`,
+  `gui_widgets/vmd_widget.py`, design and results in `docs/specs/vmd-tab.md`). The other tabs are unchanged.
+- `tests/vmd_validation.py` (general check, agreement with `vmdpy` 0.2) and `tests/vmd_real_data_validation.py`
+  (160 measured rotor signals, Zenodo 14388093). One criterion written before the results is missed and still printed:
+  94.7 % of the mode centres lie within 0.02 order on the held-out files, 95 % were wanted.
+- Coverage floor raised from 65 % to 67 % (measured 67.59 %).
+- `pyproject.toml` has the extra `test`; the skill `trdsp-verify` runs the two new suites.
+- `AGENTS.md` ("This repo") names VMD and its data set; `docs/references.bib` starts the bibliography.
+
 ## 2026-12-22
 
 - **Breaking:** the program (`Son_wth_logo_alphav1.py`, `gui_widgets/`) runs on PyQt6 instead of PyQt5.

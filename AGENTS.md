@@ -192,7 +192,7 @@ this file.
 ## This repo
 
 - TRDSP: rotor dinamiği ölçümleri için sinyal işleme arayüzü (PyQt6 + PyQtGraph; Matplotlib dışa aktarma
-  ve ayrı 2B/3B pencereler için; npTDMS). FFT, STFT, waterfall/mertebe takibi, zarf + kurtogram, wavelet. Belgeler Türkçe.
+  ve ayrı 2B/3B pencereler için; npTDMS). FFT, STFT, waterfall/mertebe takibi, zarf + kurtogram, wavelet, VMD. Belgeler Türkçe.
 - Güncel program `Son_wth_logo_alphav1.py`; geliştirme dalı `claude/trdsp-diagnostic-suite-YYwxr`. Kökteki diğer
   sürümler (`TRDSP*.py`, `Son*.py`, `Last*.py`, `Go_Here*.py` ...) eski ve PyQt5'li: değiştirme, içlerinden kod
   alma, kullanıcı istemeden silme.
@@ -201,10 +201,10 @@ this file.
   belgelenmiş istisnası: bağlantı satırları dışında yeni kod bu klasörlere yazılır. Dosyanın bölünmesi ayrı iş (önce röportaj).
 - Arayüz beğeniliyor: istenmeyen hiçbir görünüm değişikliği yapma. Görünümü değiştirmemesi gereken her değişiklikte
   `tests/ui_snapshot.py` farkı 0 olmalı; fark varsa iki görüntüyü göster ve sor.
-- Doğrulama önce yayımlanmış gerçek ölçümlerle (CWRU, Torino); sentetik sinyal yalnız genel kontrol için.
+- Doğrulama önce yayımlanmış gerçek ölçümlerle (CWRU, Torino; VMD için Zenodo 14388093); sentetik sinyal yalnız genel kontrol için.
   Geçme ölçütü sonuç görülmeden yazılır.
 - Kontroller: `.claude/skills/trdsp-verify/SKILL.md` (bütün testler, dal kapsamı, ekran görüntüsü karşılaştırması).
-  Kapsam tabanı %65 (22 Aralık 2026 ölçümü: %65,33), yalnız yukarı gider.
+  Kapsam tabanı %67 (23 Aralık 2026 ölçümü: %67,59), yalnız yukarı gider.
 - Eksikler: kritik fonksiyon listesi henüz seçilmedi (röportaj), `scripts/check_*.py` yalnız
   `claude/project-rules` dalında, test/kaynak oranı 0,23 (kural > 1), `mypy --strict` ve `lint-imports` kurulmadı.
 - Birimler: kanal verisi kaynaktaki birimiyle taşınır (ivme g, hız mm/s, frekans Hz, devir rpm).

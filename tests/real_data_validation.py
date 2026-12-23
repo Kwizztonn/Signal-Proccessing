@@ -161,17 +161,21 @@ def _fetch_cwru(number: int, cache_dir: str) -> str:
     return path
 
 
-def _fetch_torino(name: str, cache_dir: str) -> str:
-    """Return the path of one Torino file; zipfile checks the CRC while extracting."""
-    path = os.path.join(cache_dir, f"{name}.mat")
+def fetch_zip_member(url: str, suffix: str, path: str) -> str:
+    """Download the member of a remote zip that ends in ``suffix`` to ``path``; zipfile checks the CRC."""
     if not os.path.exists(path):
-        url = ZENODO_FILE.format(record=3559553, name="VariableSpeedAndLoad.zip")
         with zipfile.ZipFile(io.BufferedReader(_RemoteFile(url), 1 << 20)) as archive:
-            member = next(m for m in archive.namelist() if m.endswith(f"/{name}.mat"))
+            member = next(m for m in archive.namelist() if m.endswith(suffix))
             with archive.open(member) as source, open(path + ".part", "wb") as out:
                 shutil.copyfileobj(source, out)
         os.replace(path + ".part", path)
     return path
+
+
+def _fetch_torino(name: str, cache_dir: str) -> str:
+    """Return the path of one Torino file."""
+    url = ZENODO_FILE.format(record=3559553, name="VariableSpeedAndLoad.zip")
+    return fetch_zip_member(url, f"/{name}.mat", os.path.join(cache_dir, f"{name}.mat"))
 
 
 def _fault_frequencies(shaft_hz: float, bearing: dict[str, float]) -> dict[str, float]:

@@ -6,7 +6,7 @@ description: Use after any change to the TRDSP program (Son_wth_logo_alphav1.py,
 # Verify a TRDSP change
 
 Run everything from the repository root. Linux without a display also needs
-`apt-get install -y libegl1 libxkbcommon0 libdbus-1-3 libopengl0`, and once `pip install . coverage ruff`.
+`apt-get install -y libegl1 libxkbcommon0 libdbus-1-3 libopengl0`, and once `pip install ".[test]"`.
 
 ## 1. Suites with coverage (about 2 minutes)
 
@@ -16,10 +16,11 @@ The real-data suites download the published recordings into `real_data_cache/` o
 export QT_QPA_PLATFORM=offscreen MPLBACKEND=Agg
 suite() { python -m coverage run "$@" > "$(mktemp)" 2>&1 && echo "ok   $1" || echo "FAIL $1"; }
 python -m coverage erase
-suite tests/gui_validation.py --no-show &
-suite tests/envelope_validation.py --no-show &
+{ suite tests/gui_validation.py --no-show; suite tests/envelope_validation.py --no-show; } &
+suite tests/vmd_real_data_validation.py --no-show &
 { suite tests/real_data_validation.py; suite tests/wavelet_real_data_validation.py; } &
 { suite tests/wavelet_validation.py --no-show; suite wavelet_validation_v2.py
+  suite tests/vmd_validation.py --no-show
   suite rotating_machinery_validation.py; suite Son_wth_logo_alphav1.py --self-test; } &
 wait
 python -m coverage combine -q && python -m coverage report

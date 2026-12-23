@@ -103,11 +103,16 @@ except Exception as exc:
     WaveletWidget = None
     _WAVELET_IMPORT_ERROR = exc
 
+# --- Variational mode decomposition ---
+from dsp_core.vmd_decomposition import SAMPLES_PER_REV, compute_order_vmd, compute_vmd, speed_at
+from gui_widgets.vmd_widget import VmdWidget, build_vmd_figure, vmd_panels
+
 # Plot kinds with their own canvas; every other kind but "waterfall" uses InteractivePlotWidget.
 DEDICATED_CANVAS = {
     "kurtogram": EnvelopeKurtogramWidget,
     "envelope_spectrum": EnvelopeKurtogramWidget,
     "wavelet_scalogram": WaveletWidget,
+    "vmd_modes": VmdWidget,
 }
 COLOR_PLOT_KINDS = ("stft", "waterfall", "kurtogram", "wavelet_scalogram")
 
@@ -5494,20 +5499,77 @@ class PlotWorker(QObject):
             "stats_text": f"Envelope spectrum | {name} | fs={fs:g} Hz | samples={y.size} | band={band_txt}",
         }]
 
-    def _build_wavelet_state(self):
-        """Build the scalogram, DWT band energies and denoised record in the worker thread."""
+    def _load_diagnostic_signal(self):
+        """Return the cropped samples of the selected channel, the time of the first one and the record length (s)."""
         fs = float(self.cfg["fs"])
         name = self.cfg["names"][0]
-        group_or_sheet = self.cfg["group_or_sheet"]
-        file_base = os.path.splitext(os.path.basename(self.cfg["file_path"]))[0]
         y = np.asarray(self._load_selected_signals()[name], dtype=np.float64)
-        t0 = 0.0
+        t0, record_s = 0.0, y.size / fs
         if self.cfg["crop"]:
             y = self._slice_by_time_window(y, fs, float(self.cfg["t0"]), float(self.cfg["t1"]))
             t0 = np.floor(float(self.cfg["t0"]) * fs) / fs
         # Not zero-filled like the other routes: the step into a gap would read as an impact.
         if not np.all(np.isfinite(y)):
             raise ValueError(f"'{name}' contains NaN or infinite samples; crop to a window without them.")
+        return y, t0, record_s
+
+    def _build_vmd_state(self):
+        """Build the VMD modes, their spectra and their amplitudes in the worker thread."""
+        fs = float(self.cfg["fs"])
+        name = self.cfg["names"][0]
+        group_or_sheet = self.cfg["group_or_sheet"]
+        file_base = os.path.splitext(os.path.basename(self.cfg["file_path"]))[0]
+        n_modes, alpha, source = int(self.cfg["vmd_modes"]), float(self.cfg["vmd_alpha"]), self.cfg["vmd_speed"]
+        y, t0, record_s = self._load_diagnostic_signal()
+        factor, unit_lbl = get_amp_conv_factor_label(self.cfg["amp_conv"], self.cfg["signal_kind"])
+
+        warnings = []
+        if source == "none":
+            speed_text = "no speed"
+            result = compute_vmd(y, fs, n_modes, alpha)
+            panels = vmd_panels(result, t0 + np.arange(y.size) / fs, fs, factor)
+        else:
+            if source == "constant":
+                speed_text = f"{self.cfg['vmd_rpm']:g} rpm"
+                rpm = np.full(y.size, float(self.cfg["vmd_rpm"]))
+            else:
+                src, fs_rpm = self.cfg["vmd_rpm_source"], float(self.cfg["vmd_rpm_fs"])
+                speed_text = f"speed: {src['name']}"
+                record = read_signal_from_source(src["file_path"], src["file_type"], src["group_or_sheet"], src["name"])
+                rpm = speed_at(t0 + np.arange(y.size) / fs, record, fs_rpm)
+                # A wrong RPM sampling frequency stretches the speed without any other sign.
+                if abs(record.size / fs_rpm / record_s - 1.0) > 0.01:
+                    warnings.append(f"RPM record lasts {record.size / fs_rpm:.4g} s, vibration {record_s:.4g} s")
+            result, times, speed = compute_order_vmd(y, rpm, fs, n_modes, alpha)
+            panels = vmd_panels(result, t0 + times, SAMPLES_PER_REV, factor, speed)
+            warnings += [f"{k}× mode moved to {center:.2f}×" for k, center in enumerate(result.centers, 1)
+                         if abs(center - k) > 0.25]
+        if not result.converged:
+            warnings.append(f"not converged after {result.iterations} iterations")
+        return {
+            "key": f"vmd_modes|{group_or_sheet}|{name}",
+            "kind": "vmd_modes",
+            "name": name,
+            "short_title": f"VMD: {name}",
+            "title": " | ".join([file_base, group_or_sheet, "VMD", name, speed_text, f"K = {n_modes}, α = {alpha:g}"]
+                                + ["WARNING: " + "; ".join(warnings)] * bool(warnings)),
+            "xlabel": "Time [s]",
+            "ylabel": "Mode, each at its own scale",
+            "unit": "g",
+            "amplitude_label": build_spectrum_ylabel("Amplitude", "Linear", unit_lbl),
+            "scale": "Linear",
+            "fs": fs,
+            **panels,
+            "stats_text": f"VMD | {name} | fs={fs:g} Hz | samples={y.size} | modes at {', '.join(panels['labels'])}",
+        }
+
+    def _build_wavelet_state(self):
+        """Build the scalogram, DWT band energies and denoised record in the worker thread."""
+        fs = float(self.cfg["fs"])
+        name = self.cfg["names"][0]
+        group_or_sheet = self.cfg["group_or_sheet"]
+        file_base = os.path.splitext(os.path.basename(self.cfg["file_path"]))[0]
+        y, t0, _ = self._load_diagnostic_signal()
 
         wavelet, voices = self.cfg["cwt_wavelet"], int(self.cfg["cwt_voices"])
         dwt_wavelet, levels, rule = self.cfg["dwt_wavelet"], int(self.cfg["dwt_levels"]), self.cfg["denoise_rule"]
@@ -5576,6 +5638,9 @@ class PlotWorker(QObject):
 
         if mode == "Wavelet":
             return [self._build_wavelet_state()]
+
+        if mode == "VMD":
+            return [self._build_vmd_state()]
 
         raw_signals = self._load_selected_signals()
         states = []
@@ -6094,6 +6159,7 @@ class MainWindow(QMainWindow):
         self.tab_waterfall = QWidget()
         self.tab_envelope = QWidget()
         self.tab_wavelet = QWidget()
+        self.tab_vmd = QWidget()
         self.tab_waterfall_view = QWidget()
         self.tab_plot = QWidget()
         self.tab_info = QWidget()
@@ -6101,6 +6167,7 @@ class MainWindow(QMainWindow):
         self.tabs.addTab(self.tab_waterfall, self._make_tab_icon("waterfall"), "Waterfall")
         self.tabs.addTab(self.tab_envelope, self._make_tab_icon("plot"), "Envelope / Kurtogram")
         self.tabs.addTab(self.tab_wavelet, self._make_tab_icon("plot"), "Wavelet")
+        self.tabs.addTab(self.tab_vmd, self._make_tab_icon("plot"), "VMD")
         self.tabs.addTab(self.tab_waterfall_view, self._make_tab_icon("waterfall"), "Waterfall View")
         self.tabs.addTab(self.tab_plot, self._make_tab_icon("plot"), "Plot View")
         self.tabs.addTab(self.tab_info, self._make_tab_icon("help"), "Help / Info")
@@ -6247,6 +6314,7 @@ class MainWindow(QMainWindow):
         self._build_waterfall_tab_ui()
         self._build_envelope_tab_ui()
         self._build_wavelet_tab_ui()
+        self._build_vmd_tab_ui()
         self._build_waterfall_view_tab()
         self._build_help_tab_ui()
 
@@ -6413,6 +6481,12 @@ class MainWindow(QMainWindow):
             self.btn_wav_clear.setEnabled(not busy)
             self.btn_wav_export.setEnabled((self._active_plot_key in self._plot_states) and not busy)
             self.cmb_wav_channel.setEnabled(self.cmb_wav_channel.count() > 0 and not busy)
+
+        if hasattr(self, "btn_vmd_compute"):
+            self.btn_vmd_compute.setEnabled(export_ready)
+            self.btn_vmd_clear.setEnabled(not busy)
+            self.btn_vmd_export.setEnabled((self._active_plot_key in self._plot_states) and not busy)
+            self.cmb_vmd_channel.setEnabled(self.cmb_vmd_channel.count() > 0 and not busy)
 
         if hasattr(self, "btn_wf_plot"):
             wf_ready = (
@@ -7425,6 +7499,8 @@ class MainWindow(QMainWindow):
             self.lbl_env_status.setText("Envelope/Kurtogram result ready in Plot View.")
         if any(st.get("kind") == "wavelet_scalogram" for st in normal_states):
             self.lbl_wav_status.setText("Wavelet result ready in Plot View.")
+        if any(st.get("kind") == "vmd_modes" for st in normal_states):
+            self.lbl_vmd_status.setText("VMD result ready in Plot View.")
         self._reflow_overview_grid()
         self.tabs.setCurrentWidget(self.tab_plot)
 
@@ -7440,6 +7516,7 @@ class MainWindow(QMainWindow):
         if hasattr(self, "lbl_env_status"):
             self.lbl_env_status.setText("")
         self.lbl_wav_status.setText("")
+        self.lbl_vmd_status.setText("")
         self._err(f"Plot error:\n{msg}")
 
     def _start_plot_worker(self, cfg: dict):
@@ -7638,6 +7715,11 @@ class MainWindow(QMainWindow):
                 fig = build_wavelet_figure(
                     {**state, "xlabel": xlabel, "ylabel": ylabel}, style, self._active_canvas.get_view_range()
                 )
+                fig.savefig(path, dpi=300)
+                QMessageBox.information(self, "Export", f"Plot exported successfully:\n{path}")
+                return
+            elif state["kind"] == "vmd_modes":
+                fig = build_vmd_figure({**state, "xlabel": xlabel, "ylabel": ylabel}, self._active_canvas.get_view_range())
                 fig.savefig(path, dpi=300)
                 QMessageBox.information(self, "Export", f"Plot exported successfully:\n{path}")
                 return
@@ -8502,9 +8584,100 @@ before integration to suppress DC drift, then converted to mm/s.</p>""")
         self.btn_wav_clear.clicked.connect(self._clear_wavelet_result)
         self.btn_wav_export.clicked.connect(self._export_current_plot)
 
+    def _build_vmd_tab_ui(self):
+        """Build the controls of the variational mode decomposition."""
+        lay = QVBoxLayout(self.tab_vmd)
+        lay.setContentsMargins(8, 8, 8, 8)
+        lay.setSpacing(8)
+        self.lbl_vmd_status = QLabel("Load a data file, choose a vibration channel and the shaft speed, then compute the modes.")
+        self.lbl_vmd_status.setWordWrap(True)
+        self.lbl_vmd_status.setStyleSheet("color: #444;")
+        lay.addWidget(self.lbl_vmd_status)
+
+        (grp_signal, self.cmb_vmd_channel, self.vmd_fs_spin, self.chk_vmd_crop,
+         self.vmd_t0_spin, self.vmd_t1_spin) = self._make_diagnostic_signal_group()
+        lay.addWidget(grp_signal)
+
+        grp_settings = QGroupBox("VMD settings")
+        grid = QGridLayout(grp_settings)
+        self.cmb_vmd_speed = QComboBox()
+        for text, source in (("None (modes in Hz)", "none"), ("Constant speed (modes at 1×, 2×, 3× ...)", "constant"),
+                             ("RPM channel of the Waterfall tab (modes at 1×, 2×, 3× ...)", "channel")):
+            self.cmb_vmd_speed.addItem(text, source)
+        self.vmd_rpm_spin = QDoubleSpinBox()
+        self.vmd_rpm_spin.setRange(0.0, 1_000_000.0)
+        self.vmd_rpm_spin.setDecimals(3)
+        self.vmd_modes_spin = QSpinBox()
+        self.vmd_modes_spin.setRange(1, 7)
+        self.vmd_alpha_spin = QDoubleSpinBox()
+        self.vmd_alpha_spin.setRange(10.0, 10_000_000.0)
+        self.vmd_alpha_spin.setDecimals(0)
+        self.vmd_alpha_spin.setToolTip("Larger is narrower: a mode passes half the amplitude at fs/sqrt(alpha) from its\n"
+                                       "centre, with a speed at 16/sqrt(alpha) orders (10000: 0.16 orders).\n"
+                                       "Amplitudes read low in about the first and last 5 revolutions of the record.")
+        self.btn_vmd_compute = QPushButton("Compute VMD")
+        self.btn_vmd_clear = QPushButton("Clear")
+        self.btn_vmd_export = QPushButton("Export Figure")
+        grid.addWidget(QLabel("Shaft speed:"), 0, 0)
+        grid.addWidget(self.cmb_vmd_speed, 0, 1)
+        grid.addWidget(QLabel("Constant speed (rpm):"), 0, 2)
+        grid.addWidget(self.vmd_rpm_spin, 0, 3)
+        grid.addWidget(QLabel("Number of modes K:"), 1, 0)
+        grid.addWidget(self.vmd_modes_spin, 1, 1)
+        grid.addWidget(QLabel("Bandwidth penalty alpha:"), 1, 2)
+        grid.addWidget(self.vmd_alpha_spin, 1, 3)
+        grid.addWidget(self.btn_vmd_compute, 2, 0, 1, 2)
+        grid.addWidget(self.btn_vmd_clear, 2, 2)
+        grid.addWidget(self.btn_vmd_export, 2, 3)
+        lay.addWidget(grp_settings)
+        lay.addStretch(1)
+
+        self.cmb_vmd_speed.currentIndexChanged.connect(self._on_vmd_speed_changed)
+        self.btn_vmd_compute.clicked.connect(self._start_vmd_diagnostic)
+        self.btn_vmd_clear.clicked.connect(self._clear_vmd_result)
+        self.btn_vmd_export.clicked.connect(self._export_current_plot)
+        self._on_vmd_speed_changed()
+
+    def _on_vmd_speed_changed(self):
+        """Set the defaults of the chosen speed source; see docs/specs/vmd-tab.md for alpha."""
+        source = self.cmb_vmd_speed.currentData()
+        self.vmd_rpm_spin.setEnabled(source == "constant")
+        self.vmd_modes_spin.setValue(5 if source == "none" else 3)
+        self.vmd_alpha_spin.setValue(1000.0 if source == "none" else 10000.0)
+
+    def _start_vmd_diagnostic(self):
+        cfg = self._diagnostic_cfg("VMD", self.cmb_vmd_channel, self.vmd_fs_spin, self.chk_vmd_crop,
+                                   self.vmd_t0_spin, self.vmd_t1_spin)
+        if cfg is None:
+            return
+        cfg.update({
+            "vmd_speed": self.cmb_vmd_speed.currentData(),
+            "vmd_rpm": self.vmd_rpm_spin.value(),
+            "vmd_modes": self.vmd_modes_spin.value(),
+            "vmd_alpha": self.vmd_alpha_spin.value(),
+        })
+        if cfg["vmd_speed"] == "channel":
+            source = {
+                "file_path": self.wf_rpm_path,
+                "file_type": self.wf_rpm_type,
+                "group_or_sheet": self.cmb_wf_rpm_group.currentText().strip(),
+                "name": self.cmb_wf_rpm_channel.currentText().strip(),
+            }
+            if not all(source.values()):
+                self._err("Select the RPM file and channel in the Waterfall tab first.")
+                return
+            cfg.update({"vmd_rpm_source": source, "vmd_rpm_fs": self.wf_rpm_fs_spin.value()})
+        self.lbl_vmd_status.setText("VMD processing in background...")
+        self._start_plot_worker(cfg)
+
+    def _clear_vmd_result(self):
+        for key in [k for k, st in self._plot_states.items() if st.get("kind") == "vmd_modes"]:
+            self._close_plot_by_key(key)
+        self.lbl_vmd_status.setText("VMD result cleared.")
+
     def _sync_diagnostic_channel_combos(self):
         names = [self.list_channels.item(i).text() for i in range(self.list_channels.count())]
-        for combo in (self.cmb_env_channel, self.cmb_wav_channel):
+        for combo in (self.cmb_env_channel, self.cmb_wav_channel, self.cmb_vmd_channel):
             current = combo.currentText()
             combo.blockSignals(True)
             combo.clear()

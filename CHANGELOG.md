@@ -1,5 +1,16 @@
 # Changelog
 
+## 2026-12-24
+
+- Fixed: CSV files could lose or shift values without a message (`_read_csv_df`). A file without a header lost its first
+  sample, or most of its samples when a digit was taken for the separator; a separator at the end of each row moved
+  every channel by one. Channels of a file without a header are now named `Column 1`, `Column 2`, ...
+  Rows with more values than the first line has columns are an error, so a table below title or settings lines is
+  refused until those lines are deleted; before, some of its columns were dropped. Checked on 116 measured records
+  without a header (doi:10.1038/s41597-026-07767-2): every sample is read exactly.
+- `tests/csv_import_validation.py` (new) and a CSV case in `tests/gui_validation.py`; `trdsp-verify` runs the new suite.
+- Coverage floor raised from 67 % to 68 % (measured 68.26 %; `pyproject.toml`, `AGENTS.md`).
+
 ## 2026-12-23
 
 - New skill `.claude/skills/rotor-simulation`: when and how to use ROSS (ross-rotordynamics 3.2.0) for a simulated

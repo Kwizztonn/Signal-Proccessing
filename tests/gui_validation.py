@@ -531,6 +531,37 @@ def test_canvas_guard(runner: TestRunner, gui: GuiSession):
             runner.check(f"{type(canvas).__name__} refuses {kind}", False, "expected RuntimeError")
 
 
+def test_csv_file(runner: TestRunner, gui: GuiSession):
+    """tests/csv_import_validation.py covers the reader; this is the way from the file to the screen."""
+    w = gui.window
+    gui.source = os.path.join(gui.work_dir, "record.csv")
+    tone = TONE_PEAK_G * np.sin(2.0 * np.pi * TONE_HZ * np.arange(int(FS_HZ * DURATION_S)) / FS_HZ + 0.3)
+    np.savetxt(gui.source, tone, fmt="%.6f")
+    w.open_file()
+    gui.wait()
+    names = [w.list_channels.item(i).text() for i in range(w.list_channels.count())]
+    runner.check("CSV without a header: the channel is listed by its position", names == ["Column 1"], str(names))
+    w.list_channels.item(0).setSelected(True)
+    w.plot()
+    gui.wait()
+    errors = gui.take_errors()
+    series = gui.state("avg")["series"][0]
+    freqs, amp = np.asarray(series["x"], float), np.asarray(series["y"], float)
+    peak = int(np.argmax(amp))
+    # A noise-free tone on a bin reads its RMS; 0.1 % covers the six decimals in the file.
+    ok = abs(freqs[peak] - TONE_HZ) < 1.0 and abs(amp[peak] - TONE_PEAK_G / np.sqrt(2.0)) < 0.001 * TONE_PEAK_G
+    runner.check("CSV without a header: tone frequency and RMS", ok and not errors,
+                 f"{freqs[peak]:.2f} Hz, {amp[peak]:.4f} g RMS, errors={errors}")
+
+    with open(gui.source, "w", encoding="utf-8") as handle:
+        handle.write("a,b\n" + "1,2,3\n" * 100)
+    w.plot()
+    gui.wait()
+    errors = gui.take_errors()
+    runner.check("CSV with values outside the named columns is reported", len(errors) == 1 and "more values" in errors[0],
+                 str(errors))
+
+
 def test_self_test_flag(runner: TestRunner, gui: GuiSession):
     program = os.path.join(REPO_ROOT, trdsp.__name__ + ".py")
     run = subprocess.run([sys.executable, program, "--self-test"], capture_output=True, text=True, timeout=60)
@@ -549,7 +580,8 @@ def main() -> int:
     with tempfile.TemporaryDirectory() as work_dir:
         gui = GuiSession(work_dir)
         for test in (test_load_and_spectrum, test_waterfall_is_drawn, test_dialogs, test_mouse, test_envelope_tab,
-                     test_wavelet_tab, test_vmd_tab, test_vmd_reports, test_canvas_guard, test_self_test_flag):
+                     test_wavelet_tab, test_vmd_tab, test_vmd_reports, test_canvas_guard, test_csv_file,
+                     test_self_test_flag):
             print(f"\n{test.__name__}")
             try:
                 test(runner, gui)

@@ -1,5 +1,9 @@
+import csv
+import itertools
 import os
 import sys
+import warnings
+
 import numpy as np
 import pandas as pd
 
@@ -1129,16 +1133,57 @@ def make_colormap_preview_icon(name: str, width: int = 72, height: int = 14):
     painter.end()
     return QIcon(pix)
 
-def _read_csv_df(path: str, nrows=None):
-    kwargs = {"sep": None, "engine": "python"}
-    if nrows is not None:
-        kwargs["nrows"] = nrows
+def _is_number(text: str) -> bool:
     try:
-        return pd.read_csv(path, **kwargs)
-    except Exception:
-        kwargs.pop("sep", None)
-        kwargs.pop("engine", None)
-        return pd.read_csv(path, **kwargs)
+        float(text.replace(",", "."))
+    except ValueError:
+        return False
+    return True
+
+
+def _csv_separator(lines: list[str]) -> str:
+    """Separator of the rows below the first line; a blank pattern for spaces, ";" when there is one column."""
+    body = lines[1:] or lines
+    rows = [line.split() for line in body]
+    has_blanks = any(len(row) > 1 for row in rows)
+    # "1,5 2,5", or "1,5" under a name without a comma: the comma is the decimal mark.
+    # shortcut: "1,5" without a name counts as two columns, add a decimal setting when such files turn up.
+    decimal_comma = (all(_is_number(value) and value[-1] != "," for row in rows for value in row)
+                     and (has_blanks or "," not in lines[0]))
+    for sep in (";", "\t", "|", ","):
+        if any(sep in line for line in body) and not (sep == "," and decimal_comma):
+            return sep
+    return r"\s+" if has_blanks else ";"
+
+
+def _read_csv_df(path: str, nrows=None):
+    """Read a CSV file with or without a header line; raises instead of dropping or shifting values."""
+    with open(path, encoding="utf-8-sig") as handle:
+        lines = list(itertools.islice((line.rstrip("\r\n") for line in handle if line.strip()), 100))
+    if not lines:
+        raise RuntimeError("The CSV file is empty.")
+
+    sep = _csv_separator(lines)
+    fields = [line.split() for line in lines] if sep == r"\s+" else list(csv.reader(lines, delimiter=sep))
+    first = [field.strip() for field in fields[0]]
+    if _is_number(first[0]) and all(field == "" or _is_number(field) for field in first):
+        # An empty last field on every row is only a separator at the line end.
+        width = len(first) - all(row[-1] == "" for row in fields)
+        layout = {"header": None, "names": [f"Column {i}" for i in range(1, width + 1)]}
+    elif sep == r"\s+" and len(first) > max(map(len, fields[1:]), default=len(first)):
+        raise RuntimeError("The CSV file has more names than columns: names with spaces need another separator.")
+    else:
+        layout = {"header": 0}
+
+    with warnings.catch_warnings():
+        # With index_col=False pandas drops surplus values and only warns.
+        warnings.simplefilter("error", pd.errors.ParserWarning)
+        try:
+            return pd.read_csv(path, sep=sep, engine="python", encoding="utf-8-sig", index_col=False, nrows=nrows,
+                               **layout)
+        except (pd.errors.ParserWarning, pd.errors.ParserError) as exc:
+            raise RuntimeError("The CSV file has rows with more values than its first line has columns "
+                               "(lines above the table, or a decimal comma between commas?).") from exc
 
 
 def _series_to_numeric_array(series) -> np.ndarray:

@@ -20,7 +20,7 @@ python -m coverage erase
 suite tests/vmd_real_data_validation.py --no-show &
 { suite tests/real_data_validation.py; suite tests/wavelet_real_data_validation.py; } &
 { suite tests/wavelet_validation.py --no-show; suite wavelet_validation_v2.py
-  suite tests/vmd_validation.py --no-show
+  suite tests/vmd_validation.py --no-show; suite tests/csv_import_validation.py --no-show
   suite rotating_machinery_validation.py; suite Son_wth_logo_alphav1.py --self-test; } &
 wait
 python -m coverage combine -q && python -m coverage report

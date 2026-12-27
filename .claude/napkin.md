@@ -35,9 +35,11 @@
    Do instead: keep `measure_worker_threads()` in `tests/gui_validation.py` and add every new worker class to it.
 
 ## User Directives
-1. **[2026-12-22] The interface is liked as it is: "arayüz güzel, bunu bozmak istemem"**
+1. **[2026-12-27] "Grafikleri okumak çok önemli, bu konuda taviz istemiyorum"**
+   Do instead: render every figure page of a source at 288 dpi and look at it before using the source; text alone missed the ISO 13373-3 severity chart and that looseness shows no 0.5X line. Never write chart values read by a model as data.
+2. **[2026-12-22] The interface is liked as it is: "arayüz güzel, bunu bozmak istemem"**
    Do instead: change no look unless asked, and prove it with `tests/ui_snapshot.py` (0 different).
-2. **[2026-12-22] Validate with real signals from papers and published datasets; synthetic signals are a general sanity check and the last resort**
+3. **[2026-12-22] Validate with real signals from papers and published datasets; synthetic signals are a general sanity check and the last resort**
    Do instead: find an open dataset with a documented fault first (Zenodo works from the cloud), assert on it in `tests/real_data_validation.py`, and fix the pass criterion before looking at the results.
-3. **[2026-12-22] Correctness decides which version to build on, not recency; uploads on `main` are unrelated to TRDSP**
+4. **[2026-12-22] Correctness decides which version to build on, not recency; uploads on `main` are unrelated to TRDSP**
    Do instead: build on `claude/trdsp-diagnostic-suite-YYwxr` with `Son_wth_logo_alphav1.py`.

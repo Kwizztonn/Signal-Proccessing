@@ -32,8 +32,8 @@ değildir), `No verdict` (bu girdiyle karar verilemez, nedeni yazar).
 - Mil devri (rpm). 1× çizgisi girilen değerin ±%2'sinde aranır; çevresinin 5 katını geçiyorsa mertebeler ona
   göre hesaplanır, yoksa girilen değer kullanılır. Kullanılan devir ekranda yazar.
 - Yatak türü: rulman veya kaymalı. Rulmanda bilye sayısı, çaplar ve temas açısı.
-- İsteğe bağlı sağlam kayıtlar: aynı makine, sensör ve devir. Dosyalarda aynı grup ve kanal adı aranır; bulunmazsa
-  hata verilir.
+- İsteğe bağlı sağlam kayıtlar: aynı makine, sensör, devir ve yük (yük, genlikleri eksen kaçıklığından çok
+  değiştirebilir: Szewczyk 2025). Dosyalarda aynı grup ve kanal adı aranır; bulunmazsa hata verilir.
 
 ## Kurallar
 
@@ -55,9 +55,10 @@ Genlikler Hann pencereli spektrumdan, k× çevresinde ±0,01·k mertebedeki en b
   1,3 katın nedeni: aynı durumun iki ayrı günde ölçülen 1× genliği 1,27 kata kadar değişti (F3HSNJ verisi).
 - **Sağlam kayıt yoksa** yalnız ölçülen değer, **bir tane varsa** oran gösterilir; ikisinde de sonuç `No verdict`.
   İki-üç kayıtta sınır kendiliğinden çok geniş çıkar; 5 veya fazlası önerilir ve ekranda yazar.
-- **Çakışma.** Rulman çizgisi hesaplanan frekansın ±%1,5'inde aranır. Tam bir k× bu aralığa düşerse rulman satırı
-  `No verdict` olur. Aralık k× arama aralığına (±0,01·k) değerse o mertebe öbür satırlarda sayılmaz ve nedeni
-  yazar: F3HSNJ verisinde dış bilezik frekansı 3,05× idi ve 3× sanılabiliyordu.
+- **Çakışma.** Rulman çizgisi hesaplanan frekansın ±%1,5'inde aranır; bu aralıkta tam k× çizgisinin ±0,01 mertebe
+  (en az iki frekans adımı) yakını atlanır. Hesaplanan frekansın kendisi atlanan yere düşerse satır `No verdict`
+  olur. Bu yakınlık sık görülür: 6309 rulmanında 3,037× ve 4,963×. Rulman aralığı bir k× arama aralığına
+  (±0,01·k) değerse o mertebe öbür satırlarda sayılmaz ve nedeni yazar.
 - **Çevre.** 1× için ±0,1 mertebe, 0,5× ve yağ girdabı için 0,30-0,70 mertebe arasındaki medyan; aranan çizginin
   kendi aralığı sayılmaz.
 - **Kısa kayıt.** 0,5 mertebeyi 0,47'den ayırmak için en az 150 tur gerekir; altında bu iki satır `No verdict`.
@@ -71,6 +72,7 @@ Genlikler Hann pencereli spektrumdan, k× çevresinde ±0,01·k mertebedeki en b
 - Eksen kaçıklığı için evrensel kural yoktur: Kumar 2021, doi:10.21595/vp.2021.22195.
 - Eşik sağlam kayıtların dağılımından kurulur, az kayıtla belirgin oynar: Schmidt ve Gryllias 2021,
   doi:10.1016/j.ymssp.2021.107770. Buradaki öngörü sınırı onların yöntemi değil, daha basit bir karşılığıdır.
+- Yük değişirken eksen kaçıklığı spektrumdan güvenilir okunamaz: Szewczyk 2025, doi:10.3390/s25216764.
 - Rulman puanı ve %1,5 kayma payı: `tests/real_data_validation.py`.
 - Okunmadı, metin gelince kurallar gözden geçirilecek: Smith ve Randall 2015 (rulman ölçütleri), Muszynska 1995 ve
   Yu 2024 (sürtme).
@@ -94,8 +96,9 @@ yuvarlanır. Sonra değişmez.
 
 1. Torino 0A, öbür yükler (12 dosya, 2 kanal, 24 sinyal): en çok 1 sinyalde `Found`.
 2. Torino 1A, öbür yükler (24 sinyal): en az yarısında iç bilezik `Found`; dış bilezik en çok 1 sinyalde `Found`.
-3. Başka makine: ISAC (doi:10.5281/zenodo.17653852) sağlam ve dış bilezik kayıtları. Rulman geometrisi belgeliyse
-   sağlamda en çok %5 `Found`, bulunan arıza oranı raporlanır. Belgeli değilse bu sınav yapılamadı diye yazılır.
+3. Başka makine: pompa seti (aşağıda), 2 numaralı motor. Sensör arızalı yatağa en yakın olandır. Dış ve iç bilezik
+   arızası (3 ağırlık, 3 devir, 18 durum): en az yarısında doğru bilezik `Found`. Sağlam sinyallerin en çok %5'inde
+   `Found`.
 
 **Sağlam kayda göre değişim.** Zenodo 14388093; her devirde (10, 20, 30, 40 Hz) sağlam 003-012 referans, 041-050
 sınav. 001 ve 002 daha önce kullanıldığı için dışarıda. Dört ivmeölçer ayrı ayrı değerlendirilir.
@@ -107,11 +110,21 @@ sınav. 001 ve 002 daha önce kullanıldığı için dışarıda. Dört ivmeöl�
 6. Eksen kaçıklığı ve rulman arızası dosyalarında hangi satırların `Check` verdiği tablo olarak raporlanır; geçme
    ölçütü yoktur.
 
+**Günden güne oynama.** Pompa seti: Bruinsma ve ark. 2024, doi:10.1016/j.dib.2023.109987; verinin lisansı CC0.
+Makalesi okundu, veri henüz indirilmedi. Seri boyunca üç ayrı zamanda sağlam kayıt var ve her arızadan sonra hizalama yenilenmiş. 5
+ivmeölçer, 20 kHz.
+
+- Ayar: 2 numaralı motorun sağlam kayıtlarında, ayrı zamanlar arasındaki 1×-6× genlik oranlarının %95'lik değeri
+  yukarıdaki 1,3 katın yerine geçer (0,1'e yukarı yuvarlanır, 1,3'ün altına inmez). 4 ve 5'ten önce yapılır.
+
+7. 4 numaralı motor: ilk iki sağlam zamanın bütün 12 s'lik parçaları referans, üçüncününkiler sınav. "Arttı" kararlarının en çok %5'i yanlış.
+8. 4 numaralı motor: motor tarafına 80 g ve 120 g eklenen durumlarda en az bir ivmeölçerde 1× "arttı". Daha küçük
+   ağırlıklar, eksen kaçıklığı ve 2 numaralı motorun gevşek ayağı yalnız raporlanır.
+
 Tutmayan ölçüt gevşetilmez; ilgili satır `No verdict`e çevrilir ve burada yazılır.
 
-**Bu verinin sınırı.** Aynı koşulun 50 dosyası büyük olasılıkla art arda alınmış, arızalar için makine sökülüp
-takılmıştır. Bu yüzden gerçek makinede günden güne oynama daha büyük olabilir. Ayrı zamanlarda üç sağlam kaydı olan
-pompa seti (doi:10.1016/j.dib.2023.109987, 20,8 GB) bunu ölçebilir; ayrı karar.
+**Verinin sınırı.** 14388093'te aynı koşulun 50 dosyası büyük olasılıkla art arda alınmış; günden güne oynamayı yalnız
+pompa seti gösterir. Pompa setine erişilemezse 3, 7 ve 8 yapılmadı diye yazılır ve 1,3 kat kalır.
 Gevşeklik, yağ girdabı ve sürtmenin yakalandığını gösterecek uygun gerçek kayıt yok; bu satırlarda ekranda
 "untested" yazar.
 

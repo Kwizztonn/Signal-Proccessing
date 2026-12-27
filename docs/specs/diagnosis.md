@@ -1,7 +1,7 @@
 # Teşhis sekmesi (Diagnosis)
 
-Durum: yaklaşım 2026-12-24'te onaylandı, bu belge onay bekliyor. 2026-12-27'de Drive'daki kaynaklar grafikleriyle
-okunup kurallar güncellendi. Ölçütler, sınav kayıtlarının hiçbiri analiz edilmeden yazıldı.
+Durum: 2026-12-27'de yağ girdabı satırı çıkarılarak onaylandı. Ölçütler, sınav kayıtlarının hiçbiri analiz edilmeden
+yazıldı.
 
 ## Amaç
 
@@ -31,7 +31,7 @@ değildir), `No verdict` (bu girdiyle karar verilemez, nedeni yazar).
 - Bir ivme kanalı, örnekleme hızı, kırpma aralığı: öbür sekmelerdeki aynı grup.
 - Mil devri (rpm). 1× çizgisi girilen değerin ±%2'sinde aranır; çevresinin 5 katını geçiyorsa mertebeler ona
   göre hesaplanır, yoksa girilen değer kullanılır. Kullanılan devir ekranda yazar.
-- Yatak türü: rulman veya kaymalı. Rulmanda bilye sayısı, çaplar ve temas açısı.
+- İsteğe bağlı rulman bilgisi: bilye sayısı, çaplar ve temas açısı. Boşsa rulman satırları `No verdict` olur.
 - İsteğe bağlı sağlam kayıtlar: aynı makine, sensör, devir ve yük (yük, genlikleri eksen kaçıklığından çok
   değiştirebilir: Szewczyk 2025). Dosyalarda aynı grup ve kanal adı aranır; bulunmazsa hata verilir.
 
@@ -47,7 +47,6 @@ Genlikler Hann pencereli spektrumdan, k× çevresinde ±0,01·k mertebedeki en b
 | Eksen kaçıklığı | 2× arttı → `Check` |
 | Sürtme | 3×-6× mertebelerinden en az ikisi arttı → `Check`. "Also: looseness". `No sign` yanında "light rub may show only 1×/2×" yazar |
 | Gevşeklik | İki izden biri yeter → `Check`: (a) 1×, 2× ve 3×'in üçü de arttı, (b) 0,5 ± 0,01 mertebede çevresinin en az 5 katı çizgi ("Also: rub"; sağlam kayıt gerekmez) |
-| Yağ girdabı (yalnız kaymalı yatak) | 0,30-0,47 mertebede (b)'deki koşul → `Check` |
 | Çatlak | 2× ve 3× değişimi gösterilir, her zaman `No verdict` |
 
 - **"Arttı" ne demek.** N sağlam kaydın genlik logaritmasından tek yanlı %99 öngörü sınırı:
@@ -59,9 +58,10 @@ Genlikler Hann pencereli spektrumdan, k× çevresinde ±0,01·k mertebedeki en b
   (en az iki frekans adımı) yakını atlanır. Hesaplanan frekansın kendisi atlanan yere düşerse satır `No verdict`
   olur. Bu yakınlık sık görülür: 6309 rulmanında 3,037× ve 4,963×. Rulman aralığı bir k× arama aralığına
   (±0,01·k) değerse o mertebe öbür satırlarda sayılmaz ve nedeni yazar.
-- **Çevre.** 1× için ±0,1 mertebe, 0,5× ve yağ girdabı için 0,25-0,75 mertebe arasındaki medyan; aranan çizginin
-  kendi aralığı sayılmaz.
-- **Kısa kayıt.** 0,5 mertebeyi 0,47'den ayırmak için en az 150 tur gerekir; altında bu iki satır `No verdict`.
+- **Çevre.** 1× için ±0,1 mertebe, 0,5× için 0,25-0,75 mertebe arasındaki medyan; aranan çizginin kendi aralığı
+  sayılmaz.
+- **Kısa kayıt.** 0,5× çizgisini kaymalı yatakların 0,47×'e kadar çıkan yağ girdabı çizgisinden ayırmak için en az 150
+  tur gerekir; altında gevşekliğin (b) izi aranmaz ve ekranda yazar.
 - **Kesilmiş sinyal.** En büyük veya en küçük değerde art arda en az 3 eşit örnek varsa ekranda uyarı çıkar: sensör
   doymuş olabilir ya da sürtme/gevşeklik dalgayı kırpıyordur; program ikisini ayıramaz.
 - **Hata verilenler:** NaN, sabit sinyal, sıfır devir, geçersiz rulman geometrisi, örnekleme hızı farklı sağlam kayıt.
@@ -73,8 +73,7 @@ Genlikler Hann pencereli spektrumdan, k× çevresinde ±0,01·k mertebedeki en b
 - Tam ½× sertliği turda bir değişen rotordan gelir, yani gevşeklik veya sürtme: Yu 2009, doi:10.1115/1.3155794. Sürtmede
   3×-6× gövde sensöründe görünebilir, hafif sürtmede hiç görünmeyebilir: Yu 2022, Orbit, "Rub Diagnostics Based on
   Vibration Data"; Jacquet-Richardet ve ark. 2013. Yaklaşma (proximity) sensöründe 2×-4× yüzey kaçıklığından da gelir.
-- Yağ girdabı 0,35-0,47×: Yu 2019, Texas A&M ders sunumu. Yağ kırbacında çizgi ilk rezonansta kalır, devir arttıkça
-  mertebesi düşer; ISO 13373-3 Şekil C.7'de yaklaşık 0,33×. Alt sınır bu yüzden 0,30.
+- Yağ girdabı 0,35-0,47× verir (Yu 2019, Texas A&M ders sunumu); (b) izinin ±0,01 mertebelik dar aralığı bundan gelir.
 - 1× artışı balanssızlığa özgü değildir; eğrilik, eksen kaçıklığı, boru gerilmesi ve yatak boşluğu da 1× verir: ISO 13373-3 Tablo B.1,
   Bachschmid ve ark. 2002, doi:10.1006/jsvi.2001.4116. Eksen kaçıklığı için evrensel kural yoktur: Kumar 2021,
   doi:10.21595/vp.2021.22195.
@@ -98,8 +97,8 @@ Genlikler Hann pencereli spektrumdan, k× çevresinde ±0,01·k mertebedeki en b
 
 ## Kapsam dışı
 
-Hızlanma ve yavaşlama, 1× fazının zamanla kayması (sürtmenin en güçlü izi; programda tur darbesi girdisi yok),
-birden fazla kanalı birleştirme, olasılık yüzdesi, kalan ömür tahmini, öğrenen model, sağlam kayıtları kalıcı saklama.
+Yağ girdabı (sınayacak uygun gerçek kayıt yok), hızlanma ve yavaşlama, 1× fazının zamanla kayması (sürtmenin en
+güçlü izi; programda tur darbesi girdisi yok), birden fazla kanalı birleştirme, olasılık yüzdesi, kalan ömür tahmini, öğrenen model, sağlam kayıtları kalıcı saklama.
 Seçenek olarak duruyor: ISO 13373-3 Şekil D.2'deki rulman şiddet çizelgesi (ivme r.m.s. ve tepe, 10 Hz-10 kHz). Sağlam kayıt istemez,
 ama dişli kutusu olan veya gürültülü makinede önerilmez.
 
@@ -156,7 +155,7 @@ Tutmayan ölçüt gevşetilmez; ilgili satır `No verdict`e çevrilir ve burada 
 
 **Verinin sınırı.** 14388093'te aynı koşulun 50 dosyası büyük olasılıkla art arda alınmış; günden güne oynamayı yalnız
 pompa seti ve Brito seti gösterir. Pompa setine erişilemezse 3, 7 ve 8, Brito setine erişilemezse 9 ve 10 yapılmadı diye yazılır; 1,3 kat kalır.
-Yağ girdabı ve sürtmenin yakalandığını gösterecek uygun gerçek kayıt yok; bu satırlarda ekranda "untested" yazar.
+Sürtmenin yakalandığını gösterecek uygun gerçek kayıt yok; bu satırda ekranda "untested" yazar.
 Gevşekliğin (b) izi için de yok. ISAC setinde her devirde iki sağlam kayıt var, sınır çok geniş çıkar; ölçüt konmadı.
 
 Sentetik sinyal yalnız genel kontroldür: bilinen genlikler, sınır değerleri, hatalı girdiler.

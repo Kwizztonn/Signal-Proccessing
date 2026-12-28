@@ -110,6 +110,7 @@ except Exception as exc:
 
 # --- Variational mode decomposition ---
 from dsp_core.vmd_decomposition import SAMPLES_PER_REV, compute_order_vmd, compute_vmd, speed_at
+from dsp_core.waterfall_signals import resample_band_limited, speed_turning_index
 from gui_widgets.vmd_widget import VmdWidget, build_vmd_figure, vmd_panels
 from file_io.unv_reader import read_channels, read_data
 
@@ -3860,8 +3861,6 @@ class WaterfallPlotWidget(QWidget):
                         values[i] = float(np.sqrt(np.sum((band / np.sqrt(2.0)) ** 2)) * np.sqrt(2.0))
             else:
                 values[i] = float(np.interp(fc, freqs_src, S_lin[i, :], left=np.nan, right=np.nan))
-        if str(state.get("scale", "Linear")).strip().lower() == "db":
-            values = convert_linear_to_db(values, out_type)
         if rpms_src.size != target_rpms.size or not np.array_equal(rpms_src, target_rpms):
             finite = np.isfinite(values) & np.isfinite(rpms_src)
             if np.count_nonzero(finite) < 2:
@@ -3873,7 +3872,10 @@ class WaterfallPlotWidget(QWidget):
                 sums = np.bincount(inv, weights=y_in, minlength=uniq_x.size)
                 counts = np.bincount(inv, minlength=uniq_x.size).astype(np.float64); counts[counts == 0] = 1.0
                 x_in = uniq_x; y_in = sums / counts
-            return np.interp(target_rpms, x_in, y_in, left=np.nan, right=np.nan)
+            values = np.interp(target_rpms, x_in, y_in, left=np.nan, right=np.nan)
+        # Last: a mean or an interpolation of dB values is too low.
+        if str(state.get("scale", "Linear")).strip().lower() == "db":
+            values = convert_linear_to_db(values, out_type)
         return values
 
 
@@ -4963,6 +4965,7 @@ class PlotWorker(QObject):
         # existing RPM-domain order below for run-up/down visualization.
         raw_frame_rpms_time = frame_rpms.copy()
         raw_frame_spectra_linear_time = spectra.copy()
+        raw_frame_times_s = (starts[m] + 0.5 * nperseg) / fs
 
         order = np.argsort(frame_rpms)
         frame_rpms = frame_rpms[order]
@@ -5035,6 +5038,7 @@ class PlotWorker(QObject):
             "frame_rpms": frame_rpms,
             "frame_spectra_linear": spectra_smoothed,
             "raw_frame_rpms_time": raw_frame_rpms_time,
+            "raw_frame_times_s": raw_frame_times_s,
             "raw_frame_spectra_linear_time": raw_frame_spectra_linear_time,
             "rpms_display": rpms_display if rpms_display.size else target_rpms,
             "S_display": S_display if S_display.size else S_analysis,
@@ -5251,6 +5255,13 @@ class PlotWorker(QObject):
         else:
             short = f"{acc_name} | Waterfall"
 
+        warning = ""
+        turn = speed_turning_index(wf_map["raw_frame_rpms_time"])
+        if turn is not None:
+            turn_s = wf_map["raw_frame_times_s"][turn] + (float(self.cfg["t0"]) if self.cfg["crop"] else 0.0)
+            warning = (f"WARNING: the speed turns at {turn_s:.1f} s, so run-up and coast-down are mixed in this plot. "
+                       "Use the time window (crop) to plot one of them.\n")
+
         return {
             "key": key,
             "kind": "waterfall",
@@ -5289,7 +5300,7 @@ class PlotWorker(QObject):
             "analysis_spectrum_count": wf_map.get("analysis_spectrum_count"),
             "buffers_per_spectrum": wf_map.get("buffers_per_spectrum"),
             "analysis_interpolated": wf_map.get("analysis_interpolated"),
-            "stats_text": (
+            "stats_text": warning + (
                 f"Waterfall built from Acc={acc_name} ({acc_file_base}/{acc_group}, fs={fs_acc:g} Hz) and "
                 f"RPM={rpm_name} ({rpm_file_base}/{rpm_group}, fs={fs_rpm:g} Hz) | "
                 f"{resample_mode} | Interp={interp_mode} | RPM label={rpm_label_method} | FFT fs={wf_fs:g} Hz | "
@@ -5471,7 +5482,11 @@ class PlotWorker(QObject):
             keep = t_rpm <= (t_end + 0.5 / max(fs_rpm, 1e-12))
             t_dst = t_rpm[keep]
             rpm_out = rpm[:t_dst.size]
-            acc_out = self._resample_uniform_signal(acc, fs_acc, t_dst, interp_mode)
+            if fs_rpm < fs_acc:
+                acc_out = resample_band_limited(acc, fs_acc, fs_rpm)[:t_dst.size]
+                rpm_out = rpm_out[:acc_out.size]
+            else:
+                acc_out = self._resample_uniform_signal(acc, fs_acc, t_dst, interp_mode)
             # acc: zero-fill NaN (FFT-safe); rpm: preserve NaN for invalid-frame exclusion
             acc_clean = np.nan_to_num(acc_out, nan=0.0, posinf=0.0, neginf=0.0).astype(np.float64)
             rpm_clean = clean_rpm_signal(rpm_out, mode="interpolate").astype(np.float64)
@@ -6533,6 +6548,18 @@ class MainWindow(QMainWindow):
             return thread_obj is not None and thread_obj.isRunning()
         except Exception:
             return False
+
+    def closeEvent(self, event):
+        # Qt ends the program with an error if a thread is destroyed while it still runs. A calculation cannot be
+        # interrupted, so the window disappears at once and the program ends when the calculation does.
+        self.hide()
+        for thread, worker in ((self._file_thread, self._file_worker), (self._sheet_thread, self._sheet_worker),
+                               (self._plot_thread, self._plot_worker)):
+            if self._thread_running(thread):
+                worker.blockSignals(True)  # no result and no error message after the window is gone
+                thread.quit()
+                thread.wait()
+        super().closeEvent(event)
 
     def _refresh_enabled_state(self):
         busy = (
@@ -8318,7 +8345,8 @@ on top of the result.</p>
 <tr><td><b>Resample mode</b></td>
     <td>How to put acceleration and RPM on a common time grid when their sampling rates differ:<br>
     <i>Resample RPM → Acc timebase</i> (recommended): RPM is resampled to the acceleration grid. FFT uses fs_acc.<br>
-    <i>Resample Acc → RPM timebase</i>: acceleration is resampled to the RPM grid. FFT uses fs_rpm.<br>
+    <i>Resample Acc → RPM timebase</i>: acceleration is resampled to the RPM grid. FFT uses fs_rpm.
+    If fs_rpm is lower, everything above fs_rpm/2 is filtered out first; amplitudes are valid up to 0.42 · fs_rpm.<br>
     <i>Trim only (same fs)</i>: signals must have identical fs; only lengths are trimmed to match.</td></tr>
 <tr><td><b>Frequency Waterfall</b></td>
     <td>Classic waterfall: X-axis = frequency (Hz), Y-axis = RPM, color = amplitude/power.

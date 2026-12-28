@@ -12,6 +12,20 @@
   out channels of some binary files without a message.
 - Fixed: a channel name with `/`, `:` or another character that file names cannot hold no longer splits the file name
   proposed for a plot; the character becomes `_`.
+- Fixed: "Resample Acc -> RPM timebase" of the Waterfall showed vibration above half of the RPM rate at a wrong, lower
+  frequency (a 700 Hz line at 324 Hz with fs_rpm = 1024 Hz). It is now filtered out first
+  (`dsp_core/waterfall_signals.py`); amplitudes are valid up to 0.42 fs_rpm. On a measured car record the largest
+  difference to the spectrum on the acceleration time base falls from 175 % to 0.1 %. The interpolation setting no longer
+  applies to the acceleration in this case. The default mode did not have the fault and is unchanged.
+- Fixed: closing the window during a calculation ended the program with an error (SIGABRT). The window now closes at once
+  and the program ends when the running calculation does.
+- Fixed: order traces of a Waterfall in dB were too low between frames, because dB values were averaged and interpolated:
+  0.16 dB in a smooth run-up, 2.1 dB where the amplitude at one speed varies between 1 and 6. This is now done with the
+  linear values. Plots with a linear scale are unchanged.
+- The Waterfall mixes run-up and coast-down when a record holds both. The status lines now say so, with the time at which
+  the speed turns; the time window selects one of them. The plot itself is unchanged.
+- `tests/waterfall_validation.py` (new) and the closing check in `tests/gui_validation.py`; `trdsp-verify` runs the new
+  suite.
 - `tests/unv_import_validation.py` (new) and five UNV cases in `tests/gui_validation.py`; `trdsp-verify` runs the new
   suite and the diagnosis suite, and checks `file_io/`, which also counts for the coverage. `AGENTS.md` ("This repo")
   names the new folder and the one unit that is converted on reading.

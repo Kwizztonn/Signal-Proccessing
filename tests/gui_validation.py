@@ -800,6 +800,41 @@ def test_unv_start_times_of_different_files(runner: TestRunner, gui: GuiSession)
                  len(errors) == 2 and all("'500 Hz'" in text for text in errors), str(errors))
 
 
+def test_close_during_a_calculation(runner: TestRunner, gui: GuiSession):
+    """In a process of its own, because the fault ended it with SIGABRT (QThread destroyed while running)."""
+    for thread, start in (("_plot_thread", "w._start_plot_worker({})"), ("_file_thread", "w._start_file_open_worker('x.csv')")):
+        code = f"""
+import sys, time
+sys.path.insert(0, {REPO_ROOT!r})
+import tests.gui_validation as g
+g.QMessageBox.critical = staticmethod(lambda *a, **k: print("message box behind the closed window"))
+app = g.QApplication([])
+def slow(self):
+    time.sleep(1.0)
+    raise RuntimeError("late")
+g.trdsp.PlotWorker._build_plot_states = slow
+g.trdsp.detect_file_type = slow
+w = g.trdsp.MainWindow()
+w.show()
+{start}
+def close():
+    thread = w.{thread}
+    wait = thread.wait
+    thread.wait = lambda: (print("hidden", w.isHidden()), wait())
+    print("running", w._thread_running(thread))
+    w.close()
+g.QTimer.singleShot(200, close)
+g.QTimer.singleShot(20000, lambda: (print("still open"), app.quit()))
+app.exec()
+del w
+print("end")
+"""
+        run = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, timeout=60)
+        runner.check(f"Closing the window while {thread} works ends the program cleanly",
+                     run.returncode == 0 and run.stdout.split("\n") == ["running True", "hidden True", "end", ""],
+                     f"exit {run.returncode} {run.stdout!r} {run.stderr[-160:]}")
+
+
 def test_self_test_flag(runner: TestRunner, gui: GuiSession):
     program = os.path.join(REPO_ROOT, trdsp.__name__ + ".py")
     run = subprocess.run([sys.executable, program, "--self-test"], capture_output=True, text=True, timeout=60)
@@ -820,7 +855,7 @@ def main() -> int:
         for test in (test_load_and_spectrum, test_waterfall_is_drawn, test_dialogs, test_mouse, test_envelope_tab,
                      test_wavelet_tab, test_vmd_tab, test_vmd_reports, test_canvas_guard, test_csv_file,
                      test_unv_file, test_unv_rate_and_the_other_fields, test_unv_waterfall, test_unv_start_times,
-                     test_unv_start_times_of_different_files,
+                     test_unv_start_times_of_different_files, test_close_during_a_calculation,
                      test_self_test_flag):
             print(f"\n{test.__name__}")
             try:

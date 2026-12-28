@@ -16,7 +16,8 @@ The real-data suites download the published recordings into `real_data_cache/` o
 export QT_QPA_PLATFORM=offscreen MPLBACKEND=Agg
 suite() { python -m coverage run "$@" > "$(mktemp)" 2>&1 && echo "ok   $1" || echo "FAIL $1"; }
 python -m coverage erase
-{ suite tests/gui_validation.py --no-show; suite tests/envelope_validation.py --no-show; } &
+{ suite tests/gui_validation.py --no-show; suite tests/envelope_validation.py --no-show
+  suite tests/waterfall_validation.py --no-show; } &
 { suite tests/vmd_real_data_validation.py --no-show; suite tests/diagnosis_validation.py --no-show; } &
 { suite tests/real_data_validation.py; suite tests/wavelet_real_data_validation.py; } &
 { suite tests/wavelet_validation.py --no-show; suite wavelet_validation_v2.py

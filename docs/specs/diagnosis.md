@@ -2,7 +2,8 @@
 
 Durum: 2026-12-27'de yağ girdabı satırı çıkarılarak onaylandı; aynı gün planı yazarken bulunanlarla düzeltildi ("Onaydan
 sonra değişenler"). Plan incelemesinden ve Bently ve Hatch 2002'den gelen beş değişiklik 2026-12-28'de onaylandı.
-Kural kodunun denetimi beş kuralı daha değiştirdi ("Kod denetiminden sonra değişenler"); bunlar sınavdan önce Burak'ın onayına sunulur.
+Kural kodunun denetimi beş kuralı daha değiştirdi ("Kod denetiminden sonra değişenler"); Burak bunları ve 4. ölçütün ek denetimindeki
+0 yerine 48 sınırını 2026-12-28'de, sınavdan önce onayladı.
 Ölçütler, sınav kayıtlarının hiçbiri analiz edilmeden yazıldı ve düzeltmelerde değişmedi.
 
 ## Amaç
@@ -169,7 +170,7 @@ Aşağıdakiler tasarımın boşluklarıydı. Sınav kayıtlarına bakılmadı; 
 1. **Devir, ölçülen parçadan.** 60 s'lik kayıtta devir 10 s'den sonra %0,5 değişince sağlam 6309 rulmanı `Found` oluyordu: puan ilk 10 s'den,
    mil katlarının yeri bütün kayıttan geliyordu. Aynı nedenle %1,1'den büyük değişimde 3 kat artmış mertebeler `No sign` çıkıyordu.
 2. **Artan mertebenin kendi çizgisi olmalı.** Sentetik kayıtta yalnız gürültü 3 katına çıkınca Sürtme satırı 20 denemenin 19'unda `Check`
-   verdi. Görülmüş kayıtlarda artan 307 mertebenin yalnız 2'sinde çizgi yok, yani kural gerçek artışları eksiltmiyor.
+   verdi. Görülmüş kayıtlarda artan 311 mertebenin yalnız 1'inde çizgi yok, yani kural gerçek artışları eksiltmiyor.
 3. **Başka kaynağın çizgisi.** İki kutuplu motorda (2980 rpm) 100 Hz çizgisi 2×'in 5 kat artışını gizliyor, satır `No sign` yazıyordu. CWRU'da
    332 çizginin 16'sı (çoğu 4×'in yanındaki 120 Hz), 14388093'te 895'in 11'i böyle. %0,2'lik pay, devri 60 s içinde %0,3'e kadar oynayan
    sentetik kayıtlarda (240 çizgi) hiç yanlış alarm vermedi; yalnız 3 adımla 15 verdi.
@@ -199,6 +200,8 @@ Denetimde bulunan ve kural eklenmeyen durumlar (hepsi sentetik sinyalde):
 - Girilen devrin ±%2'sinde mil çizgisinden güçlü bir başka çizgi varsa 1× o sanılır; ekranda yalnız ikinci çizgi uyarısı çıkar.
 - Sağlam kayıtta bir mertebe aralığının en büyüğü başka kaynağın çizgisiyse sınır ona göre kurulur; o mertebenin çizgisi yabancı çizgiyi
   geçip sınırın altında kaldıysa `No sign` yazar.
+- Başka kaynağın çizgisinin hemen yanında (0,02-0,03 mertebe) ve onun %2,7'sinden zayıf olan mertebe, sağlam kayıtta olduğundan yüksek
+  ölçülür (Hann penceresinin yan lobu); 200 turda 0,01'den 0,03'e çıkan 2×, 2,03×'teki 1,0'lık çizginin yanında `No sign` çıktı.
 
 ## Yaklaşımlar
 

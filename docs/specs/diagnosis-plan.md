@@ -49,7 +49,7 @@ Burak planı ve ilk beş kararı 2026-12-28'de onayladı; beşinin gerekçesi `d
 - Tutmayan ölçüt silinmez, `KNOWN MISS` diye basılır (Task 3, Step 5).
 - 1× çizgisi: ±%2 içindeki en büyük tepe; çevre medyanının en az 5 katı ve ±0,1 mertebedeki en büyük değerin en az %5'i.
 - 1×'in ±%4 yanındaki ikinci çizgi, 1×'in %5'ini ve çevre medyanının 5 katını geçerse uyarı olur.
-- Kod denetiminden sonra değişen beş kural: `docs/specs/diagnosis.md`, "Kod denetiminden sonra değişenler".
+- Kod denetiminden sonra değişen beş kural (2026-12-28'de onaylandı): `docs/specs/diagnosis.md`, "Kod denetiminden sonra değişenler".
 - Uyarılar tablonun altına `Note` satırları olarak yazılır; ayrı bir yazı alanı açılmaz, dışa aktarılan şekilde de aynı görünür.
 - Sağlam dosyalar ekranda numaralıdır (`2: record.tdms`); hata ve uyarılar bu numarayla konuşur. Yeni dosya açılınca liste kalır.
 - Sağlam dosyalar sınanan dosyanın kırpma aralığıyla kırpılır. Aralık başlamadan biten dosya hata verir; aralığın içinde biten dosya kısa hâliyle

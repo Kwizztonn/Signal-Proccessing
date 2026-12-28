@@ -2,6 +2,7 @@
 
 Durum: 2026-12-27'de yağ girdabı satırı çıkarılarak onaylandı; aynı gün planı yazarken bulunanlarla düzeltildi ("Onaydan
 sonra değişenler"). Plan incelemesinden ve Bently ve Hatch 2002'den gelen beş değişiklik 2026-12-28'de onaylandı.
+Kural kodunun denetimi dört kuralı daha değiştirdi ("Kod denetiminden sonra değişenler"); bunlar sınavdan önce Burak'ın onayına sunulur.
 Ölçütler, sınav kayıtlarının hiçbiri analiz edilmeden yazıldı ve düzeltmelerde değişmedi.
 
 ## Amaç
@@ -40,7 +41,8 @@ demek değildir), `No verdict` (bu girdiyle karar verilemez, nedeni yazar).
 
 ## Kurallar
 
-Genlikler Hann pencereli spektrumdan, k× çevresinde ±0,01·k mertebedeki en büyük değerdir.
+Genlikler Hann pencereli spektrumdan, k× çevresinde ±0,01·k mertebedeki en büyük değerdir. Her ölçüm, yapıldığı kayıt parçasının kendi
+1× çizgisini kullanır: rulman satırları ilk 10 s'nin, genlikler karşılaştırılan ortak boyun, ½× bütün kaydın devrini.
 
 | Satır | Kural |
 |---|---|
@@ -55,6 +57,10 @@ Genlikler Hann pencereli spektrumdan, k× çevresinde ±0,01·k mertebedeki en b
 - **"Arttı" ne demek.** N sağlam kaydın genlik logaritmasından tek yanlı %99 öngörü sınırı:
   ortalama + t(0,99; N-1) · s · √(1 + 1/N). Kayıt hem bu sınırı hem de sağlam ortalamanın 1,3 katını geçmelidir.
   1,3 katın nedeni: aynı durumun iki ayrı günde ölçülen 1× genliği 1,27 kata kadar değişti (F3HSNJ verisi).
+- **Artan mertebenin kendi çizgisi olmalı.** Çizgi, 1×'teki ölçüyle aranır: aralıktaki en yüksek tepe, ±0,1 mertebedeki çevre medyanının en
+  az 5 katı ve oradaki en güçlü çizginin en az %5'i. Çizgi yoksa artış belirsiz sayılır (yalnız gürültü yükselmiştir); "artmadı" kalır.
+  En yüksek tepe k×'ten hem 3 frekans adımından hem k×'in %0,2'sinden uzaksa başka bir kaynağın çizgisidir: o mertebe belirsiz sayılır, metin
+  çizginin frekansını yazar (iki kutuplu motorda 2×'in yanındaki 100 Hz gibi). Devir doğrulanmadıysa yalnız ilk koşul aranır.
 - **Sağlam kayıt yoksa** yalnız ölçülen değer, **bir veya iki tane varsa** oran gösterilir; sonuç `No verdict`. İki kayıtta sınır
   ortalamanın 39 standart sapma üstüne çıkar, yani 10 kat artış bile "artmadı" görünür. En az 3 gerekir (8,0 standart sapma); 5 veya
   fazlası önerilir (4,1) ve ekranda yazar.
@@ -62,11 +68,12 @@ Genlikler Hann pencereli spektrumdan, k× çevresinde ±0,01·k mertebedeki en b
   1/3× ve 1/4× aranmaz, ekranda yazar.
 - **1× bulunamadıysa** (sınananda veya bir sağlam kayıtta) "artmadı" kararı verilmez; sınananda bulunamadıysa "½× yok" kararı da
   verilmez: yanlış yerde aranıp bulunamayan çizgi, olmayan çizgi demek değildir. "Arttı" kararı kalır. Neden ve kayıt adı ekranda yazar.
+  1×'i bulunamayan sağlam kaydın genlikleri sınananın bulunan devrinde ölçülür; o da yoksa girilen devirde.
 - **`No sign` yalnız satırın bütün izleri aranabildiyse** yazılır; biri aranamadıysa sonuç `No verdict` olur ve eksik olanı söyler.
 - **Çakışma.** Rulman çizgisi hesaplanan frekansın ±%1,5'inde aranır; bu aralıkta tam k× çizgisinin ±0,01 mertebe
   (en az iki frekans adımı) yakını atlanır. Hesaplanan frekansın kendisi atlanan yere düşerse, ya da puan yalnız atlanan yerdeki
   çizgilerle sınırı geçiyorsa satır `No verdict` olur. Bu yakınlık sık görülür: 6309 rulmanında 3,037× ve 4,963×.
-  Rulman aralıkları (BPFO, BPFI ve 2×BSF'nin ilk üç katı ile BPFI ± 1×, hepsi ±%1,5) bir k× arama aralığına (±0,01·k) değerse o
+  Rulman aralıkları (BPFO, BPFI ve 2×BSF'nin ilk üç katı, ±%1,5; BPFI ± 1×, BPFI'nin ±%1,5'i) bir k× arama aralığına (±0,01·k) değerse o
   mertebenin artışı belirsiz sayılır: artmadıysa "artmadı" kalır, arttıysa ne kanıt ne de temize çıkarma olur. Sonuç buna bağlıysa
   satır `No verdict` olur ve nedeni yazar.
 - **Çevre.** 1× için ±0,1 mertebe, 0,5× için 0,25-0,75 mertebe arasındaki medyan; aranan çizginin kendi aralığı
@@ -76,8 +83,8 @@ Genlikler Hann pencereli spektrumdan, k× çevresinde ±0,01·k mertebedeki en b
   kısa kayıt hata verir.
 - **Kayıt boyu.** Genlikler, seçilen bütün kayıtların en kısası kadar süreyle karşılaştırılır: 60 s'lik sağlam kayıtlara karşı
   6 s'lik kayıtta gürültü, arıza yokken sınavların %78'inde "arttı" dedirtti; eşit boyda %0.
-- **Ekrandaki uyarılar.** 1× çizgisi bulunamadı; 1×'in yanında (±%4) ikinci bir çizgi var (şebeke hattı, motor rotor arızası, gevşek dönen
-  parça veya komşu makine olabilir; 2/T Hz'den yakın iki çizgi ayrılamaz, 0,25 Hz için en az 8 s gerekir); sağlam kaydın devri
+- **Ekrandaki uyarılar.** 1× çizgisi bulunamadı; 1×'in yanında (±%4), 1×'in en az %5'i kadar ikinci bir çizgi var (şebeke hattı,
+  motor rotor arızası, gevşek dönen parça veya komşu makine olabilir; 2/T Hz'den yakın iki çizgi ayrılamaz, 0,25 Hz için en az 8 s gerekir); sağlam kaydın devri
   sınanandan %0,5'ten (kısa kayıtta bir frekans adımından) çok farklı.
 - **Kesilmiş sinyal.** En büyük veya en küçük değerde art arda en az 3 eşit örnek varsa ekranda uyarı çıkar: sensör veya giriş
   büyük olasılıkla doymuştur, ölçüm aralığı denetlenmelidir.
@@ -152,6 +159,21 @@ Beşi de deneme kopyasında yazıldı ve sınandı (103 kontrol, 42 elle mutasyo
 4. **Metinler.** "Also" listeleri ve notlar Bently ve Hatch 2002'ye göre genişledi, çatlak satırı 1×'i de gösteriyor. Karar kuralı değişmiyor.
 5. **Tutmayan ölçüt** testlerden silinmez: eşik aynı kalır, sonuç `KNOWN MISS` diye sayısıyla basılır (VMD ölçütlerindeki gibi).
 
+## Kod denetiminden sonra değişenler (2026-12-28)
+
+Üç denetçi kural kodunu okudu, bulguları bir karşı denetçi çürütmeye çalıştı. Aşağıdakiler tasarımın boşluklarıydı. Sınav kayıtlarına bakılmadı;
+sayılar görülmüş kayıtlardandır (CWRU 56, 14388093'ten 160, Torino'dan 20 sinyal).
+
+1. **Devir, ölçülen parçadan.** 60 s'lik kayıtta devir 10 s'den sonra %0,5 değişince sağlam 6309 rulmanı `Found` oluyordu: puan ilk 10 s'den,
+   mil katlarının yeri bütün kayıttan geliyordu. Aynı nedenle %1,1'den büyük değişimde 3 kat artmış mertebeler `No sign` çıkıyordu.
+2. **Artan mertebenin kendi çizgisi olmalı.** Sentetik kayıtta yalnız gürültü 3 katına çıkınca Sürtme satırı 20 denemenin 19'unda `Check`
+   verdi. Görülmüş kayıtlarda artan 307 mertebenin yalnız 2'sinde çizgi yok, yani kural gerçek artışları eksiltmiyor.
+3. **Başka kaynağın çizgisi.** İki kutuplu motorda (2980 rpm) 100 Hz çizgisi 2×'in 5 kat artışını gizliyor, satır `No sign` yazıyordu. CWRU'da
+   332 çizginin 16'sı (çoğu 4×'in yanındaki 120 Hz), 14388093'te 895'in 11'i böyle. %0,2'lik pay, devri 60 s içinde %0,3'e kadar oynayan
+   sentetik kayıtlarda (240 çizgi) hiç yanlış alarm vermedi; yalnız 3 adımla 15 verdi.
+4. **İkinci çizgi uyarısı %20 yerine %5'ten başlar:** şebeke çizgisi milinkinden güçlüyse 1× sanılıyor, zayıf kalan gerçek 1× için uyarı
+   çıkmıyordu. Uyarı CWRU'nun 52 arızalı kaydında 7 yerine 24, 14388093'te 0, Torino'da 1 kez çıkıyor. Satırlar değişmiyor.
+
 ## Bilinen sınırlar
 
 Görülmüş kayıtlarda ve 0,80 ile: 14 iç bilezik sinyalinin 1'i (Torino) dış, 28 CWRU dış bilezik kaydının 1'i iç
@@ -159,6 +181,17 @@ bilezik diye çıktı; 5'i bulunamadı. CWRU'nun 0,007 inçlik iç ve dış bile
 bu yüzden ekranda ikincisi `Check` yazar. İki turda bir vuran sürtme zarfta (k+½)× çizgileri bırakır; üç katından biri bunlara denk gelen
 rulmanlar sentetik sinyalde sınandı (20'şer deneme): yalnız gürültünün 20 katı darbede ve 3,17×, 3,83×, 4,17×, 5,83× gibi
 mertebelerde denemelerin %5-20'si sınırı yanlış geçti, kalanında hiç geçmedi. Bunun için kural eklenmedi.
+
+Denetimde bulunan ve kural eklenmeyen durumlar (hepsi sentetik sinyalde):
+
+- İlk 10 s içinde rulman darbeleri kadar güçlü tek bir vuruş (kapı, çekiç) kurtogram bandını kaydırıp `Found`'u `No sign` yapabilir. Kayıt
+  vuruşsuz bir aralıktan kırpılmalıdır.
+- Devir ilk 10 s'nin içinde %0,3'ten çok değişirse ve milde turda bir güçlü darbe varsa, çizgileri mil katlarına yakın sağlam rulman (6309 gibi) yine
+  `Found` olabilir.
+- Yaklaşık 300 rpm'in altında ilk 10 s'de 50 turdan az vardır; 1× orada seçilemezse gerçek rulman arızası `Found` yerine `Check` olur.
+- Girilen devrin ±%2'sinde mil çizgisinden güçlü bir başka çizgi varsa 1× o sanılır; ekranda yalnız ikinci çizgi uyarısı çıkar.
+- Sağlam kayıtta bir mertebe aralığının en büyüğü başka kaynağın çizgisiyse sınır ona göre kurulur; o mertebenin çizgisi yabancı çizgiyi
+  geçip sınırın altında kaldıysa `No sign` yazar.
 
 ## Yaklaşımlar
 

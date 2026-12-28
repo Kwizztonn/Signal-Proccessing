@@ -4,9 +4,9 @@
 
 **Goal:** Ölçülen değerleri "hangi arızanın izi var, bunu hangi sayı söylüyor" tablosuna çeviren Diagnosis sekmesi.
 
-**Architecture:** Hesap ve kurallar `dsp_core/bearing_score.py` (rulman puanı) ve `dsp_core/diagnostic_rules.py` (kurallar) içindedir; Qt ve
-dosya okuma yok. `gui_widgets/diagnosis_widget.py` yalnız tabloyu çizer. Ana programa bağlantı satırları eklenir; hesap `PlotWorker` içinde
-koşar. Gerçek kayıtlarla sınav, arayüzden önce yapılır.
+**Architecture:** Hesap ve kurallar `dsp_core/bearing_score.py` (rulman puanı), `dsp_core/order_lines.py` (1×, ½× ve mertebe ölçümü) ve
+`dsp_core/diagnostic_rules.py` (kurallar) içindedir; Qt ve dosya okuma yok. `gui_widgets/diagnosis_widget.py` yalnız tabloyu
+çizer. Ana programa bağlantı satırları eklenir; hesap `PlotWorker` içinde koşar. Gerçek kayıtlarla sınav, arayüzden önce yapılır.
 
 **Tech Stack:** Python 3.13, NumPy 2.5, SciPy 1.18, PyQt6 6.12, Matplotlib 3.11. Yeni bağımlılık yok.
 
@@ -15,15 +15,15 @@ koşar. Gerçek kayıtlarla sınav, arayüzden önce yapılır.
 ## Global Constraints
 
 - Sabitler, her biri birimi ve nedeniyle: `bearing_score.py`: `SLIP = 0.015`, `BEARING_LIMIT = 0.80`, `SCORE_SECONDS = 10.0`, `N_LEVELS = 5`,
-  `HALF_WIDTH = 0.01`. `diagnostic_rules.py`: `ORDERS = (1, 2, 3, 4, 5, 6)`, `RAISED_RATIO = 1.3`, `CONFIDENCE = 0.99`, `MIN_HEALTHY = 3`,
-  `LINE_RATIO = 5.0`, `NEIGHBOUR = 0.05`, `SECOND_LINE = 0.2`, `MIN_REVOLUTIONS = 50`, `HALF_ORDER_REVOLUTIONS = 150`,
-  `MIN_SCORE_SAMPLES = 128 * 2**N_LEVELS`, `MAX_SAMPLES = 2**23`.
+  `HALF_WIDTH = 0.01`. `order_lines.py`: `ORDERS = (1, 2, 3, 4, 5, 6)`, `LINE_RATIO = 5.0`, `NEIGHBOUR = 0.05`, `HALF_ORDER_REVOLUTIONS = 150`,
+  `ORDER_WIDTH = 0.01`, `SAME_LINE = 0.002`. `diagnostic_rules.py`: `RAISED_RATIO = 1.3`, `CONFIDENCE = 0.99`, `MIN_HEALTHY = 3`,
+  `MIN_REVOLUTIONS = 50`, `MIN_SCORE_SAMPLES = 128 * 2**N_LEVELS`, `MAX_SAMPLES = 2**23`.
 - Tur sayısı = kayıt süresi × girilen devir / 60.
 - `Found` yalnız rulman bileziklerinde. Aranamayan bir iz hiçbir zaman `No sign` olmaz.
 - Kod, yorum, ekran metni, test ve commit iletisi İngilizce. Her docstring birim ve kaynak yazar; kaynak anahtarı `docs/references.bib`'te.
 - Hazır yardımcılar kullanılır: `compute_fast_kurtogram`, `compute_envelope_spectrum`, `extract_bearing_fault_frequencies`,
   `get_window_and_corrections`, `single_sided_spectrum`, `get_amp_conv_factor_label`, `_err`. Yeni pencere, genlik tanımı veya hata yolu yok.
-- İki modül de 400 satırı, bir fonksiyon 50 satırı geçmez; satır ve dal kapsamı %100. `fail_under` düşmez (şimdi 68).
+- Üç modülün hiçbiri 400 satırı, bir fonksiyon 50 satırı geçmez; satır ve dal kapsamı %100. `fail_under` düşmez (şimdi 68).
 - Testler `TestRunner` ile, `--no-show` bayrağıyla, ekransız koşar. Her sayısal toleransın yanında nedeni yazar.
 - Öbür sekmelerin görünümü ve sonuçları değişmez.
 - **Sınav kayıtları** (Task 3'te adları var) Task 3, Step 4'ten önce hiçbir kodla analiz edilmez.
@@ -48,7 +48,8 @@ Burak planı ve ilk beş kararı 2026-12-28'de onayladı; beşinin gerekçesi `d
 - "Also" listeleri ve notlar Bently ve Hatch 2002'ye göre genişledi.
 - Tutmayan ölçüt silinmez, `KNOWN MISS` diye basılır (Task 3, Step 5).
 - 1× çizgisi: ±%2 içindeki en büyük tepe; çevre medyanının en az 5 katı ve ±0,1 mertebedeki en büyük değerin en az %5'i.
-- 1×'in ±%4 yanındaki ikinci çizgi, 1×'in %20'sini ve çevre medyanının 5 katını geçerse uyarı olur.
+- 1×'in ±%4 yanındaki ikinci çizgi, 1×'in %5'ini ve çevre medyanının 5 katını geçerse uyarı olur.
+- Kod denetiminden sonra değişen dört kural: `docs/specs/diagnosis.md`, "Kod denetiminden sonra değişenler".
 - Uyarılar tablonun altına `Note` satırları olarak yazılır; ayrı bir yazı alanı açılmaz, dışa aktarılan şekilde de aynı görünür.
 - Sağlam dosyalar ekranda numaralıdır (`2: record.tdms`); hata ve uyarılar bu numarayla konuşur. Yeni dosya açılınca liste kalır.
 - Sağlam dosyalar sınanan dosyanın kırpma aralığıyla kırpılır. Aralık başlamadan biten dosya hata verir; aralığın içinde biten dosya kısa hâliyle
@@ -135,7 +136,7 @@ return score, ""
 
 ### Task 2: Kurallar
 
-**Files:** Create: `dsp_core/diagnostic_rules.py`. Modify: `tests/diagnosis_validation.py`, `docs/references.bib`
+**Files:** Create: `dsp_core/order_lines.py`, `dsp_core/diagnostic_rules.py`. Modify: `tests/diagnosis_validation.py`, `docs/references.bib`
 
 **Interfaces — Consumes:** Task 1'in iki fonksiyonu. **Produces:**
 ```python
@@ -156,9 +157,9 @@ class Diagnosis:
 def healthy_limit(amplitudes) -> float                # needs MIN_HEALTHY or more positive values, else ValueError
 def diagnose(x, fs, rpm, bearing: Mapping[str, float] | None = None, healthy: Mapping[str, NDArray] | None = None,
              factor: float = 1.0, unit: str = "") -> Diagnosis
-# imported by the exam (Task 3)
-def _amplitude_spectrum(x, fs) -> tuple[NDArray, NDArray]                 # step 2: Hz, peak amplitude
-def _order_amplitudes(freqs, spectrum, shaft_hz) -> list[float | None]    # step 4: 1x-6x
+# dsp_core/order_lines.py, also imported by the exam (Task 3)
+def amplitude_spectrum(x, fs) -> tuple[NDArray, NDArray]                  # step 2: Hz, peak amplitude
+def order_amplitudes(freqs, spectrum, shaft_hz) -> list[float | None]     # step 4: 1x-6x
 ```
 `bearing`: `extract_bearing_fault_frequencies`'in `rpm` dışındaki dört girdisi. `healthy`: ekrandaki ad → sinyal, aynı fs. `factor` ve `unit`
 yalnız metindeki genliklere uygulanır.
@@ -183,7 +184,7 @@ Kısaltma: **E** = `electrical (motor or mains)`.
   `No verdict`: `The bearing score needs 4096 samples, the record has 4000`; öbür satırlar hesaplanır.
 - Mertebe: `1× 0.42 g (peak), healthy 0.18, limit 0.25` (healthy = geometrik ortalama, `.3g`). Bir veya iki sağlam kayıtta
   `1× 0.42 g (peak), 2.30 times healthy`. Sınananda veya bir sağlam kayıtta fs/2 üstünde kalırsa `6× is above half the sampling rate`, `raised` `None`.
-  Çakışmada sonuna ` (shared with BPFO)`.
+  Çakışmada sonuna ` (shared with BPFO)`. Artmış ama çizgisi yoksa ` (no line at 3×)`, en yüksek tepe başka kaynağınsa ` (highest line at 100.0 Hz, not at 2×)`.
 - ½×: `line at 0.500×, 9 times its surroundings` / `no ½× line (1/3× and 1/4× not searched)` / `½× not searched (95 of 150 revolutions)`.
 - Bir izin üç değeri var. "En az n mertebe arttı": `True` sayısı ≥ n → var; `True` + `None` < n → yok; arada → bilinmiyor. Satırın izlerinden biri
   varsa `Check`; hepsi yoksa `No sign`; yoksa `No verdict`.
@@ -198,17 +199,21 @@ Kısaltma: **E** = `electrical (motor or mains)`.
 3. Çizgi arama, 1× ve ½× için tek yardımcı: aralıktaki (`inside`) en büyük yerel tepe (`find_peaks`); çevrenin (`around`, `inside` hariç) medyanının en az
    `LINE_RATIO` katı ve `around` içindeki en büyük değerin en az `NEIGHBOUR` katı olmalı. 1×: girilen devrin 1 ± 0,02'si, çevre ± 0,1. ½×: bulunan devrin
    0,5 ± 0,01'i, çevre ± 0,25; 150 turdan kısa kayıtta aranmaz.
-4. Genlik: k× ± 0,01·k mertebedeki en büyük değer; aralık fs/2'yi geçerse `None`. Devir ve ½× sınananın bütün kaydından; genlikler bütün kayıtların en
-   kısası kadar baştan (N örnek), her kaydın kendi 1×'iyle; sağlam kaydın devri de bu N örnekten bulunur. En kısası 50 turdan azsa ValueError, adı ve turu yazar.
-5. Rulman puanı ilk `SCORE_SECONDS` saniyeden, tek kurtogramla.
-6. Çakışma: BPFO, BPFI, 2×BSF'nin 1-3 katı ve BPFI ± 1×, her biri ±%1,5; k× ± 0,01·k mertebeye değerse artan mertebe `None` olur, artmayan `False` kalır.
+4. Genlik: k× ± 0,01·k mertebedeki en büyük değer; aralık fs/2'yi geçerse `None`. Ekrandaki devir ve ½× sınananın bütün kaydından; genlikler bütün
+   kayıtların en kısası kadar baştan (N örnek), her kaydın, sınanan dahil, bu N örnekteki kendi 1×'iyle. Sağlam kayıtta 1× yoksa sınananın N örnekteki
+   1×'i, o da yoksa girilen devir. Sınananın N örneğinde 1× yoksa mertebe satırları için devir doğrulanmamıştır. En kısası 50 turdan azsa ValueError, adı ve turu yazar.
+5. Rulman puanı ilk `SCORE_SECONDS` saniyeden, tek kurtogramla; rulman frekansları, mil katları ve "devir doğrulandı" bu saniyelerdeki 1×'ten.
+6. Çakışma: BPFO, BPFI, 2×BSF'nin 1-3 katı, ±%1,5, ve BPFI ± 1×, BPFI'nin ±%1,5'i; k× ± 0,01·k mertebeye değerse artan mertebe `None` olur, artmayan `False` kalır.
+7. Çizgi koşulu, sınananın N örneğinde, 3. adımın yardımcısıyla (aralık ±0,01·k, çevre ±0,1 mertebe): çizgi yoksa artan mertebe `None` olur, artmayan `False`
+   kalır. Çizgi k × (bulunan 1×)'ten max(3·fs/N, `SAME_LINE`·k×)'ten uzaksa mertebe her durumda `None`; bu parçada 1× bulunamadıysa bu koşul aranmaz.
 
 **`warnings`** (bu sırayla, koşul varsa): `no clear 1× line within 2 % of 1800 rpm; the entered speed is used` ·
-`two lines near 1×: 29.70 Hz (used) and 30.10 Hz` (`find_peaks`; ±%4 içinde, kullanılandan 2·fs/N'den uzak, `SECOND_LINE` katından ve çevre medyanının 5
+`two lines near 1×: 29.70 Hz (used) and 30.10 Hz` (`find_peaks`; ±%4 içinde, kullanılandan 2·fs/N'den uzak, `NEIGHBOUR` katından ve çevre medyanının 5
 katından büyük) · `½× line not searched: 95 of 150 revolutions` · `3 healthy recordings: 5 or more give a tighter limit` (1-4) ·
 `2: b has no clear 1× line` · `2: b runs at 1746 rpm, the tested signal at 1800 rpm` (ikisinde de çizgi bulunduysa, fark > max(%0,5, fs/N); N ortak boy) ·
 `tested signal: 3 or more equal samples in a row at its extreme value; sensor or input probably saturated` (her kayıt için) ·
-`amplitudes compared on the first 6.67 s` (kayıt boyları farklıysa) · `bearing score from the first 10 s` (rulman girildiyse ve kayıt 10 s'den uzunsa).
+`amplitudes compared on the first 6.67 s` (kayıt boyları farklıysa) · `bearing score from the first 10 s` (puan hesaplandıysa ve
+kayıt 10 s'den uzunsa).
 
 - [ ] **Step 1: Test sinyallerini yaz.** `machine(orders, revs=200, fr=30.0, fs=3000.0, noise=1e-3, seed=0)`: `{mertebe: tepe}` kosinüsleri, rastgele
   faz. `BASE = {1: 1.0, 2: 0.5, 3: 0.3, 4: 0.2, 5: 0.2, 6: 0.2}`; `family()`: 5 sağlam kayıt, genlikler × exp(−0,2; −0,1; 0; 0,1; 0,2), tohumlar farklı.
@@ -253,18 +258,25 @@ katından büyük) · `½× line not searched: 95 of 150 revolutions` · `3 heal
 | warnings | `2: b` 1746 rpm (girilen 1773); `2: b` 1×'siz; ±1,0'da kesilmiş sınanan ve sağlam; `1.008: .5`, 400 tur; 12 s kayıt; farklı boylar; 3 sağlam; 95 tur | ilgili ileti ve ad geçer |
 | no warnings | temiz kayıt; 5 eşit boylu sağlam; ayrı üç örneği en büyük değere eşit kayıt | `warnings == ()` |
 | errors | NaN, sabit, 2 boyutlu, `rpm` 0/−1/nan, `fs` 0, 49 tur (sınanan ve `2: b`), `MAX_SAMPLES` + 1, bölüm çapından büyük bilye, NaN'lı `2: b` | ValueError; iletide neden ve ad |
-| scaling | tohumlu 20 rastgele makine, bütün sinyaller × 1e-3 ve × 1e3 | sonuçlar ve `raised` aynı |
+| speed change after 10 s | sağlam 6309, turda bir darbe, 60 s: 10 s 30,00 Hz, sonra 29,85 Hz | iki bilezik `No verdict`, `shaft harmonic` |
+| speed change after the common part | sağlam 10 s, 1770 rpm; sınanan 60 s: 10 s 1800, sonra 1770 rpm, hepsi 3 kat; girilen 1785 | dört satır `Check` |
+| healthy without 1×, speed entered wrong | sağlamlarda 1× = 0,0004; girilen 1773, gerçek 1800; yalnız 1× değişmiş | Misalignment, Looseness, Rub `Check` değil |
+| only the noise rises | 3×-6× yok, noise × 3, 20 tohum | hiçbir `raised` True değil, `no line at` |
+| another line in the range | fs 5000, 10 s, 2980 rpm, 100 Hz'de 1,0; 2× sağlam 0,1, sınanan 0,5; ayrıca 1,4 | Misalignment `No verdict`, `highest line at 100.0 Hz`; 1,4'te `Check` |
+| weaker shaft line | fs 5000, 2955 rpm, 50 Hz'de 1,0, 1× = 0,15 | `two lines` |
+| scaling | tohumlu 20 rastgele makine ve `modulated(.2, .1)`, bütün sinyaller × 1e-3 ve × 1e3 | sonuçlar ve `raised` aynı |
 | unit | 1× 3 kat, `factor=1/√2, unit="g RMS"` | `1× 2.12 g RMS, healthy 0.707, limit 1.35`; `amplitudes` değişmez |
 
 - [ ] **Step 3: Koştur, tutmadığını gör.** `python tests/diagnosis_validation.py --no-show` → `No module named 'dsp_core.diagnostic_rules'`.
 - [ ] **Step 4: `healthy_limit`, sonra `diagnose` ve yardımcılarını yaz.** Mertebe satırları tek tablodan üretilir (ad, mertebeler, en az kaç tanesi, metinler).
-- [ ] **Step 5: Koştur, hepsi PASS.** `python -m coverage run ...; python -m coverage report -m --include="dsp_core/bearing_score.py,dsp_core/diagnostic_rules.py"` →
+- [ ] **Step 5: Koştur, hepsi PASS.** `python -m coverage run ...; python -m coverage report -m --include="dsp_core/bearing_score.py,dsp_core/order_lines.py,dsp_core/diagnostic_rules.py"` →
   %100 satır ve dal.
 - [ ] **Step 6: Elle mutasyon.** Scratchpad'de bir betik kopyada teker teker değiştirir; her birinde en az bir test düşmeli, düşmeyen varsa test güçlenir.
-  - Sayılar: `RAISED_RATIO` 1,25 ve 1,36; `CONFIDENCE` 0,95; `ddof` 0; `√(1 + 1/N)` yerine 1; `LINE_RATIO` 2 ve 10; `NEIGHBOUR` 0 ve 0,6; `SECOND_LINE` 0
-    ve 0,7; `MIN_HEALTHY` 2 ve 4; `HALF_ORDER_REVOLUTIONS` 149 ve 151; `MIN_SCORE_SAMPLES` yarısı; `BEARING_LIMIT` 0,2; `SLIP` 0,004; ½× aralığı 0,03; Rub için
+  - Sayılar: `RAISED_RATIO` 1,25 ve 1,36; `CONFIDENCE` 0,95; `ddof` 0; `√(1 + 1/N)` yerine 1; `LINE_RATIO` 2 ve 10; `NEIGHBOUR` 0 ve 0,6; `SAME_LINE` 0
+    ve 0,01; 3 adım yerine 0 ve 20; `MIN_HEALTHY` 2 ve 4; `HALF_ORDER_REVOLUTIONS` 149 ve 151; `MIN_SCORE_SAMPLES` yarısı; `BEARING_LIMIT` 0,2; `SLIP` 0,004; ½× aralığı 0,03; Rub için
     2 yerine 1 ve 3; tur sayısı × 0,99; 3,25 yerine 3,0; devir farkı %0,5 yerine %5.
-  - Kurallar: çakışan artmış mertebe `False`, çakışan her mertebe `None`; `BPFI ± 1×` silinir; ortak boy kaldırılır; bütün kayıt puanlanır; sağlam kayıtta
+  - Kurallar: çizgi koşulu kaldırılır; yabancı çizgi koşulu kaldırılır; puan, genlik ve sağlam kayıt için üç devir kaynağı bütün kaydınkiyle değiştirilir;
+    çakışan artmış mertebe `False`, çakışan her mertebe `None`; `BPFI ± 1×` silinir; ortak boy kaldırılır; bütün kayıt puanlanır; sağlam kayıtta
     sınananın devri kullanılır; doğrulanmamış devirde `Found`, `No sign`, mertebe veya ½× `False` kalır (dört ayrı); sağlamda 1× yokken `No sign` kalır; öbür
     bilezik `None` iken `Found`; puanlar karşılaştırılmaz; gizli çizgi kuralı kaldırılır; atlanan kaymalar da sayılır; tepe yalnız kendi adımında; ikinci
     çizgide medyan tabanı kaldırılır; kesilmede art arda yerine toplam sayı.
@@ -278,7 +290,7 @@ katından büyük) · `½× line not searched: 95 of 150 revolutions` · `3 heal
 `docs/references.bib` (`Brito2023`, `MaFaulDa`)
 
 **Interfaces — Consumes:** `diagnose`, `BEARING_LIMIT`, `torino_recordings(..., records)`, `rotor_recordings(..., cases)`, `fetch_zip_member`.
-Brito'nun kesintili yolu için ayrıca `_amplitude_spectrum`, `_order_amplitudes`, `healthy_limit`.
+Brito'nun kesintili yolu için ayrıca `order_lines.py`'den `amplitude_spectrum`, `order_amplitudes` ve `healthy_limit`.
 
 **Sınav kayıtları:** Torino `C0A_{100,200,300}_{000,706,899}_1`, `C0A_400_{000,706}_1`, `C0A_500_000_1`; `C1A_{100,200,300}_{000,702,898}_2`,
 `C1A_400_{000,702}_2`, `C1A_500_000_2`; kanal 1 ve 2. Zenodo 14388093: sağlam 003-012 (referans) ve 041-050, dört arıza koşulunda 041-050, dört devir.
@@ -322,7 +334,7 @@ Hann ana lobu ±0,1 mertebeyi doldurur ve 1× sınaması hiç geçemez.
 | 1 | Torino 0A, 24 sinyal, herhangi bir bilezik `Found` | ≤ 1 |
 | 2 | Torino 1A, 24 sinyal: iç `Found`; dış `Found` | ≥ 12; ≤ 1 |
 | 4 | sağlam 041-050: `raised` True, 10 × 4 devir × 4 sensör × 6 mertebe = 960 karar; 30 ve 40 Hz'de Looseness `Check`, 80 sinyal | ≤ 48; ≤ 4 |
-| 4, ek denetim | aynı 960 kararın `None` sayısı (karar verilmeyen yer hatasız sayılmasın diye) | 0 |
+| 4, ek denetim | aynı 960 kararın `None` sayısı (karar verilmeyen yer hatasız sayılmasın diye), nedenlerine göre ayrı da basılır. Çizgi koşulundan önce sınır 0'dı; bu koşul görülmüş kayıtlarda 895 çizginin 11'ini (%1,2) belirsiz bırakıyor | ≤ 48 |
 | 5 | iki disk, 20/30/40 Hz, 60 dosya: en az bir sensörde `raised[0]` True (devir ve disk ayrı da basılır; 10 Hz'in 20 dosyası ayrıca basılır, ölçüte girmez) | ≥ 54 |
 | 6 | eksen kaçıklığı ve rulman dosyaları: satır başına `Check` sayısı | tablo |
 | 9 | Brito, her sağlam deney öbür dördüyle: `raised` True, 5 × 4 sensör × 6 mertebe = 120 karar (`None` sayısı da basılır) | ≤ 6 |

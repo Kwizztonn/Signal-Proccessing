@@ -105,8 +105,12 @@ class Line(NamedTuple):
     filter_shown: float
 
 
-def rotor_recordings(cache_dir: str) -> Iterator[RotorRecording]:
-    """Yield every channel, cut to the span between the first and the last pulse."""
+def rotor_recordings(cache_dir: str, cases: list[tuple[str, int, int]] | None = None) -> Iterator[RotorRecording]:
+    """
+    Yield every channel, cut to the span between the first and the last pulse.
+
+    ``cases`` holds (condition, speed [Hz], file number); by default the files that this suite uses.
+    """
     def fetch(case: tuple[str, int, int]) -> str:
         condition, speed, number = case
         archive, prefix = CONDITIONS[condition]
@@ -114,7 +118,8 @@ def rotor_recordings(cache_dir: str) -> Iterator[RotorRecording]:
         url = ZENODO_FILE.format(record=14388093, name=f"{archive}.zip")
         return fetch_zip_member(url, f"/{name}", os.path.join(cache_dir, name))
 
-    cases = [(c, s, n) for c in CONDITIONS for s in SPEEDS_HZ for n in range(1, FILES_PER_CASE + 1)]
+    if cases is None:
+        cases = [(c, s, n) for c in CONDITIONS for s in SPEEDS_HZ for n in range(1, FILES_PER_CASE + 1)]
     with ThreadPoolExecutor(4) as pool:
         paths = list(pool.map(fetch, cases))
     for (condition, speed, _), path in zip(cases, paths):

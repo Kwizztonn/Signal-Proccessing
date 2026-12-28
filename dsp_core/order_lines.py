@@ -10,6 +10,7 @@ References (keys of docs/references.bib)
 ----------------------------------------
 - [Yu2009]: the exact 1/2x line of looseness and rub.
 - [Yu2019]: oil whirl lies below 1/2x.
+- [Gasior2004]: line frequency from a parabola through the logarithms of three points of a windowed spectrum.
 """
 
 from __future__ import annotations
@@ -44,8 +45,7 @@ ORDERS = (1, 2, 3, 4, 5, 6)  # multiples of the shaft speed that the rows use
 LINE_RATIO = 5.0  # line / median around it: random noise reaches it at one frequency with probability 2^-25
 NEIGHBOUR = 0.05  # line / strongest line around it: the highest side lobe of a Hann line is 0.027 of the line
 HALF_ORDER_REVOLUTIONS = 150  # a Hann line is then +-0.013 orders wide: oil whirl at 0.48x stays apart from 1/2x
-# Half width of the search range of k x, fraction of k x: covers the error of the found speed (at most 0.0025 of it
-# at 50 revolutions) and small speed changes.
+# Half width of the search range of k x, fraction of k x: covers small speed changes and the error of the found speed.
 ORDER_WIDTH = 0.01
 # Distance of a line from k x, fraction of k x, up to which it counts as k x: a speed that drifts by 0.3 % within a
 # record moves the highest peak by more than 3 frequency steps, but not by more than this.
@@ -56,7 +56,11 @@ _Array = NDArray[np.float64]
 
 @dataclass(frozen=True)
 class Line:
-    """A spectral line: frequency [Hz], amplitude and median amplitude around it [unit of the signal]."""
+    """
+    A spectral line: frequency [Hz], amplitude and median amplitude around it [unit of the signal].
+
+    ``hz`` is interpolated between the frequencies of the spectrum, ``height`` is the value at the nearest one.
+    """
 
     hz: float
     height: float
@@ -84,7 +88,9 @@ def _find_line(freqs: _Array, spectrum: _Array, centre_hz: float, half_hz: float
     floor = np.median(height[~inside])
     if height[best] < max(LINE_RATIO * floor, NEIGHBOUR * height.max()):
         return None
-    return Line(float(hz[best]), float(height[best]), float(floor))
+    left, top, right = np.log(height[best - 1:best + 2])  # [Gasior2004]
+    shift = 0.5 * (left - right) / (left - 2 * top + right)  # in steps of ``freqs``, -0.5 to 0.5
+    return Line(float(hz[best] + shift * (hz[1] - hz[0])), float(height[best]), float(floor))
 
 
 def shaft_line(freqs: _Array, spectrum: _Array, entered_hz: float) -> Line | None:
@@ -140,4 +146,5 @@ def order_line(freqs: _Array, spectrum: _Array, order: int, shaft_hz: float) -> 
 def is_order(line: Line, order: int, shaft_hz: float, step_hz: float) -> bool:
     """Tell whether ``line`` is ``order`` x and not another line beside it; ``step_hz`` = 1 / record length."""
     hz = order * shaft_hz
+    # A Hann line is +-2 steps wide, so a closer line may share its peak; the 3rd step is for the error of k x.
     return abs(line.hz - hz) <= max(3 * step_hz, SAME_LINE * hz)

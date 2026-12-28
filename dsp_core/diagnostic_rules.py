@@ -36,6 +36,7 @@ from dsp_core.order_lines import (HALF_ORDER_REVOLUTIONS, ORDER_WIDTH, ORDERS, L
 __all__ = ["Diagnosis", "Finding", "diagnose", "healthy_limit"]
 
 RAISED_RATIO = 1.3  # ratio to the healthy mean: 1x of an unchanged machine differed up to 1.27 times between two days
+MAX_LIMIT_RATIO = 3.0  # limit / healthy mean: above it "not raised" does not count, it would hide a threefold rise
 CONFIDENCE = 0.99  # probability that one more healthy record stays below the limit
 MIN_HEALTHY = 3  # records: with 2 the limit lies 39 standard deviations up and can hide a tenfold increase
 MIN_REVOLUTIONS = 50  # a Hann line is then +-0.04 orders wide, well inside the +-0.1 orders compared around 1x
@@ -146,12 +147,17 @@ def _shared_lines(rates: Mapping[str, float], shaft_hz: float) -> list[list[str]
              if abs(hz - k * shaft_hz) <= slip_hz + ORDER_WIDTH * k * shaft_hz] for k in ORDERS]
 
 
+def _hz_text(hz: float, step_hz: float) -> str:
+    """Return ``hz`` with at least 2 decimals, enough to tell lines one step ``step_hz`` [Hz] apart."""
+    return f"{hz:.{max(2, int(np.ceil(-np.log10(step_hz))))}f} Hz"
+
+
 def _judge_order(order: int, amplitude: float | None, healthy: Sequence[float | None], has_line: bool,
-                 other_hz: float | None, shared: Sequence[str], factor: float, unit: str) -> tuple[bool | None, str]:
+                 other_line: str | None, shared: Sequence[str], factor: float, unit: str) -> tuple[bool | None, str]:
     """
     Return whether an order is raised (``None``: cannot be judged) and its text, scaled by ``factor``.
 
-    ``has_line``: a line stands in the range of the order; ``other_hz``: it is the line of another source [Hz].
+    ``has_line``: a line stands in the range of the order; ``other_line``: its frequency if another source gives it.
     """
     values = [value for value in healthy if value is not None]
     if amplitude is None or len(values) < len(healthy):
@@ -159,17 +165,20 @@ def _judge_order(order: int, amplitude: float | None, healthy: Sequence[float | 
     raised = None
     text = f"{order}× {amplitude * factor:.3g} {unit}".rstrip()
     if len(values) >= MIN_HEALTHY:
-        limit = healthy_limit(values)
+        limit, mean = healthy_limit(values), stats.gmean(values)
         raised = amplitude > limit
-        text += f", healthy {stats.gmean(values) * factor:.3g}, limit {limit * factor:.3g}"
+        text += f", healthy {mean * factor:.3g}, limit {limit * factor:.3g}"
     elif values:
         text += f", {amplitude / stats.gmean(values):.2f} times healthy"
-    if other_hz is not None:
+    if other_line:
         raised = None
-        text += f" (highest line at {other_hz:.1f} Hz, not at {order}×)"
+        text += f" (highest line at {other_line}, not at {order}×)"
     elif raised and not has_line:
         raised = None
         text += f" (no line at {order}×)"
+    elif raised is False and limit > MAX_LIMIT_RATIO * mean:
+        raised = None
+        text += " (healthy records differ too much)"
     if shared:
         raised = False if raised is False else None  # the bearing line may be what raised it
         text += f" (shared with {', '.join(shared)})"
@@ -187,9 +196,11 @@ def _compare_orders(records: Sequence[tuple[str, _Array]], fs: float, common: in
     judged = []
     for k, amplitude, shared in zip(ORDERS, amplitudes, shared_lines):
         own = order_line(freqs, spectrum, k, shaft_hz)
-        other_hz = own.hz if line and own and not is_order(own, k, shaft_hz, fs / common) else None
+        other_line = None
+        if line and own and not is_order(own, k, shaft_hz, fs / common):
+            other_line = _hz_text(own.hz, fs / common) if own.hz < 10.0 else f"{own.hz:.1f} Hz"
         judged.append(_judge_order(k, amplitude, [values[k - 1] for _, values in healthy.values()], own is not None,
-                                   other_hz, shared, factor, unit))
+                                   other_line, shared, factor, unit))
     raised, texts = zip(*judged)
     healthy_lines = {name: found for name, (found, _) in healthy.items()}
     # Beside a wrong speed an order may be missed: without every 1x line a "not raised" proves nothing.
@@ -320,8 +331,7 @@ def _speed_warnings(freqs: _Array, spectrum: _Array, line: Line | None, rpm: flo
     """Return what to know about the speed of the tested record; entered ``rpm``, ``step_hz`` = 1 / record length."""
     warnings = [] if line else [f"no clear 1× line within 2 % of {rpm:g} rpm; the entered speed is used"]
     if line and (second_hz := second_line(freqs, spectrum, line, step_hz)):
-        digits = max(2, int(np.ceil(-np.log10(step_hz))))
-        warnings.append(f"two lines near 1×: {line.hz:.{digits}f} Hz (used) and {second_hz:.{digits}f} Hz")
+        warnings.append(f"two lines near 1×: {_hz_text(line.hz, step_hz)} (used) and {_hz_text(second_hz, step_hz)}")
     if revolutions < HALF_ORDER_REVOLUTIONS:
         warnings.append(f"½× line not searched: {int(revolutions)} of {HALF_ORDER_REVOLUTIONS} revolutions")
     return warnings

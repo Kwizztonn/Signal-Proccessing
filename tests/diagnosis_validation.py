@@ -91,6 +91,11 @@ def test_line_search(runner: TestRunner) -> None:
     for beside, expected in ((182.4, False), (183.6, True)):  # 6x is compared with 5.9x-6.1x = 177-183 Hz
         found = order_line(FREQS, spectrum_with([180.0], 10.0) + spectrum_with([beside], 300.0), 6, SHAFT_HZ)
         runner.check(f"6× of 10 beside a line of 300 at {beside} Hz", (found is not None) == expected, f"{found}")
+    bell = 7.0 * np.exp(-0.5 * ((FREQS - 30.03) / 0.1) ** 2)  # its logarithm is a parabola: 30.03 Hz comes out exactly
+    found = shaft_line(FREQS, bell, SHAFT_HZ)
+    # 1e-9 Hz: rounding of the logarithms.  The height stays the highest value of the spectrum, at 30.0 Hz.
+    runner.check("frequency between two values, height at the nearest one", found is not None
+                 and abs(found.hz - 30.03) < 1e-9 and found.height == bell.max(), f"{found}, {bell.max():.4f}")
 
 
 def test_kurtogram_band_spectrum(runner: TestRunner) -> None:
@@ -193,9 +198,9 @@ def test_speed(runner: TestRunner) -> None:
         error = max(abs(a / known - 1) for a, known in zip(d.amplitudes, (2.0, 0.5, 0.25)))
         # Zero-padding to 4 times the length leaves a Hann loss of at most 1.0 %.
         runner.check(f"amplitudes, {revs} revolutions", error < 0.011, f"largest error {100 * error:.2f} %")
-        # Half a frequency step of the padded spectrum is 0.125 fs/N; the rest is for noise.
+        # 0.01 fs/N: the interpolation errs by 0.0002 fs/N and 0.004 with a hundred times this noise, the grid by 0.125.
         runner.check(f"speed, {revs} revolutions",
-                     d.speed_found and abs(d.rpm - 1782.0) <= 0.25 * 60.0 * 3000.0 / x.size, f"{d.rpm:.2f} rpm")
+                     d.speed_found and abs(d.rpm - 1782.0) <= 0.01 * 60.0 * 3000.0 / x.size, f"{d.rpm:.3f} rpm")
     x = machine(BASE)
     plain, offset = (np.array(diagnose(signal, 3000.0, 1800.0).amplitudes) for signal in (x, x + 1e6))
     # Adding 1e6 rounds every sample to 1e-10.
@@ -203,7 +208,7 @@ def test_speed(runner: TestRunner) -> None:
     found = [diagnose(machine({1: 1.0, order: 0.5}), 3000.0, 1800.0).amplitudes[3] for order in (4.03, 4.06)]
     # 1.1 %: the Hann loss.  0.01: side lobes and noise of a line outside the range of 3.96x to 4.04x.
     runner.check("4× is searched within 1 %", abs(found[0] / 0.5 - 1) < 0.011 and found[1] < 0.01, f"{found}")
-    for entered in (1766.0, 1834.0):  # 1.9 % off
+    for entered in (1766.0, 1834.0):  # 1.9 % off; 0.5 rpm is 0.06 fs/N, far above the error of the interpolation
         d = diagnose(x, 3000.0, entered)
         runner.check(f"1× found from {entered:g} rpm", d.speed_found and round(d.rpm) == 1800, f"{d.rpm:.2f} rpm")
     wrong = []
@@ -381,6 +386,7 @@ def test_speed_of_each_part(runner: TestRunner) -> None:
     x = sum(3 * a * np.cos(2 * np.pi * k * slower + k) for k, a in BASE.items())  # k: any fixed phase
     x += 1e-3 * np.random.default_rng(0).standard_normal(x.size)
     d = diagnose(x, 3000.0, 1785.0, healthy=family(fr=29.5, revs=295))
+    # 0.5 rpm is 0.08 fs/N of the common 10 s, far above the error of the interpolation.
     runner.check("speed change after the common part", results(d) == ["Check"] * 4 and round(d.rpm) == 1770
                  and all(f"{name} runs at 1770 rpm, the tested signal at 1800 rpm" in d.warnings for name in NAMES),
                  f"{evidence(d, 'Unbalance')}; {d.warnings}")
@@ -513,7 +519,8 @@ def test_own_line(runner: TestRunner) -> None:
                  f"{results(d)}, {evidence(d, 'Misalignment')}")
 
     two = {k: BASE[k] for k in (1, 2)}
-    d = diagnose(machine(two), 3000.0, 1800.0, healthy=family(two))
+    # 1000 turns: the highest noise peak of 200 turns scatters so much that the limit of 4x passes 3 times the mean.
+    d = diagnose(machine(two, revs=1000), 3000.0, 1800.0, healthy=family(two, revs=1000))
     runner.check("no line and not raised", results(d) == ["No sign"] * 4 and d.raised == (False,) * 6, f"{d.raised}")
 
     # 200 turns: the flank of a line at 2.024x reaches into the range of 2x, which ends at 2.02x.
@@ -532,6 +539,9 @@ def test_own_line(runner: TestRunner) -> None:
         d = diagnose(machine({1: 1.0, 2: peak, mains: 1.0}, **motor), 5000.0, 2980.0, healthy=records)
         runner.check(f"100 Hz beside 2× of {peak}, {len(records or ())} healthy", results(d)[1] == expected and
                      (text in evidence(d, "Misalignment")) == (expected == "No verdict"), evidence(d, "Misalignment"))
+    d = diagnose(machine({1: 1.0, 2: 0.1, 2.018: 1.0}, fr=1.0, fs=50.0), 50.0, 60.0)
+    runner.check("another line at 2.018× of a slow shaft", " (highest line at 2.018 Hz, not at 2×)"
+                 in evidence(d, "Misalignment"), evidence(d, "Misalignment"))
     # Allowed distance from 4x: 3 steps = 0.0025 orders and 0.2 % = 0.008 orders at 1200 turns, 0.05 orders at 60.
     for order, revs, expected in ((4.005, 1200, True), (4.012, 1200, None), (4.02, 60, True)):
         orders = {(order if k == 4 else k): a for k, a in raised(3.0, 4).items()}
@@ -542,6 +552,44 @@ def test_own_line(runner: TestRunner) -> None:
     orders = {(4.012 if k == 4 else k): a for k, a in raised(3.0, 4).items()}
     d = diagnose(machine(orders, revs=1200), 3000.0, 1800.0, healthy=family())
     runner.check("line at 4.012× in 200 of 1200 revolutions", d.raised[3] is True, evidence(d, "Rub"))
+
+
+def test_healthy_records_differ(runner: TestRunner) -> None:
+    print("\nHealthy records that differ too much")
+    six = {1: 1.0, 2: 0.3, 3: 0.2, 4: 0.1, 5: 0.1, 6: 0.1}
+    for name, fr, seconds, line_hz, scatter, orders, risen in (
+            ("100 Hz two steps beside 2×", 49.0, 1.05, 100.0, 0.05, {1: 1.0, 2: 0.2}, (2,)),
+            ("50 Hz one step beside 1×", 2950 / 60, 1.5, 50.0, 0.1, six, tuple(six))):
+        setup, constant = {"fr": fr, "revs": seconds * fr, "fs": 5000.0}, {line_hz / fr: 1.0}
+        missed = []
+        for seed in range(20):  # 20 seeds: whether two such near lines give two peaks depends on their phases
+            rng = np.random.default_rng(seed)
+            healthy = {record: machine({k: a * np.exp(rng.normal(0.0, scatter)) for k, a in orders.items()} | constant,
+                                       seed=100 * (seed + 1) + i, **setup) for i, record in enumerate(NAMES)}
+            x = machine({k: a * (5.0 if k in risen else 1.0) for k, a in orders.items()} | constant, seed=seed, **setup)
+            d = diagnose(x, 5000.0, 60 * fr, healthy=healthy)
+            missed += [k for k in risen if d.raised[k - 1] is False]
+        # 1: with four of five healthy records doubled the limit is 2.99 times their mean (1 of 400 such machines).
+        runner.check(f"fivefold rise, {name}", len(missed) <= 1, f"orders called not raised in 20 machines: {missed}")
+
+    text = " (healthy records differ too much)"
+    # The limit is exp(6.490 scatter) times the healthy mean: 2.97 and 3.03 times it.
+    for scatter, expected in ((0.1675, "No sign"), (0.1710, "No verdict")):
+        d = diagnose(machine(BASE), 3000.0, 1800.0, healthy=family(scatter=scatter))
+        open_order = expected == "No verdict"
+        runner.check(f"nothing raised, scatter {scatter}", results(d) == [expected] * 4
+                     and d.raised == (None if open_order else False,) * 6
+                     and (text in evidence(d, "Misalignment")) == open_order, evidence(d, "Misalignment"))
+    d = diagnose(machine(raised(3.2, 2)), 3000.0, 1800.0, bearing=B6309, healthy=family(scatter=0.171))
+    runner.check("above such a limit", results(d)[1] == "Check" and d.raised[1] is True
+                 and text not in evidence(d, "Misalignment"), evidence(d, "Misalignment"))
+    runner.check("such a limit and a bearing line", d.raised[2] is None
+                 and f"3× 0.3, healthy 0.3, limit 0.91{text} (shared with BPFO); 4× " in evidence(d, "Rub"),
+                 evidence(d, "Rub"))
+    d = diagnose(machine({**BASE, 2: 0.1, 2.018: 0.5}), 3000.0, 1800.0, healthy=family(scatter=0.171))
+    runner.check("such a limit and another line", d.raised[1] is None
+                 and evidence(d, "Misalignment").endswith(" limit 1.52 (highest line at 60.5 Hz, not at 2×)"),
+                 evidence(d, "Misalignment"))
 
 
 def test_races(runner: TestRunner) -> None:
@@ -568,6 +616,15 @@ def test_races(runner: TestRunner) -> None:
                  and "inner race cannot be judged" in evidence(d, RACES[0]), evidence(d, RACES[0]))
     d = diagnose(np.r_[modulated(0.0, 0.0), modulated(0.2, 0.0)], 12000.0, 1800.0, bearing=BALLS_9)
     runner.check("only the first 10 s are scored", results(d, RACES)[0] == "No sign", evidence(d, RACES[0]))
+    found = []
+    phase = 1001.41 / 60 * np.arange(180000) / 6000.0  # 30 s; the nearest grid frequency is 0.01 Hz off
+    since = (phase % 1.0) / (1001.41 / 60)  # time since the last turn [s]
+    clean = np.cos(2 * np.pi * phase) + np.exp(-600.0 * since) * np.sin(2 * np.pi * 2000.0 * since)
+    for seed in range(5):  # 5 seeds: whether such a record passes the limit depends on its noise
+        x = clean + 0.05 * np.random.default_rng(seed).standard_normal(phase.size)
+        d = diagnose(x, 6000.0, 1001.41, bearing=B6309)
+        found += [evidence(d, race) for race, result in zip(RACES, results(d, RACES)) if result == "Found"]
+    runner.check("healthy 6309 with one impact per turn, 30 s", not found, f"Found: {found}")
 
     # BPFI - 0.5 % is exactly ``order`` x: the lines of the inner race cannot be told from shaft harmonics.  Each
     # ball count goes with the depths at which the kurtogram chooses a band beside the carrier, not one with noise.
@@ -694,10 +751,11 @@ def test_speed_warnings(runner: TestRunner) -> None:
     near = {**family(revs=60), "2: b": machine(BASE, fr=29.64, revs=60, seed=101)[:6000]}
     d = diagnose(machine(BASE, revs=60), 3000.0, 1800.0, healthy=near)
     runner.check("speeds within one frequency step", not any("runs at" in w for w in d.warnings), f"{d.warnings}")
+    # 11.998 rpm: the line at 1.03x stands 3 steps away and moves the highest peak by 0.002 rpm.
     slow = {name: machine({1: 1.0}, fr=fr, fs=50.0)[:25000] for name, fr in (("1: a", 0.203), ("2: b", 0.2))}  # 500 s
     found = diagnose(machine({1: 1.0, 1.03: 0.5}, revs=100, fr=0.2, fs=50.0), 50.0, 12.0, healthy=slow).warnings
     runner.check("slow shaft", found[0] == "two lines near 1×: 0.200 Hz (used) and 0.206 Hz"
-                 and found[3:] == ("1: a runs at 12.18 rpm, the tested signal at 12 rpm",), f"{found}")
+                 and found[3:] == ("1: a runs at 12.18 rpm, the tested signal at 11.998 rpm",), f"{found}")
     everything = {"1: a": np.clip(machine(BASE, fr=1746 / 60, revs=60, seed=1), -1.0, 1.0),
                   "2: b": machine({2: 0.5}, revs=70)}
     x = np.clip(machine({**BASE, 1.036: 0.9}, revs=95), -1.0, 1.0)
@@ -747,7 +805,7 @@ def test_scaling(runner: TestRunner) -> None:
     print("\nUnit of the signal")
     rng = np.random.default_rng(5)
     wrong = []
-    for seed in range(20):  # 20 random machines, so that every result of the order rows occurs more than once
+    for seed in range(20):  # 20: "Check" and "No sign" of every order row occur more than once
         orders = {k: a * np.exp(rng.normal(0.0, 0.6)) for k, a in BASE.items()} | {0.5: rng.choice([1e-4, 0.1])}
         x, healthy = machine(orders, noise=0.05, seed=seed), family(noise=0.05, seed=100 * (seed + 1))
         reference, *scaled = [diagnose(x * c, 3000.0, 1800.0, bearing=BALLS_9,
@@ -771,8 +829,8 @@ def main(argv: list[str] | None = None) -> int:
     test_kurtogram_band_spectrum(runner)
     for test in (test_healthy_limit, test_speed, test_raised, test_rows, test_texts, test_unconfirmed_speed,
                  test_speed_of_each_part, test_half_order, test_above_half_rate, test_collisions, test_own_line,
-                 test_races, test_race_rules, test_no_score, test_warnings, test_speed_warnings, test_errors,
-                 test_scaling):
+                 test_healthy_records_differ, test_races, test_race_rules, test_no_score, test_warnings,
+                 test_speed_warnings, test_errors, test_scaling):
         test(runner)
     return 0 if runner.summary() else 1
 

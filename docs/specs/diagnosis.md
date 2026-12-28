@@ -59,6 +59,11 @@ boyun, ½× bütün kaydın devrini.
 - **"Arttı" ne demek.** N sağlam kaydın genlik logaritmasından tek yanlı %99 öngörü sınırı:
   ortalama + t(0,99; N-1) · s · √(1 + 1/N). Kayıt hem bu sınırı hem de sağlam ortalamanın 1,3 katını geçmelidir.
   1,3 katın nedeni: aynı durumun iki ayrı günde ölçülen 1× genliği 1,27 kata kadar değişti (F3HSNJ verisi).
+- **Sağlam kayıtlar birbirini tutmuyorsa "artmadı" denmez.** Bir mertebe artmamış görünüyor ama sınırı sağlam ortalamanın 3 katından
+  yüksekse o mertebe belirsiz sayılır, metin "healthy records differ too much" yazar: böyle bir sınır 3 kat artışı bile gizler. Genlik
+  logaritmasının standart sapması 3 kayıtta 0,14'ü, 5 kayıtta 0,27'yi geçince olur. Sınırı geçen mertebe yine "arttı" sayılır.
+  Görülen nedenler: kısa kayıtta mertebeye en çok 2 frekans adımı uzakta duran sabit bir çizgi (100 Hz gibi; ikisi fazlarına göre tek
+  ya da iki tepe verir), 1×'ten ayrılamayan 50 Hz çizgisi, mertebenin yalnız gürültü olması.
 - **Artan mertebenin kendi çizgisi olmalı.** Çizgi, 1×'teki ölçüyle aranır: aralıktaki en yüksek tepe, ±0,1 mertebedeki çevre medyanının en
   az 5 katı ve oradaki en güçlü çizginin en az %5'i. Çizgi yoksa artış belirsiz sayılır (yalnız gürültü yükselmiştir); "artmadı" kalır.
   En yüksek tepe k×'ten hem 3 frekans adımından hem k×'in %0,2'sinden uzaksa başka bir kaynağın çizgisidir: o mertebe belirsiz sayılır, metin
@@ -194,8 +199,14 @@ Denetimde bulunan ve kural eklenmeyen durumlar (hepsi sentetik sinyalde):
 
 - İlk 10 s içinde rulman darbeleri kadar güçlü tek bir vuruş (kapı, çekiç) kurtogram bandını kaydırıp `Found`'u `No sign` yapabilir. Kayıt
   vuruşsuz bir aralıktan kırpılmalıdır.
-- Devir ilk 10 s'nin içinde %0,3'ten çok değişirse ve milde turda bir güçlü darbe varsa, çizgileri mil katlarına yakın sağlam rulman (6309 gibi) yine
-  `Found` olabilir.
+- Devir ilk 10 s'nin içinde yaklaşık %0,15'ten çok değişirse ve milde turda bir güçlü darbe varsa, çizgileri mil katlarına yakın sağlam
+  rulman (6309 gibi) yine `Found` olabilir: 1× kadar güçlü darbede 8'er denemenin %0,08'de 0'ı, %0,17'de 3'ü, %0,25'te 4'ü, %0,33'te 8'i;
+  onda biri kadar darbede hiçbiri.
+- Turda bir darbe 1× kadar veya daha güçlüyse, çizgileri mil katlarına yakın sağlam rulman devir sabitken ve tam bilinirken de `Found`
+  olabilir: 6309, 30 s, 1× kadar darbede 100 makinenin 6'sı, 4 katı darbede 15'i.
+- Karşılaştırılan sürenin içinde yavaşça değişen devir sınanan kaydın çizgilerini yayar, tepeler alçalır ve ekranda uyarı çıkmaz. Bütün
+  mertebeler 3 kat artmışken 60 s'de %0,3 değişim (1800 rpm'de 5 rpm): Balanssızlık `Check`, öbür üç mertebe satırı `No sign`; 60 s'de %0,2:
+  Gevşeklik ve Sürtme `No sign`. 10 s'lik kayıtlar %0,5'e kadar doğru kalır.
 - Yaklaşık 300 rpm'in altında ilk 10 s'de 50 turdan az vardır; 1× orada seçilemezse gerçek rulman arızası `Found` yerine `Check` olur.
 - Girilen devrin ±%2'sinde mil çizgisinden güçlü bir başka çizgi varsa 1× o sanılır; ekranda yalnız ikinci çizgi uyarısı çıkar.
 - Sağlam kayıtta bir mertebe aralığının en büyüğü başka kaynağın çizgisiyse sınır ona göre kurulur; o mertebenin çizgisi yabancı çizgiyi

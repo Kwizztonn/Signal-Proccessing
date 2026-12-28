@@ -1,6 +1,7 @@
 # Teşhis sekmesi (Diagnosis)
 
-Durum: sınav yapıldı, 1, 3, 5, 10, 11 ve 12 tutmadı ("Sonuçlar"); arayüz Burak'ın onayını bekliyor. 2026-12-27'de yağ girdabı satırı çıkarılarak onaylandı; aynı gün planı yazarken bulunanlarla düzeltildi ("Onaydan
+Durum: sınav yapıldı, 1, 3, 5, 10, 11 ve 12 tutmadı ("Sonuçlar"). Kural bu yüzden değişiyor: "İkinci kural" bölümü Burak'ın onayını bekliyor,
+onaylanıp kodlanana kadar "Kurallar" bölümü ve kod eski hâlindedir. 2026-12-27'de yağ girdabı satırı çıkarılarak onaylandı; aynı gün planı yazarken bulunanlarla düzeltildi ("Onaydan
 sonra değişenler"). Plan incelemesinden ve Bently ve Hatch 2002'den gelen beş değişiklik 2026-12-28'de onaylandı.
 Kural kodunun denetimi beş kuralı daha değiştirdi ("Kod denetiminden sonra değişenler"); Burak bunları ve 4. ölçütün ek denetimindeki
 0 yerine 48 sınırını 2026-12-28'de, sınavdan önce onayladı. Aynı gün, yine sınavdan önce üç karar daha onaylandı: "arttı" için 1,3 yerine
@@ -135,7 +136,7 @@ boyun, ½× bütün kaydın devrini.
   ark. 2023, doi:10.1109/IECON51785.2023.10312154.
 - ISO 20816-2 şiddet bölgeleri kullanılmaz: toplam şiddeti söyler, arızanın türünü değil; kapsamı da 40 MW üstü kara
   türbinleridir, uçak motorundan türetilenleri dışarıda bırakır.
-- Okunmadı: Muszynska 1995 ve Yu 2024 (sürtme); Bently ve Hatch 2002'nin yalnız 17-22, 24 ve 26-28. bölümleri okundu.
+- Okunmadı: Yu 2024 (sürtme); Bently ve Hatch 2002'nin yalnız 17-22, 24 ve 26-28. bölümleri okundu.
 
 ## Onaydan sonra değişenler (2026-12-27)
 
@@ -348,6 +349,97 @@ Sınav 2026-12-28'de, `4991d0b` sürümüyle bir kez koşturuldu. Eksik kayıt v
 **Satırlara etkisi.** Yazılı kurala göre (1, 3, 5, 10) iki bilezik, Unbalance ve Looseness satırları `No verdict` olur; ölçülen sayı ve sınır yine
 yazılır. Misalignment ölçütünü tuttu. 11 ve 12 için karar Burak'ta; öneri: Rub da kapanır (½× yanlış alarmı ve 6'daki yanlış `Check`ler), 11 satır
 kapatmaz, kullanılan devir tabloda yazar. Bu kayıtlar artık görülmüştür: kural değişirse yeni sınav başka kayıt ister.
+
+## İkinci kural (2026-12-28, onay bekliyor)
+
+**Neden.** Sınavda iki şey görüldü. Rulman puanı iyi ayırıyor, ama 1× çizgisi zayıf makinede sonuç `Check`te kalıyor. Mertebeler ise arızanın
+adını söylemiyor: aynı düzenekte gevşeklik de balanssızlık da 1×'i artırıyor. Muszynska 1995 (doi:10.1155/S1023621X95000108) aynı şeyi yazar:
+radyal yük artınca 1×'in yanına 2× eklenir (s. 243, Şekil 4), sürtme ve gevşek yatak ayağı ikisi de ½×, ⅓× ve katlar verir (s. 244, 249; Şekil 6-8, 14),
+bol yatağın spektrumu sürtmeninkine benzer, ayıran mil merkezinin yeri ve yörüngedir (s. 249-250, Şekil 15).
+
+**Yaklaşımlar.** A: satır görülen belirtiyi adlandırır, olası nedenleri sıralar. B: satırlar arıza adıyla kalır, sınavda tutmayanlar hep
+`No verdict` yazar. **Burak A'yı seçti:** B'de balanssızlık ve gevşeklik satırları bir şey ölçülse de boş kalır.
+
+### Satırlar
+
+| Satır | Kural |
+|---|---|
+| Bearing, outer race / inner race | Puan artık önbeyazlatılmış sinyalin bütün bandındaki kare zarf spektrumundan; sınır 0,80 yerine 0,75. Yüksek puanlı bilezik, devir doğrulanmışsa `Found`, değilse `Check`. Kalan kurallar aynı |
+| Bearing, ball | Değişmez, `No verdict` |
+| 1× vibration (Unbalance yerine) | 1× arttı → `Check`. "Possible causes: unbalance, looseness, misalignment, bow, rub, crack, ..." |
+| 2×-6× vibration (Misalignment yerine) | 2× arttı ya da 3×-6×'in en az ikisi arttı → `Check`. "Possible causes: misalignment, looseness, unbalance, rub, bearing defect, crack, ..." |
+| Looseness, Rub, Crack | Her zaman `No verdict`: "Cannot be told apart from one sensor's spectrum; needs phase or orbit". ½× çizgisi varsa ölçülen değeri yazılır, sonuç değişmez |
+
+Örnek (sayılar uydurma):
+
+| Finding | Result | Evidence |
+|---|---|---|
+| 1× vibration | Check | 1× 0.42 g (peak), healthy 0.18, limit 0.36. Possible causes: unbalance, looseness, misalignment, bow, rub, crack, ... |
+| 2×-6× vibration | No sign | 2× 0.05 g (peak), healthy 0.05, limit 0.10; ... |
+| Looseness | No verdict | Line at 0.500×, 9 times its surroundings; healthy machines show it too. Needs phase or orbit |
+
+- **Önbeyazlatma.** Spektrumun her çizgisi kendi büyüklüğüne bölünür, yalnız faz kalır; geri dönülen sinyalin kare zarfının spektrumuna bugünkü
+  puan uygulanır. Kaynak: Smith ve Randall 2015, 2. yöntem; ilk öneren Borghesani ve ark. 2013, doi:10.1016/j.ymssp.2012.11.001
+  (künyesi doğrulandı, makalenin kendisi okunmadı). Kurtogram kendi sekmesinde değişmeden kalır.
+- **Doğrulanmış devir.** Ya 1× çizgisi görülür ya da devir RPM kanalından ölçülür (VMD sekmesindeki seçim gibi). Ölçülmüş devir yalnız rulman
+  satırlarında kullanılır. Elle girilen devir 1× çizgisi olmadan `Found` vermez: %3-4 yanlış girilmiş devirle sağlam 1224 denemenin 207'si sınırı geçti
+  (%1-2 yanlışta 1'i).
+- **Değişmeyenler.** Mertebeler için 2,0 ve 3,0 kat, en az 3 sağlam kayıt, çizgi koşulları, uyarılar.
+- **Eski sınavın açık kararları.** Bu tasarım 12'nin önerisini uygular (Rub kapanır); 11 satır kapatmaz, kullanılan devir ekranda yazar.
+
+### Görülmüş kayıtlarda ne veriyor
+
+Bunlar ayar verisidir, kanıt sayılmaz.
+
+| Rulman (1× koşulu aranmadan, sınır 0,75) | Bugünkü kural | Yeni puan |
+|---|---|---|
+| Sağlam sinyalde yanlış (CWRU, Torino, pompa) | 10 / 306 | 0 / 306 |
+| Torino iç bilezik | 19 / 34 | 20 / 34 |
+| Pompa, doğru bilezik | 5 / 17 | 14 / 17; kalan 3'ünde yanlış bilezik (hepsi "bpfo 1") |
+| CWRU geniş küme, dış bilezik | 23 / 28 | 21 / 28 |
+| CWRU geniş küme, bilye arızasına "iç bilezik" | 3 / 12 | 0 / 12 |
+
+Pompadaki kazancın tamamı ancak devir ölçülmüşse `Found` olur; elle girilen devirle 1×'i görünmeyenler `Check` kalır.
+
+**0,75 nereden geliyor.** Borghesani ve ark. 2013 (doi:10.1016/j.ymssp.2013.05.012, denklem 24-26, Şekil 12-18) sınırı gürültü kuramından türetir. Aynı fikir
+bu puana uygulanınca %99,9'luk değer 0,44-0,47 çıkar. Sağlam gerçek kayıtlar bunu aşıyor (en yükseği 0,729): sınır 0,50 olsa sağlam 306 sinyalin 22'si,
+0,60'ta 3'ü geçer. Bu yüzden sınır ölçülmüş en yüksek sağlam puandan alındı: 0,729, 0,05'e yukarı yuvarlanır.
+
+**Brito, 420 dosyanın hepsi** (20 deney, 30 s'lik 14'er parça; her deney öbür sağlam deneylerle yargılandı, dört sensörden biri yeter):
+
+| Durum | 1× vibration | 2×-6× vibration |
+|---|---|---|
+| Sağlam | 8 / 70 | 5 / 70 |
+| Balanssızlık | 70 / 70 | 0 / 70 |
+| Gevşeklik | 70 / 70 | 48 / 70 |
+| Eksen kaçıklığı | 0 / 70 | 43 / 70 |
+
+Burada iki satır birlikte balanssızlığı gevşeklikten kısmen ayırıyor, ama bu başka makineye taşınmıyor: Zenodo'da balanssız sinyallerin 191 / 320'si 2×-6×'i de
+artırdı. O yüzden program neden seçmez, sıralar.
+
+**Bilinen sınır.** Brito'daki 13 yanlış alarmın hepsi 1 numaralı deneyden: sağlam makinede 1×, 420 saniyelik kayıt boyunca yaklaşık iki katına çıkıyor. Sağlam kayıtlar sınanan
+kayıtla aynı ısınma durumunda alınmalıdır; ekranda yazar.
+
+### Yeni sınavın ölçütleri
+
+Aşağıdaki kayıtların sinyallerine bakılmadan yazıldı. Bir kez koşturulur.
+
+**Paderborn** (Lessmeier ve ark. 2016, CC BY-NC 4.0, doi:10.5281/zenodo.15845309): 6203 rulmanı, 64 kHz, tek ivme kanalı, ölçülmüş devir. Her
+rulman için 4 koşul × 20 kayıt = 80 kayıt. İki bileziği de arızalı üç rulman (KB) dışarıda.
+
+14. Sağlam 6 rulman: 480 kaydın en çok 24'ünde (%5) bir bilezik `Found`.
+15. Arızalı 22 rulman (11 dış, 11 iç): en az 11'inde kayıtların yarısından çoğu doğru bileziği `Found` verir.
+16. Aynı 22 rulmanın en çok 2'sinde kayıtların yarısından çoğu yanlış bileziği `Found` verir.
+
+**MaFaulDa** (arızalı klasörlere hiç bakılmadı): referans, devri en yakın 6 sağlam kayıt; altı kanaldan biri yeter.
+
+17. Balanssızlık 20, 25, 30, 35 g: 188 kaydın en az 151'inde (%80) 1× satırı `Check`. 6, 10 ve 15 g yalnız raporlanır.
+18. Eksen kaçıklığı, yatay 2,0 mm ve dikey 1,90 mm: 99 kaydın en az 50'sinde 2×-6× satırı `Check`. Daha küçükleri yalnız raporlanır.
+19. Önceki sınavda kullanılmayan 18 sağlam kayıt: iki satırın her biri en çok 2'sinde `Check`. Dokuzunun yalnız şebeke çizgisine ve takometresine bakılmıştı.
+
+Karar verilemeyenlerin sayısı 17, 18 ve 19'un yanına yazılır. Bruinsma, CWRU, Torino, Zenodo ve Brito kayıtları yeni kuralla yeniden koşturulur, ama yalnız
+gerileme denetimi olarak; Brito'da 30 yerine 420 dosyanın hepsi kullanılır. TRMOTOR'un sağlam kayıtları gelirse ayrı ölçüt yazılır.
+14, 15 veya 16 tutmazsa iki bilezik, 17 tutmazsa 1×, 18 tutmazsa 2×-6× satırı `No verdict` olur; 19 tutmazsa yanlış alarm veren satır kapanır.
 
 ## Adımlar
 

@@ -85,7 +85,7 @@ def direct_morlet_magnitude(x: FloatArray, fs: float, freq_hz: float, times: Flo
 def test_amplitude(runner: TestRunner, recordings: list[Recording]) -> None:
     print("\nScalogram rows against the time-domain integral")
     rows = np.array([20.0, 80.0, 320.0, 1280.0])  # below fs/5, where sampling psi adds no error
-    for name, _, x, fs, _ in recordings:
+    for name, _, x, fs, _, _ in recordings:
         x = x[: int(fs)]
         x = x - x.mean()  # as the scalogram does
         _, times, magnitude = compute_cwt_scalogram(x, fs, rows)
@@ -114,7 +114,7 @@ def test_dwt_energy(runner: TestRunner, recordings: list[Recording]) -> None:
     print("\nCWRU, DWT D1 energy per sample [g^2]")
     d1: dict[str, list[float]] = {}
     excess = []
-    for _, truth, x, _, _ in recordings:
+    for _, truth, x, _, _, _ in recordings:
         x = x - x.mean()
         energy = compute_dwt_band_energies(compute_dwt_multilevel(x, DWT_WAVELET, DWT_LEVEL, mode="periodization"))
         d1.setdefault(truth, []).append(float(energy[-1] / x.size))

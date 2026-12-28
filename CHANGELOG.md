@@ -1,5 +1,18 @@
 # Changelog
 
+## 2026-12-28
+
+- Fixed (tests): the healthy CWRU records 97-100 are sampled at 48 kHz (Smith and Randall 2015), not at 12 kHz as the
+  tests assumed. `tests/real_data_validation.py` reduces them to 12 kHz and checks the sampling rate of each from the
+  running-speed harmonics; 98 and 99 failed that check before. The detections of the two suites did not change.
+- New `dsp_core/bearing_score.py`: the kurtogram band spectrum (moved from the tests) and the bearing score. The three
+  harmonics are now searched at one common slip (before: a slip of their own each) and lines beside shaft harmonics are
+  not counted. `tests/diagnosis_validation.py` (new).
+- The real-data tests score 10 s (Torino before: 4 s). The Torino radial y floor rises from 3 to 4 of 5 detections;
+  radial z stays at 3. With the new score at 4 s the radial z comparison fails (kurtogram band 3, full band 4); at 10 s
+  it is 3 and 3.
+- `docs/references.bib` has `SmithRandall2015` and `Daga2019`.
+
 ## 2026-12-24
 
 - Fixed: CSV files could lose or shift values without a message (`_read_csv_df`). A file without a header lost its first

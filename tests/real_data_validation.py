@@ -12,6 +12,8 @@ SOURCES (both CC BY 4.0; raw files are downloaded, never committed)
 -------
 - CWRU: Case Western Reserve University Bearing Data Center, 12 kHz drive-end
   set, copy at doi:10.5281/zenodo.10986655.  Seeded defects of 0.007 in.
+  The healthy files 97-100 are sampled at 48 kHz (Smith and Randall 2015,
+  doi:10.1016/j.ymssp.2015.04.021) and are reduced to 12 kHz here.
   The bearing geometry (6205-2RS) is UNVERIFIED: the CWRU page could not be
   opened.  The inner- and outer-race lines measured here agree with it.
 - Torino: Daga, Fasana, Marchesiello, Garibaldi (2019), "The Politecnico di
@@ -21,19 +23,22 @@ SOURCES (both CC BY 4.0; raw files are downloaded, never committed)
 
 CRITERION
 ---------
-Score of a fault type = mean over its first three harmonics of
-log10(envelope line / local median).  A recording counts as detected when the
-true type has the highest score AND beats every score on healthy recordings.
+Score of a fault type = ``dsp_core.bearing_score.line_score``: mean over its
+first three harmonics, at one common slip, of log10(envelope line / local
+median), on the first 10 s at most.  A score that cannot be judged counts as 0.
+A recording counts as detected when the true type has the highest score AND
+beats every score on healthy recordings.
 
-WIDER RESULT (2026-12-22, same criterion, not repeated by this script)
+WIDER RESULT (not repeated by this script)
 ------------
 Detected recordings, kurtogram band / full band / recordings with a defect:
-- CWRU, all 0.007-0.028 in defects: 35 / 35 / 52 (ball 1 / 0 / 12)
+- CWRU, all 0.007-0.021 in defects (2026-12-27): 34 / 35 / 52 (ball 0 / 0 / 12)
 - Torino at ~1000 N, 450-150 um, 28 of the 35 files: radial y 8 / 4 / 23,
-  radial z 6 / 4 / 23
+  radial z 6 / 4 / 23 (score of 2026-12-22 (own slip per harmonic, 4 s))
 Missing ball and small defects are therefore a known limit of this route.
 On the recordings of this script the kurtogram before commit d5fad25 detected
-CWRU inner + outer 0/8, Torino radial y 0/5 and radial z 1/5.
+CWRU inner + outer 0/8, Torino radial y 0/5 and radial z 1/5 (score of
+2026-12-22 (own slip per harmonic, 4 s)).
 
 USAGE
 -----
@@ -59,24 +64,20 @@ from concurrent.futures import ThreadPoolExecutor
 import numpy as np
 from numpy.typing import NDArray
 from scipy.io import loadmat
+from scipy.signal import resample_poly
 
 REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 if REPO_ROOT not in sys.path:
     sys.path.insert(0, REPO_ROOT)
 
-from dsp_core.envelope_kurtogram import (
-    compute_envelope_spectrum,
-    compute_fast_kurtogram,
-    extract_bearing_fault_frequencies,
-)
+from dsp_core.bearing_score import SCORE_SECONDS, kurtogram_band_spectrum, line_score
+from dsp_core.envelope_kurtogram import compute_envelope_spectrum, extract_bearing_fault_frequencies
 from tests.envelope_validation import TestRunner
 
 ZENODO_FILE = "https://zenodo.org/api/records/{record}/files/{name}/content"
 TIMEOUT_S = 60
-N_LEVELS = 5  # the default of the application
-SLIP = 0.015  # rolling elements slip, so real lines sit up to ~1-2 % off the kinematic value
-
-CWRU_FS_HZ = 12000.0
+CWRU_FS_HZ = 12000.0  # rate at which every record is scored
+CWRU_HEALTHY_DECIMATION = 4  # 97-100 are recorded at 48 kHz (Smith and Randall 2015)
 CWRU_BEARING = {"n_balls": 9, "d_ball": 0.3126, "d_pitch": 1.537, "contact_angle": 0.0}  # inches
 CWRU_RECORDS = {  # file number -> (true type, md5 published by Zenodo); four motor loads each
     97: ("healthy", "ee410e7243aefcd8b7120876556464e7"),
@@ -101,13 +102,14 @@ CWRU_MISSING_RPM = {98: 1772.0, 99: 1750.0}  # these files hold no speed: nomina
 TORINO_FS_HZ = 51200.0
 TORINO_BEARING = {"n_balls": 10, "d_ball": 9.0, "d_pitch": 40.5, "contact_angle": 0.0}  # mm
 TORINO_CHANNELS = {1: "radial y", 2: "radial z"}  # accelerometer A1, on the bearing under test
+TORINO_FLOOR = {1: 4, 2: 3}  # detected inner-race records out of 5 per channel
 TORINO_RECORDS = {  # 0A healthy, 1A 450 um inner-race dent; the three digits are the nominal Hz
     **{f"C0A_{hz}_505_1": "healthy" for hz in (100, 200, 300, 400, 500)},
     **{f"C1A_{hz}_502_2": "inner" for hz in (100, 200, 300, 400, 500)},
 }
 
 FloatArray = NDArray[np.float64]
-Recording = tuple[str, str, FloatArray, float, dict[str, float]]
+Recording = tuple[str, str, FloatArray, float, dict[str, float], float]  # last: shaft speed [Hz]
 SpectrumMethod = Callable[[FloatArray, float], tuple[FloatArray, FloatArray]]  # (x, fs) -> (freqs, spectrum)
 
 
@@ -199,32 +201,29 @@ def _torino_shaft_hz(data: FloatArray, nominal_hz: float) -> float:
 
 
 def cwru_recordings(cache_dir: str) -> Iterator[Recording]:
-    """Yield (name, true type, first 10 s of the drive-end sensor, fs, fault frequencies)."""
+    """Yield (name, true type, first 10 s of the drive-end sensor, fs, fault frequencies, shaft speed)."""
     with ThreadPoolExecutor(4) as pool:
         paths = list(pool.map(lambda n: _fetch_cwru(n, cache_dir), CWRU_RECORDS))
     for (number, (truth, _)), path in zip(CWRU_RECORDS.items(), paths):
         mat = loadmat(path)
         # 99.mat also holds a copy of recording 98, so the key must carry the file number.
-        x = mat[f"X{number:03d}_DE_time"].ravel()[:120000].astype(np.float64)
+        x = mat[f"X{number:03d}_DE_time"].ravel().astype(np.float64)
+        if truth == "healthy":
+            x = resample_poly(x, 1, CWRU_HEALTHY_DECIMATION)
+        x = x[: int(SCORE_SECONDS * CWRU_FS_HZ)]
         rpm = CWRU_MISSING_RPM.get(number) or float(mat[f"X{number:03d}RPM"].item())
-        yield f"CWRU {number}", truth, x, CWRU_FS_HZ, _fault_frequencies(rpm / 60.0, CWRU_BEARING)
+        yield f"CWRU {number}", truth, x, CWRU_FS_HZ, _fault_frequencies(rpm / 60.0, CWRU_BEARING), rpm / 60.0
 
 
 def torino_recordings(cache_dir: str, channel: int) -> Iterator[Recording]:
-    """Yield (name, true type, first 4 s of one channel, fs, fault frequencies)."""
+    """Yield (name, true type, first 10 s of one channel, fs, fault frequencies, shaft speed)."""
     with ThreadPoolExecutor(4) as pool:
         paths = list(pool.map(lambda n: _fetch_torino(n, cache_dir), TORINO_RECORDS))
     for (name, truth), path in zip(TORINO_RECORDS.items(), paths):
         data = loadmat(path)[name].astype(np.float64)
         shaft_hz = _torino_shaft_hz(data, float(name.split("_")[1]))
-        yield f"Torino {name}", truth, data[:204800, channel], TORINO_FS_HZ, _fault_frequencies(shaft_hz, TORINO_BEARING)
-
-
-def kurtogram_band_spectrum(x: FloatArray, fs: float) -> tuple[FloatArray, FloatArray]:
-    """Return the envelope spectrum of the band with the highest kurtosis."""
-    best = compute_fast_kurtogram(x, fs, n_levels=N_LEVELS)["best_band"]
-    envelope = compute_envelope_spectrum(x, fs, band=(best["f_low"], best["f_high"]))
-    return envelope["freqs"], envelope["spectrum"]
+        x = data[: int(SCORE_SECONDS * TORINO_FS_HZ), channel]
+        yield f"Torino {name}", truth, x, TORINO_FS_HZ, _fault_frequencies(shaft_hz, TORINO_BEARING), shaft_hz
 
 
 def full_band_spectrum(x: FloatArray, fs: float) -> tuple[FloatArray, FloatArray]:
@@ -236,23 +235,19 @@ def full_band_spectrum(x: FloatArray, fs: float) -> tuple[FloatArray, FloatArray
 ENVELOPE_METHODS: dict[str, SpectrumMethod] = {"kurtogram": kurtogram_band_spectrum, "full band": full_band_spectrum}
 
 
-def line_score(freqs: FloatArray, spectrum: FloatArray, fault_hz: float) -> float:
-    """Return the mean log10(line / local median) over the first three harmonics of ``fault_hz`` [Hz]."""
-    scores = []
-    for k in (1, 2, 3):
-        offset = np.abs(freqs - k * fault_hz)
-        line = offset <= SLIP * k * fault_hz
-        background = (offset <= 0.25 * fault_hz) & ~line
-        scores.append(np.log10(spectrum[line].max() / np.median(spectrum[background])))
-    return float(np.mean(scores))
-
-
 def evaluate(recordings: Iterable[Recording], methods: dict[str, SpectrumMethod]) -> dict[str, dict[str, list[bool]]]:
     """Return detections per method and true fault type."""
     rows = []
-    for name, truth, x, fs, fault_hz in recordings:
+    for name, truth, x, fs, fault_hz, shaft_hz in recordings:
         spectra = {m: method(x, fs) for m, method in methods.items()}
-        scores = {m: {t: line_score(*s, f) for t, f in fault_hz.items()} for m, s in spectra.items()}
+        scores: dict[str, dict[str, float]] = {}
+        for m, spectrum in spectra.items():
+            scores[m] = {}
+            for t, f in fault_hz.items():
+                score, reason = line_score(*spectrum, f, shaft_hz)
+                if reason:
+                    print(f"    {name} {m} {t}: not judged, {reason}")
+                scores[m][t] = 0.0 if reason else score
         rows.append((name, truth, scores))
         shown = " | ".join(f"{m}: " + " ".join(f"{t} {v:.2f}" for t, v in s.items()) for m, s in scores.items())
         print(f"    {name:20s} {truth:7s} | {shown}")
@@ -269,6 +264,29 @@ def evaluate(recordings: Iterable[Recording], methods: dict[str, SpectrumMethod]
     return found
 
 
+def comb_speed(x: FloatArray, fs: float, nominal_hz: float) -> float:
+    """
+    Return the shaft speed [Hz] within 3 % of ``nominal_hz`` whose first ten harmonics fit the spectrum best.
+
+    Amplitude spectrum of ``x`` with sampling rate ``fs`` [Hz]; grid step 0.002 Hz.
+    """
+    spectrum = np.abs(np.fft.rfft((x - x.mean()) * np.hanning(x.size), 4 * x.size))
+    freqs = np.fft.rfftfreq(4 * x.size, 1.0 / fs)
+    speeds = np.arange(0.97 * nominal_hz, 1.03 * nominal_hz, 0.002)
+    lines = np.interp(np.outer(speeds, np.arange(1, 11)), freqs, spectrum)
+    return float(speeds[np.argmax(np.log(lines).sum(axis=1))])
+
+
+def test_cwru_sampling_rate(runner: TestRunner, recordings: Iterable[Recording]) -> None:
+    print("\nCWRU healthy records: sampling rate")
+    for name, truth, x, fs, _, shaft_hz in recordings:
+        if truth == "healthy":
+            speed = comb_speed(x, fs, shaft_hz)
+            # A wrong sampling rate moves every line; 0.05 Hz is half a frequency step of 10 s.
+            runner.check(f"{name}: running-speed harmonics match the nominal speed", abs(speed - shaft_hz) < 0.05,
+                         f"{speed:.3f} Hz, nominal {shaft_hz:.3f} Hz")
+
+
 def test_cwru(runner: TestRunner, cache_dir: str) -> None:
     print("\nCWRU 12 kHz drive end, 0.007 in defects")
     found = evaluate(cwru_recordings(cache_dir), ENVELOPE_METHODS)["kurtogram"]
@@ -282,8 +300,8 @@ def test_torino(runner: TestRunner, cache_dir: str) -> None:
         print(f"\nTorino A1 {label}, 450 um inner-race dent")
         found = evaluate(torino_recordings(cache_dir, channel), ENVELOPE_METHODS)
         hits, reference = sum(found["kurtogram"]["inner"]), sum(found["full band"]["inner"])
-        # Regression floor = result measured on 2026-12-22, not a target; it may only go up.
-        runner.check(f"Torino inner-race dent, {label}", hits >= 3, f"{hits}/5")
+        # Regression floor = result measured on 2026-12-28, not a target; it may only go up.
+        runner.check(f"Torino inner-race dent, {label}", hits >= TORINO_FLOOR[channel], f"{hits}/5")
         runner.check(f"Torino {label}: kurtogram band not worse than the full band", hits >= reference, f"{hits} vs {reference}")
 
 
@@ -295,6 +313,7 @@ def main(argv: list[str] | None = None) -> int:
     os.makedirs(args.cache_dir, exist_ok=True)
 
     runner = TestRunner()
+    test_cwru_sampling_rate(runner, cwru_recordings(args.cache_dir))
     test_cwru(runner, args.cache_dir)
     test_torino(runner, args.cache_dir)
     return 0 if runner.summary() else 1

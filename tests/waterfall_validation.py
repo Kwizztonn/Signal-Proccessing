@@ -20,7 +20,7 @@ import Son_wth_logo_alphav1 as trdsp  # noqa: E402
 from dsp_core.waterfall_signals import resample_band_limited, speed_turning_index  # noqa: E402
 from file_io.unv_reader import read_channels, read_data  # noqa: E402
 from nptdms import ChannelObject, TdmsWriter  # noqa: E402
-from scipy.signal import spectrogram  # noqa: E402
+from scipy.signal import spectrogram, welch  # noqa: E402
 from tests.envelope_validation import TestRunner  # noqa: E402
 
 ACC_TO_RPM = "Resample Acc -> RPM timebase"
@@ -29,7 +29,7 @@ RPM_TO_ACC = "Resample RPM -> Acc timebase"
 
 def waterfall(gui: gui_tests.GuiSession, acc, rpm, fs_acc: float, fs_rpm: float, nfft: int = 1024, spectra: int = 100,
               scale: str = "Linear", mode: str = RPM_TO_ACC, crop: tuple[float, float] | None = None,
-              overlap: float = 50.0) -> dict:
+              overlap: float = 50.0, buffers: int = 1) -> dict:
     """Plot the Waterfall of two signals in the main window (peak amplitude) and return its state."""
     w = gui.window
     gui.source = os.path.join(gui.work_dir, "waterfall.tdms")
@@ -45,7 +45,7 @@ def waterfall(gui: gui_tests.GuiSession, acc, rpm, fs_acc: float, fs_rpm: float,
     w.wf_nfft.setCurrentText(str(nfft))
     w.wf_ovl_spin.setValue(overlap)
     w.wf_num_spectra_spin.setValue(spectra)
-    w.wf_num_buffers_spin.setValue(1)
+    w.wf_num_buffers_spin.setValue(buffers)
     w.wf_scale.setCurrentText(scale)
     w.wf_amp_conv.setCurrentText("Peak")
     w.cmb_wf_resample_mode.setCurrentText(mode)
@@ -185,6 +185,45 @@ def test_band_power(runner: TestRunner, gui: gui_tests.GuiSession):
     runner.check("RMS band power: the line of 10 g reads 10 g", off < 0.01, f"off by {100 * off:.2f} %")
 
 
+def test_averaging(runner: TestRunner, gui: gui_tests.GuiSession):
+    """'Num Buffers' averages exactly that many frames, as power, in every spectrum type; so does a constant speed."""
+    path = gui_tests.fetch_sample("dataset58b_with_wrong_CRLF_before-1.uff")
+    channels = {ch.name: ch for ch in read_channels(path)[0]}
+    car = read_data(path, channels["Time for 右后轮心:+Z [g]"])[:256000]
+    fs, nfft = 25600.0, 4096
+    rpm = np.linspace(1200.0, 1800.0, car.size)
+    # Independent: SciPy's density spectra of the frames, averaged as power (mean square values add, amplitudes do not).
+    freqs, times, density = spectrogram(car, fs, "hann", nfft, nfft // 2, detrend=False, scaling="density")
+    speeds = np.interp(times, np.arange(car.size) / fs, rpm)
+    inner = slice(1, -1)  # 0 Hz and fs/2 have their own amplitude factor
+    to_density = {"Amplitude": lambda s: s ** 2 / 2.0 / (1.5 * freqs[1]), "Power": lambda s: s / (1.5 * freqs[1]),
+                  "PSD": lambda s: s, "ASD": lambda s: s ** 2}  # 1.5 lines: noise bandwidth of the Hann window
+    combo = gui.window.wf_out
+    before = combo.currentText()
+    for out, convert in to_density.items():
+        combo.setCurrentText(out)
+        for n in (1, 2, 3, 4, 8, times.size, 500):
+            st = waterfall(gui, car, rpm, fs, fs, nfft=nfft, buffers=n)
+            n = min(n, times.size)
+            want = np.array([density[:, i:i + n].mean(axis=1) for i in range(times.size - n + 1)])
+            want_rpm = np.array([speeds[i:i + n].mean() for i in range(times.size - n + 1)])
+            got, got_rpm = np.asarray(st["frame_spectra_linear"]), np.asarray(st["frame_rpms"])
+            same = got.shape == want.shape
+            off = float(np.max(np.abs(convert(got) / want - 1.0)[:, inner])) if same else np.inf
+            off_rpm = float(np.max(np.abs(got_rpm - want_rpm))) if same else np.inf
+            # 1e-9: the same sums. 0.01 rpm: the window centre lies half a sample beside the middle of the frame.
+            runner.check(f"{out}, {n} buffers: the mean power of {n} frames at their mean speed",
+                         off < 1e-9 and off_rpm < 0.01, f"{got.shape[0]} rows, off by {100 * off:.2f} %, {off_rpm:.3f} rpm")
+        st = waterfall(gui, car, np.full(car.size, 1500.0), fs, fs, nfft=nfft)
+        want = welch(car, fs, "hann", nfft, nfft // 2, detrend=False, scaling="density")[1]
+        for label, key in (("picture", "S"), ("frames", "frame_spectra_linear")):
+            got = np.atleast_2d(np.asarray(st[key]))
+            off = float(np.max(np.abs(convert(got) / want - 1.0)[:, inner]))
+            runner.check(f"{out}, constant speed, {label}: Welch's average of all frames", off < 1e-9,
+                         f"off by {100 * off:.2f} %")
+    combo.setCurrentText(before)
+
+
 def test_speed_turning_index(runner: TestRunner, gui: gui_tests.GuiSession):
     up, down = np.linspace(1000.0, 3000.0, 50), np.linspace(3000.0, 1000.0, 50)
     noise = 5.0 * np.random.default_rng(5).standard_normal(100)
@@ -307,7 +346,7 @@ def main() -> int:
     with tempfile.TemporaryDirectory() as work_dir:
         gui = gui_tests.GuiSession(work_dir)
         for test in (test_resample_band_limited, test_no_false_lines, test_measured_record, test_order_trace_in_db,
-                     test_band_power, test_speed_turning_index, test_speed_cleaning, test_mixed_directions):
+                     test_band_power, test_averaging, test_speed_turning_index, test_speed_cleaning, test_mixed_directions):
             print(f"\n{test.__name__}")
             try:
                 test(runner, gui)

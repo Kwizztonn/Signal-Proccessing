@@ -4828,22 +4828,17 @@ class PlotWorker(QObject):
         spectra = spectra[order]
         n_valid = int(frame_rpms.size)
 
+        # Mean square values add, amplitudes do not: neighbouring frames and frames of the same speed are averaged as
+        # power, like Welch's method. A row gets the mean speed of its frames. This does not change df or the window length.
         num_buffers = max(1, min(int(num_buffers), n_valid))
+        exponent = 2.0 if spectrum_db_factor(output_type) == 20.0 else 1.0
+        rows = range(n_valid - num_buffers + 1)
+        power = spectra ** exponent
         if num_buffers > 1:
-            # Number of buffers is RPM-neighbor averaging on the sorted raw STFT
-            # frame grid. It smooths adjacent physical spectra in RPM space; it
-            # does not change df, nfft, or the effective FFT window length.
-            half = num_buffers // 2
-            csum = np.vstack([
-                np.zeros((1, spectra.shape[1]), dtype=np.float64),
-                np.cumsum(spectra, axis=0, dtype=np.float64),
-            ])
-            i0 = np.maximum(0, np.arange(n_valid) - half)
-            i1 = np.minimum(n_valid, np.arange(n_valid) + half + 1)
-            counts = np.maximum(1, i1 - i0).astype(np.float64)
-            spectra_smoothed = (csum[i1, :] - csum[i0, :]) / counts[:, None]
-        else:
-            spectra_smoothed = spectra
+            frame_rpms = np.array([frame_rpms[i:i + num_buffers].mean() for i in rows])
+            power = np.array([power[i:i + num_buffers].mean(axis=0) for i in rows])
+        frame_rpms, power = aggregate_duplicate_rpms(frame_rpms, power)
+        spectra_smoothed = power ** (1.0 / exponent)
 
         # Number of spectra controls the RPM analysis/display slice count.
         # It resamples already-computed FFT frames and therefore cannot improve
@@ -4859,16 +4854,12 @@ class PlotWorker(QObject):
             target_count = max(1, int(num_spectra))
             target_rpms = np.linspace(min_rpm, max_rpm, target_count, dtype=np.float64)
 
-            if target_count == n_valid and np.all(np.diff(frame_rpms) > 0.0):
+            if target_count == frame_rpms.size:
                 S_analysis_linear = spectra_smoothed
             else:
-                uniq_rpms, uniq_spectra = aggregate_duplicate_rpms(frame_rpms, spectra_smoothed)
-                if uniq_rpms.size < 2:
-                    S_analysis_linear = np.repeat(uniq_spectra[:1, :], target_count, axis=0)
-                else:
-                    S_analysis_linear = np.empty((target_count, uniq_spectra.shape[1]), dtype=np.float64)
-                    for j in range(uniq_spectra.shape[1]):
-                        S_analysis_linear[:, j] = np.interp(target_rpms, uniq_rpms, uniq_spectra[:, j])
+                S_analysis_linear = np.empty((target_count, spectra_smoothed.shape[1]), dtype=np.float64)
+                for j in range(spectra_smoothed.shape[1]):
+                    S_analysis_linear[:, j] = np.interp(target_rpms, frame_rpms, spectra_smoothed[:, j])
 
         S_analysis_linear = np.maximum(np.asarray(S_analysis_linear, dtype=np.float64), 0.0)
         S_analysis = self._convert_waterfall_scale(S_analysis_linear, output_type, scale)
@@ -4901,7 +4892,7 @@ class PlotWorker(QObject):
             "raw_frame_count": n_valid,
             "analysis_spectrum_count": int(target_rpms.size),
             "buffers_per_spectrum": int(num_buffers),
-            "analysis_interpolated": bool(target_rpms.size != n_valid or not np.all(np.diff(frame_rpms) > 0.0)),
+            "analysis_interpolated": bool(target_rpms.size != frame_rpms.size),
         }
 
     def _processing_title(self, use_filtered: bool, signal_kind: str) -> str:
@@ -5352,7 +5343,7 @@ class PlotWorker(QObject):
         acc_clean = np.nan_to_num(acc_out, nan=0.0, posinf=0.0, neginf=0.0).astype(np.float64)
         rpm_clean = clean_rpm_signal(rpm_out, mode="interpolate").astype(np.float64)
         n_invalid = int(np.sum(~np.isfinite(rpm_clean)))
-        if n_invalid:
+        if n_invalid and DEBUG:
             print(f"[TRDSP] _align_waterfall_signals: {n_invalid} RPM samples remain NaN after cleaning.")
         return acc_clean, rpm_clean, fs_acc
 
@@ -8137,7 +8128,7 @@ on top of the result.</p>
     <b>Tip:</b> start with Num Spectra ≈ number of raw FFT frames (shown in the stats label after plotting).</td></tr>
 <tr><td><b>Number of Buffers</b></td>
     <td><b>Smoothing kernel width</b> — how many neighboring raw FFT frames are averaged together
-    for each RPM position using a sliding-window mean.<br>
+    for each RPM position (mean power, as in Welch's method); the row carries their mean speed.<br>
     Num Buffers = 1 means no smoothing (each frame is its own spectrum).
     Larger values smooth noisy spectra and reduce variance, but can blur narrow spectral peaks
     and hide rapid RPM-speed transitions.<br>
@@ -8255,7 +8246,7 @@ on top of the result.</p>
             "wf_interp": "<b>Interpolation mode</b><br><br>Linear interpolation is smooth and usually best for RPM because speed changes continuously. Nearest preserves original samples but can create stair-step RPM labels.<br><br><b>Start with:</b> Linear for run-up/coast-down data.",
             "wf_rpm_label": "<b>RPM label method</b><br><br>Assigns one RPM value to each FFT frame. Center sample is simple, Median rejects spikes, and Window-weighted Hann matches the FFT window weighting.<br><br><b>Start with:</b> Window-weighted (Hanning) for run-up/coast-down data.",
             "wf_spectra": "<b>Num Spectra</b><br><br>Controls display interpolation density: the minimum number of RPM rows in the waterfall image. It makes the display smoother but does not increase physical resolution beyond the raw FFT frame count.<br><br><b>Start with:</b> near the raw frame count shown in the stats text.",
-            "wf_buffers": "<b>Num Buffers</b><br><br>Sliding average width across neighboring FFT frames before display. Larger values reduce random noise but blur narrow peaks and fast speed transitions.<br><br><b>Start with:</b> 1 (no smoothing), then 3–5 only if the waterfall is very noisy.",
+            "wf_buffers": "<b>Num Buffers</b><br><br>Number of neighboring FFT frames averaged (as power) into each row before display. Larger values reduce random noise but blur narrow peaks and fast speed transitions.<br><br><b>Start with:</b> 1 (no smoothing), then 3–5 only if the waterfall is very noisy.",
             "wf_otf_enable": "<b>Order Tracking Filter enable</b><br><br>Enables a true filter around the selected order trajectory f = order × RPM / 60. This changes the displayed waterfall data; it is not merely a cursor overlay.<br><br><b>Use when:</b> isolating one order family or rejecting it with band-stop mode.",
             "wf_target_order": "<b>Target order k</b><br><br>The shaft order to isolate or reject. For example 1.0x follows f = RPM/60, 2.0x follows twice running speed.<br><br><b>Start with:</b> 1.0 for running speed, then known gear/blade/bearing orders as needed.",
             "wf_half_bw": "<b>Half-bandwidth</b><br><br>Width on either side of the target order trajectory. Too narrow can miss smeared or speed-varying energy; too wide includes neighboring orders/noise.<br><br><b>Start with:</b> a small order bandwidth (such as 0.05–0.10 order) or a Hz width matched to expected speed variation.",
@@ -8861,7 +8852,7 @@ on top of the result.</p>
         self.wf_num_buffers_spin.setRange(1, 500)
         self.wf_num_buffers_spin.setValue(1)
         self.wf_num_buffers_spin.setToolTip(
-            "Number of Buffers — RPM-neighbor sliding average width across sorted raw FFT frames.\n"
+            "Number of Buffers — number of RPM-neighbor FFT frames averaged (as power) into each row.\n"
             "1 = no smoothing. Larger = smoother spectra, but blurs narrow peaks and\n"
             "RPM-speed transitions. Keep ≤ 3–5 for typical run-up data.\n"
             "Click the ? button for a full explanation."

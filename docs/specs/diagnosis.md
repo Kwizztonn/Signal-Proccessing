@@ -2,7 +2,7 @@
 
 Durum: 2026-12-27'de yağ girdabı satırı çıkarılarak onaylandı; aynı gün planı yazarken bulunanlarla düzeltildi ("Onaydan
 sonra değişenler"). Plan incelemesinden ve Bently ve Hatch 2002'den gelen beş değişiklik 2026-12-28'de onaylandı.
-Kural kodunun denetimi dört kuralı daha değiştirdi ("Kod denetiminden sonra değişenler"); bunlar sınavdan önce Burak'ın onayına sunulur.
+Kural kodunun denetimi beş kuralı daha değiştirdi ("Kod denetiminden sonra değişenler"); bunlar sınavdan önce Burak'ın onayına sunulur.
 Ölçütler, sınav kayıtlarının hiçbiri analiz edilmeden yazıldı ve düzeltmelerde değişmedi.
 
 ## Amaç
@@ -163,8 +163,8 @@ Beşi de deneme kopyasında yazıldı ve sınandı (103 kontrol, 42 elle mutasyo
 
 ## Kod denetiminden sonra değişenler (2026-12-28)
 
-Üç denetçi kural kodunu okudu, bulguları bir karşı denetçi çürütmeye çalıştı. Aşağıdakiler tasarımın boşluklarıydı. Sınav kayıtlarına bakılmadı;
-sayılar görülmüş kayıtlardandır (CWRU 56, 14388093'ten 160, Torino'dan 20 sinyal).
+Üç denetçi kural kodunu okudu, bulguları bir karşı denetçi çürütmeye çalıştı; 5. madde, düzeltmeyi yazan ajanın uyarısıdır.
+Aşağıdakiler tasarımın boşluklarıydı. Sınav kayıtlarına bakılmadı; sayılar görülmüş kayıtlardandır (CWRU 56, 14388093'ten 160, Torino'dan 20 sinyal).
 
 1. **Devir, ölçülen parçadan.** 60 s'lik kayıtta devir 10 s'den sonra %0,5 değişince sağlam 6309 rulmanı `Found` oluyordu: puan ilk 10 s'den,
    mil katlarının yeri bütün kayıttan geliyordu. Aynı nedenle %1,1'den büyük değişimde 3 kat artmış mertebeler `No sign` çıkıyordu.

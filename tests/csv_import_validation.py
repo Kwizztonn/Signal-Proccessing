@@ -1,8 +1,8 @@
 """
 csv_import_validation.py
 ─────────────────────────────────────────────────────────────────────────────
-CSV files must arrive sample for sample, or with an error: never shortened or
-shifted without a word.  The expected values are the ones written to the file.
+CSV and Excel files must arrive sample for sample, or with an error: never
+shortened or shifted without a word.  The expected values are the ones written to the file.
 
 USAGE
 -----
@@ -16,10 +16,12 @@ import itertools
 import os
 import sys
 import tempfile
+from unittest import mock
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 import numpy as np
+import pandas as pd
 
 REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 if REPO_ROOT not in sys.path:
@@ -130,6 +132,69 @@ def test_lost_values_are_an_error(runner: TestRunner, files: Files):
     runner.check("An empty file is reported", "empty" in message, message)
 
 
+def test_text_late_in_a_long_file(runner: TestRunner, files: Files):
+    """pandas reads long files in pieces: a text far down must not change the numbers of the pieces above it."""
+    values = np.random.default_rng(2).normal(0.0, 1.0, 300_000)
+    rows = [repr(float(v)) for v in values]
+    rows[290_000] = "no signal"
+    got = np.array(files.load("Acc\n" + "\n".join(rows) + "\n")["Acc"])
+    values[290_000] = np.nan
+    # Beside a text pandas turns digits into numbers with an error up to 6.4e-13 (measured), not to the last bit.
+    runner.check("A text late in a long file is a gap, the numbers around it stay",
+                 np.allclose(got, values, rtol=1e-12, atol=0.0, equal_nan=True),
+                 f"largest relative difference {np.nanmax(np.abs(got / values - 1)):.1e}")
+
+
+def test_excel(runner: TestRunner, files: Files):
+    """The expected values are the ones written into the cells."""
+    path = files.path.replace(".csv", ".xlsx")
+    table = pd.DataFrame({"Time": [0.0, 0.1, 0.2], "Acc, vertical": [1.25e-7, -3.0, np.nan], "Comma": ["1,5", "-2,25", "3"],
+                          "Text": ["0.5", "n/a?", "7"], "Count": [1, 2, 3]})
+    other = pd.DataFrame({"Time": [5.0], "RPM": [1480.5]})
+    with pd.ExcelWriter(path) as book:
+        table.to_excel(book, sheet_name="Vibration", index=False)
+        other.to_excel(book, sheet_name="Speed", index=False)
+    sheets = trdsp.read_source_container_names(path, "excel")
+    runner.check("Excel: both sheets are listed", sheets == ["Vibration", "Speed"], str(sheets))
+    expected = {"Vibration": {"Time": [0.0, 0.1, 0.2], "Acc, vertical": [1.25e-7, -3.0, np.nan], "Comma": [1.5, -2.25, 3.0],
+                              "Text": [0.5, np.nan, 7.0], "Count": [1.0, 2.0, 3.0]},
+                "Speed": {"Time": [5.0], "RPM": [1480.5]}}
+    for sheet, channels in expected.items():
+        names = trdsp.read_source_signal_names(path, "excel", sheet)
+        runner.check(f"Excel: names of {sheet}", names == list(channels), str(names))
+        for name, values in channels.items():
+            got = trdsp.read_signal_from_source(path, "excel", sheet, name)
+            runner.check(f"Excel: {sheet} / {name} is read exactly", np.array_equal(got, values, equal_nan=True), str(got))
+    try:
+        message = str(trdsp.read_signal_from_source(path, "excel", "Speed", "Acc"))
+    except KeyError as exc:
+        message = repr(exc)
+    runner.check("Excel: a missing column is an error", "Column not found" in message, message)
+
+
+def test_table_is_read_once(runner: TestRunner, files: Files):
+    book = files.path.replace(".csv", "_once.xlsx")
+    pd.DataFrame({"a": [1.0, 2.0], "b": [3.0, 4.0]}).to_excel(book, sheet_name="S", index=False)
+    with open(files.path, "w", encoding="utf-8") as handle:
+        handle.write("a,b\n1,3\n2,4\n")
+    for path, kind, sheet, reader in ((book, "excel", "S", "read_excel"), (files.path, "csv", "CSV Data", "read_csv")):
+        def read(name):
+            return trdsp.read_signal_from_source(path, kind, sheet, name)
+        with mock.patch.object(pd, reader, wraps=getattr(pd, reader)) as spy:
+            first, second = read("a"), read("b")
+            runner.check(f"{kind}: two channels, the file is read once", spy.call_count == 1, f"{spy.call_count} times")
+        runner.check(f"{kind}: both channels are right", first.tolist() == [1, 2] and second.tolist() == [3, 4], f"{first} {second}")
+        first[:] = 99.0
+        runner.check(f"{kind}: changing a returned signal does not change the next one", read("a").tolist() == [1, 2], str(read("a")))
+    # Same length and same number of bytes: only the time of the change tells the files apart.
+    stamp = os.stat(files.path).st_mtime_ns + 1_000_000_000
+    with open(files.path, "w", encoding="utf-8") as handle:
+        handle.write("a,b\n7,3\n8,4\n")
+    os.utime(files.path, ns=(stamp, stamp))
+    got = trdsp.read_signal_from_source(files.path, "csv", "CSV Data", "a").tolist()
+    runner.check("A file changed on the disk is read again", got == [7, 8], str(got))
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[1])
     parser.add_argument("--no-show", action="store_true", help="accepted for suite consistency; always headless")
@@ -137,7 +202,8 @@ def main() -> int:
     runner = TestRunner()
     with tempfile.TemporaryDirectory() as folder:
         for test in (test_one_column_without_header, test_every_layout, test_headers, test_missing_values,
-                     test_lost_values_are_an_error):
+                     test_lost_values_are_an_error, test_text_late_in_a_long_file, test_excel,
+                     test_table_is_read_once):
             print(f"\n{test.__name__}")
             try:
                 test(runner, Files(folder))

@@ -1,6 +1,7 @@
 # Dependencies of the TRDSP program (Son_wth_logo_alphav1.py): python -m pip install .
 # Tested with Python 3.13.18, PyQt6 6.12.2, pyqtgraph 0.14.0, matplotlib 3.11.2, numpy 2.5.3,
-# scipy 1.18.1, pandas 3.0.5, npTDMS 1.14.0, PyWavelets 1.10.0, openpyxl 3.1.5.
+# scipy 1.18.1, pandas 3.0.5, npTDMS 1.14.0, PyWavelets 1.10.0, openpyxl 3.1.5,
+# python-calamine 0.11.0.
 [build-system]
 requires = ["setuptools>=61"]
 build-backend = "setuptools.build_meta"
@@ -20,6 +21,7 @@ dependencies = [
     "npTDMS",
     "PyWavelets",
     "openpyxl",
+    "python-calamine",
 ]
 
 # Needed only by the test suites: vmdpy is the published VMD code the own one is compared with.

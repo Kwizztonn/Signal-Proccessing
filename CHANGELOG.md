@@ -2,6 +2,15 @@
 
 ## 2026-12-28
 
+- Faster, with unchanged numbers. **Excel files now need `python-calamine`: run `python -m pip install .` once.**
+  - An Excel sheet or CSV file is read once and kept until two others have been read, instead of again for every channel
+    and every plot; a file changed on the disk is read again (`_read_table`).
+  - Excel data is read by calamine instead of openpyxl, CSV data by the C reader of pandas instead of the Python one.
+  - The wavelet map uses up to four processor cores (`dsp_core/wavelet_core.py`).
+  - A long envelope spectrum is drawn with about ten points per pixel, highest and lowest value of each group, instead
+    of every point. Peak heights stay, a line moves sideways by less than one pixel; zoomed in, every point is drawn.
+  - Tests for Excel files, for reading once and for the drawn curve in `tests/csv_import_validation.py` and
+    `tests/plot_resolution_validation.py`.
 - New: `.unv` and `.uff` files (Universal File Format, dataset 58 and 58b) open with the same buttons as TDMS, Excel and
   CSV files, in the main window and in the Waterfall tab (`file_io/unv_reader.py`, design and results in
   `docs/specs/unv-reading.md`). The sampling rate comes from the file, channels with different rates are separate groups,

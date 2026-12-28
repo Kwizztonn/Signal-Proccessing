@@ -11,6 +11,7 @@ import sys
 import tempfile
 
 import numpy as np
+from scipy.ndimage import minimum_filter1d
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
@@ -175,6 +176,47 @@ def test_stft_and_curves(runner: TestRunner, gui: gui_tests.GuiSession):
     w.close()
 
 
+def curve_top(widget: EnvelopeKurtogramWidget, ratio: float) -> np.ndarray:
+    """Return the first row with ink of the curve in every pixel column inside the axes of the envelope spectrum."""
+    plot = widget.plots["env"]
+    box = plot.getPlotItem().getViewBox().sceneBoundingRect()
+    x0, x1, y0, y1 = (int(v * ratio) for v in (box.left() + 2, box.right() - 2, box.top() + 2, box.bottom() - 2))
+    return np.argmax(picture(plot, ratio)[y0:y1, x0:x1] < 128, axis=0)  # red of the curve is 31, of the paper 255
+
+
+def test_long_envelope_spectrum(runner: TestRunner, gui: gui_tests.GuiSession):
+    """The reduced curve must look like the full one: at most one device pixel apart, and equal when zoomed in.
+
+    A line may move sideways by a fifth of a pixel, so its column is compared with the neighbouring columns too.
+    """
+    noise = np.abs(np.random.default_rng(3).normal(0.0, 0.05, 600_001))
+    noise[np.arange(5_000, 600_000, 9_973)] = np.linspace(0.3, 1.0, 60)
+    w = EnvelopeKurtogramWidget()
+    w.resize(1000, 600)
+    w.show()
+    w.set_state({"kind": "envelope", "key": "e", "name": "e", "short_title": "e", "title": "e", "xlabel": "Hz",
+                 "ylabel": "g", "freqs": np.arange(noise.size) / 100.0, "spectrum": noise, "scale": "Linear"})
+    w.env_item.showGrid(x=False, y=False)
+    curve = w.env_item.listDataItems()[0]
+    QTest.qWait(50)
+    picture(w.plots["env"], 1.0)  # settles the width of the axis
+    n_drawn = curve.curve.getData()[1].size
+    runner.check("A long envelope spectrum is drawn with a few points per pixel", n_drawn < 20_000, f"{n_drawn} of {noise.size}")
+    for label, span in (("whole", (0.0, 6000.0)), ("zoom", (2000.0, 2300.0)), ("one line", (2044.0, 2046.0))):
+        w.env_item.setXRange(*span, padding=0)
+        near = 1 if label == "one line" else 3
+        for ratio in (1.0, 2.0):
+            tops = []
+            for reduced in (True, False):
+                w.env_item.setDownsampling(ds=None if reduced else 1, auto=reduced, mode="peak")
+                QTest.qWait(20)
+                tops.append(curve_top(w, ratio))
+            apart = max((minimum_filter1d(a, near) - b).max() for a, b in (tops, tops[::-1]))
+            runner.check(f"Long envelope spectrum, {label}, {ratio:g} device pixels per pixel: same curve",
+                         apart <= (0 if label == "one line" else 1), f"largest difference {apart} pixels")
+    w.close()
+
+
 def figure_brightness(fig: Figure, ax, at, path: str) -> np.ndarray:
     """Save ``fig`` with 300 dpi and return the brightest pixel within one pixel of each data point ``at``."""
     fig.savefig(path, dpi=300)
@@ -264,7 +306,8 @@ def main() -> int:
     runner = TestRunner()
     with tempfile.TemporaryDirectory() as work_dir:
         gui = gui_tests.GuiSession(work_dir)
-        for test in (test_peak_per_pixel, test_waterfall_view, test_stft_and_curves, test_figures, test_exports):
+        for test in (test_peak_per_pixel, test_waterfall_view, test_stft_and_curves, test_long_envelope_spectrum,
+                     test_figures, test_exports):
             print(f"\n{test.__name__}")
             try:
                 test(runner, gui)

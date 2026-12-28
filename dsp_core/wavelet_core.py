@@ -27,6 +27,9 @@ References
   denoising and compression", IEEE Trans. Image Process. 9(9), 2000 (BayesShrink).
 """
 
+import os
+from concurrent.futures import ThreadPoolExecutor
+
 import numpy as np
 import pywt
 from scipy.fft import ifft, next_fast_len, rfft, rfftfreq
@@ -191,13 +194,18 @@ def compute_cwt_scalogram(signal, fs, freqs_of_interest=None,
     starts = np.arange(0, x.size, hold)
 
     magnitude = np.empty((freqs.size, starts.size))
-    for row, f in zip(magnitude, freqs):
+
+    def fill(row, f):
         # A row holds nothing above ~2 f, so 8 f samples per second lose under 0.5 % of a peak (speed only).
         step = min(hold, 2 ** int(np.log2(max(1.0, fs / (8.0 * f)))))
         n_row = nfft // step
         gain = 2.0 * np.exp(-bandwidth * (np.pi * center * (nu[:n_row] / f - 1.0)) ** 2)
         envelope = np.abs(ifft(spectrum[:n_row] * gain, n_row))[:-(-x.size // step)] / step
         row[:] = np.maximum.reduceat(envelope, starts // step)
+
+    # shortcut: four threads, each holds arrays as long as the record; raise it if memory allows.
+    with ThreadPoolExecutor(min(4, os.cpu_count() or 1)) as pool:
+        list(pool.map(fill, magnitude, freqs))
     times = (starts + 0.5 * (np.minimum(hold, x.size - starts) - 1)) / fs
     return freqs, times, magnitude
 

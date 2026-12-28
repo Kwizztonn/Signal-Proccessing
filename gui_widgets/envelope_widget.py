@@ -22,7 +22,7 @@ class EnvelopeKurtogramWidget(PlotStackWidget):
         super().__init__({"kurt": 3, "env": 2}, mini=mini, parent=parent)
         self.kurt_item = self.plots["kurt"].getPlotItem()
         self.env_item = self.plots["env"].getPlotItem()
-        self.env_item.setDownsampling(auto=self.mini, mode="peak")
+        self.env_item.setDownsampling(auto=True, mode="peak")
 
     def _draw(self, state: dict, color_cfg: dict) -> None:
         is_kurtogram = str(state.get("kind", "")).lower() == "kurtogram"

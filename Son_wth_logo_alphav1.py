@@ -1,4 +1,5 @@
 import csv
+import functools
 import itertools
 import os
 import re
@@ -1090,11 +1091,26 @@ def _read_csv_df(path: str, nrows=None):
         # With index_col=False pandas drops surplus values and only warns.
         warnings.simplefilter("error", pd.errors.ParserWarning)
         try:
-            return pd.read_csv(path, sep=sep, engine="python", encoding="utf-8-sig", index_col=False, nrows=nrows,
-                               **layout)
+            # low_memory=False: a text far down must not change how the numbers above it are read.
+            return pd.read_csv(path, sep=sep, engine="c", low_memory=False, encoding="utf-8-sig", index_col=False,
+                               nrows=nrows, **layout)
         except (pd.errors.ParserWarning, pd.errors.ParserError) as exc:
             raise RuntimeError("The CSV file has rows with more values than its first line has columns "
                                "(lines above the table, or a decimal comma between commas?).") from exc
+
+
+@functools.lru_cache(maxsize=2)  # vibration and speed can come from two files or sheets
+def _read_table(path: str, sheet: str | None, modified_ns: int, size: int):
+    """Read a CSV file (sheet None) or an Excel sheet; time and size of the file only tell a changed file apart."""
+    return _read_csv_df(path) if sheet is None else pd.read_excel(path, sheet_name=sheet, header=0, engine="calamine")
+
+
+def _table_column(path: str, sheet: str | None, name: str) -> np.ndarray:
+    stat = os.stat(path)
+    df = _read_table(path, sheet, stat.st_mtime_ns, stat.st_size)
+    if name not in df.columns:
+        raise KeyError(f"Column not found: {name}")
+    return _series_to_numeric_array(df[name]).copy()  # the caller may change it, the kept table must not
 
 
 def _series_to_numeric_array(series) -> np.ndarray:
@@ -1201,10 +1217,7 @@ def file_name_for(name: str) -> str:
 
 def read_signal_from_source(path: str, file_type: str, container_name: str, signal_name: str) -> np.ndarray:
     if file_type == "excel":
-        df = pd.read_excel(path, sheet_name=container_name, header=0)
-        if signal_name not in df.columns:
-            raise KeyError(f"Column not found: {signal_name}")
-        return _series_to_numeric_array(df[signal_name])
+        return _table_column(path, container_name, signal_name)
 
     if file_type == "tdms":
         if not _HAVE_TDMS:
@@ -1216,10 +1229,7 @@ def read_signal_from_source(path: str, file_type: str, container_name: str, sign
         return np.asarray(group[signal_name][:], dtype=np.float64)
 
     if file_type == "csv":
-        df = _read_csv_df(path)
-        if signal_name not in df.columns:
-            raise KeyError(f"Column not found: {signal_name}")
-        return _series_to_numeric_array(df[signal_name])
+        return _table_column(path, None, signal_name)
 
     if file_type == "unv":
         for ch in read_channels(path)[0]:

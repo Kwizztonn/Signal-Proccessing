@@ -1,6 +1,6 @@
 # Teşhis sekmesi (Diagnosis)
 
-Durum: 2026-12-27'de yağ girdabı satırı çıkarılarak onaylandı; aynı gün planı yazarken bulunanlarla düzeltildi ("Onaydan
+Durum: sınav yapıldı, 1, 3, 5, 10, 11 ve 12 tutmadı ("Sonuçlar"); arayüz Burak'ın onayını bekliyor. 2026-12-27'de yağ girdabı satırı çıkarılarak onaylandı; aynı gün planı yazarken bulunanlarla düzeltildi ("Onaydan
 sonra değişenler"). Plan incelemesinden ve Bently ve Hatch 2002'den gelen beş değişiklik 2026-12-28'de onaylandı.
 Kural kodunun denetimi beş kuralı daha değiştirdi ("Kod denetiminden sonra değişenler"); Burak bunları ve 4. ölçütün ek denetimindeki
 0 yerine 48 sınırını 2026-12-28'de, sınavdan önce onayladı. Aynı gün, yine sınavdan önce üç karar daha onaylandı: "arttı" için 1,3 yerine
@@ -302,6 +302,52 @@ Sürtmenin yakalandığını gösterecek uygun gerçek kayıt yok; bu satırda e
 Gevşekliğin (b) izi için de yok. ISAC setinde her devirde iki sağlam kayıt var, sınır çok geniş çıkar; ölçüt konmadı.
 
 Sentetik sinyal yalnız genel kontroldür: bilinen genlikler, sınır değerleri, hatalı girdiler.
+
+## Sonuçlar
+
+Sınav 2026-12-28'de, `4991d0b` sürümüyle bir kez koşturuldu. Eksik kayıt ve hesaplanamayan sinyal yok. Kural ve ölçüt sonuçlardan sonra değişmedi.
+"Açık": karar verilemeyen; 7, 9 ve 12'nin ölçütü bunları saymaz, sayıları bu yüzden yanlarında yazar.
+
+| Ölçüt | İstenen | Sonuç | |
+|---|---|---|---|
+| 1. Torino sağlam, `Found` | ≤ 1 / 24 | 2 / 24 | **tutmadı** |
+| 2. Torino iç bilezik: iç / dış `Found` | ≥ 12 / ≤ 1 | 12 / 0 (24 sinyalde) | tuttu, tam sınırda |
+| 3. Pompa, arızalı bilezik | ≥ 9 / 17 | 5 / 17; %100, 75, 50 devirde 0/6, 5/6, 0/5; hiçbirinde öbür bilezik | **tutmadı** |
+| 3. Pompa sağlam parçalar | ≤ %5 | 14 / 533 (%2,6) | tuttu |
+| 4. Zenodo sağlam, "arttı" / gevşeklik | ≤ 48 / ≤ 4 | 17 / 960 (18 açık); 0 / 80 | tuttu |
+| 5. Zenodo balanssızlık 1× | ≥ 54 / 60 | 40 / 60; 20, 30, 40 Hz'de 0, 20, 20 (20'şer dosya) | **tutmadı** |
+| 7. Pompa motor 4 sağlam, "arttı" | ≤ %5 | 0 / 1800, ama 1210 açık (%67) | tuttu, zayıf kanıt |
+| 8. Pompa 80 g ve 120 g, 1× | ikisi de | ikisi de | tuttu |
+| 9. Brito sağlam, "arttı" | ≤ 6 / 120 | 2 / 120, ama 75 açık | tuttu, zayıf kanıt |
+| 10. Brito balanssızlık / eksen kaçıklığı | ≥ 4 / ≥ 3 | 5 / 4 (5'er deneyde) | tuttu |
+| 10. Brito gevşeklik / sağlamda gevşeklik | ≥ 3 / ≤ 1 | 1 / 0 (5'er deneyde) | **tutmadı** |
+| 11. MaFaulDa bulunan devir | ≥ 28 / 31 | 27 / 31 | **tutmadı** |
+| 12. MaFaulDa sağlamda ½× | ≤ 9 / 186 | 13 / 186 (179'unda arandı) | **tutmadı** |
+| 13. MaFaulDa bilezikler `No verdict` | hepsi | 186 / 186 | tuttu |
+
+**Yalnız raporlananlar.**
+
+- 6 (Zenodo, 10'ar dosya; 10, 20, 30, 40 Hz). Eksen kaçıklığı dosyalarında Misalignment 0, 0, 10, 10; Rub 10, 4, 10, 0. Rulman arızası
+  dosyalarında Misalignment, Unbalance ve Looseness 0; Rub 10, 10, 10, 0. Sürtme olmayan dosyaların çoğunda sürtme satırı `Check` verdi.
+- 7'nin tersi (arada yeniden kurulum var): 1., 2. ve 3. sensörde 6× on beş parçanın hepsinde "arttı" (15 / 90'ar), 4. sensörde 0, 5.'de 1.
+- 8 (pompa). Unbalance: motor tarafı 1-4 yok, pompa tarafı 1-3 var. Misalignment: açısal 1-5 yok, paralel ve birleşik 3-4 var. Rub: paralel ve
+  birleşik 2-4'te yanlış. Gevşek ayak (iki devir): Looseness yalnız 1. sensörde; Unbalance, Misalignment ve Rub da `Check`.
+
+**Koşu notları.** Brito'da 20 deneyin 3'ü kesintisizlik denetimini geçti; plan gereği hepsi 1 s'lik genliklerin medyanıyla yargılandı, ½× aranmadı. MaFaulDa'nın
+30,72 Hz'lik kaydı 150 turun hemen altında kaldığından ½× en çok 180 sinyalde aranabilirdi. Pompa parçalarından NaN veya sabit olan atılır; atılan çıkmadı.
+
+**Tutmayanların ölçülen nedeni** (sınavdan sonra bakıldı; kural değişmedi).
+
+- 5: 20 Hz'de ağırlık eklenince 1× sekiz sensör-ağırlık çiftinin yedisinde azaldı (0,29-0,99 kat), birinde 1,45-1,58 kat arttı. Disklerden
+  birinin on dosyasında hiçbir sensörde artış yok; yalnız artışa bakan bir kural en çok 50'ye ulaşır, 54'e değil. Var olan balanssızlığı kısmen götürmüş olabilir; bunu göstermek için faz gerekir.
+- 10: gevşeklikte 1× dört sensörde de arttı, ama 2× ve 3× çoğunlukla ya artmadı ya da sağlam deneyler arasındaki oynama kararı engelledi.
+  Beş deneyin beşinde Unbalance da `Check`: bu düzenekte 1× artışı gevşekliği balanssızlıktan ayırmıyor.
+- 11: dört kaçağın dördü de 5. kanalda; mil çizgisinden 0,25-0,49 Hz uzaktaki daha yüksek çizgi seçildi. İki çizgi uyarısı yalnız birinde çıktı.
+- 12: 13 çizginin 5'i tek kayıtta (34,2 Hz, altı kanalın beşi); orada gerçek bir ½× titreşimi olabilir. Kalan 8'i sekiz ayrı kayda dağılmış.
+
+**Satırlara etkisi.** Yazılı kurala göre (1, 3, 5, 10) iki bilezik, Unbalance ve Looseness satırları `No verdict` olur; ölçülen sayı ve sınır yine
+yazılır. Misalignment ölçütünü tuttu. 11 ve 12 için karar Burak'ta; öneri: Rub da kapanır (½× yanlış alarmı ve 6'daki yanlış `Check`ler), 11 satır
+kapatmaz, kullanılan devir tabloda yazar. Bu kayıtlar artık görülmüştür: kural değişirse yeni sınav başka kayıt ister.
 
 ## Adımlar
 

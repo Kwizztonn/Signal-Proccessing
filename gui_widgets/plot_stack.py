@@ -12,6 +12,8 @@ import pyqtgraph as pg
 from PyQt6.QtCore import QRectF, Qt, pyqtSignal
 from PyQt6.QtWidgets import QHBoxLayout, QLabel, QSizePolicy, QVBoxLayout, QWidget
 
+from gui_widgets.peak_image import PeakImageItem
+
 __all__ = ["PlotStackWidget"]
 
 
@@ -142,7 +144,7 @@ class PlotStackWidget(QWidget):
         name = str(color_cfg.get("cmap") or "viridis") + ("_r" if color_cfg.get("reverse", False) else "")
         colormap = pg.colormap.get(name, source="matplotlib")
 
-        image = pg.ImageItem(axisOrder="row-major")
+        image = PeakImageItem(axisOrder="row-major")
         image.setImage(np.nan_to_num(values, nan=lo), autoLevels=False)
         image.setRect(rect)
         item = self.plots[plot_name].getPlotItem()

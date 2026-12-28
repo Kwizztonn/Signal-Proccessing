@@ -14,6 +14,7 @@ from matplotlib.figure import Figure
 from matplotlib.ticker import MaxNLocator
 from PyQt6.QtCore import QRectF
 
+from gui_widgets.peak_image import draw_peak_image
 from gui_widgets.plot_stack import PlotStackWidget
 
 __all__ = ["WaveletWidget", "build_wavelet_figure"]
@@ -121,9 +122,8 @@ def build_wavelet_figure(state: dict, style: dict, view_range=None) -> Figure:
     ax_signal = fig.add_subplot(grid[1, 0], sharex=ax)
     ax_bands = fig.add_subplot(grid[:, 1])
 
-    # Rasterized: one vector cell per pixel would make a PDF of tens of megabytes.
-    mesh = ax.pcolormesh(*_cell_edges(state), state["S"], cmap=style["cmap"], vmin=style["vmin"], vmax=style["vmax"],
-                         rasterized=True)
+    mesh = draw_peak_image(ax, state["S"], *_cell_edges(state), cmap=style["cmap"], vmin=style["vmin"],
+                           vmax=style["vmax"])
     ax.set_yscale("log")
     fig.colorbar(mesh, ax=ax, label=state["colorbar_label"])
     fig.suptitle(state["title"])

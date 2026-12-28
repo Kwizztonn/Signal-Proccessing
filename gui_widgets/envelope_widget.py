@@ -22,6 +22,7 @@ class EnvelopeKurtogramWidget(PlotStackWidget):
         super().__init__({"kurt": 3, "env": 2}, mini=mini, parent=parent)
         self.kurt_item = self.plots["kurt"].getPlotItem()
         self.env_item = self.plots["env"].getPlotItem()
+        self.env_item.setDownsampling(auto=self.mini, mode="peak")
 
     def _draw(self, state: dict, color_cfg: dict) -> None:
         is_kurtogram = str(state.get("kind", "")).lower() == "kurtogram"
@@ -76,14 +77,7 @@ class EnvelopeKurtogramWidget(PlotStackWidget):
         self.env_item.setLabel("left", state.get("ylabel", "Envelope amplitude [peak]"))
 
         if freqs.size and spec.size:
-            if self.mini and freqs.size > 3500:
-                step = max(1, freqs.size // 3500)
-                freqs_plot = freqs[::step]
-                spec_plot = spec[::step]
-            else:
-                freqs_plot = freqs
-                spec_plot = spec
-            self.env_item.plot(freqs_plot, spec_plot, pen=pg.mkPen("#1f77b4", width=1.1), connect="finite")
+            self.env_item.plot(freqs, spec, pen=pg.mkPen("#1f77b4", width=1.1), connect="finite")
             x0, x1 = self._finite_range(freqs)
             y0, y1 = self._finite_range(spec, default=(0.0, 1.0))
             y0 = min(0.0, y0)

@@ -20,6 +20,7 @@ import Son_wth_logo_alphav1 as trdsp  # noqa: E402
 from dsp_core.waterfall_signals import resample_band_limited, speed_turning_index  # noqa: E402
 from file_io.unv_reader import read_channels, read_data  # noqa: E402
 from nptdms import ChannelObject, TdmsWriter  # noqa: E402
+from scipy.signal import spectrogram  # noqa: E402
 from tests.envelope_validation import TestRunner  # noqa: E402
 
 ACC_TO_RPM = "Resample Acc -> RPM timebase"
@@ -151,6 +152,39 @@ def test_order_trace_in_db(runner: TestRunner, gui: gui_tests.GuiSession):
             runner.check(f"Order trace in dB, {spectra} spectra, {label}", m.sum() >= 9 and off < 1e-9, f"off by {off:.3g} dB")
 
 
+def test_band_power(runner: TestRunner, gui: gui_tests.GuiSession):
+    """'RMS band power' must give the power in the band, in every spectrum type, on a line and on measured vibration."""
+    path = gui_tests.fetch_sample("dataset58b_with_wrong_CRLF_before-1.uff")
+    channels = {ch.name: ch for ch in read_channels(path)[0]}
+    car = read_data(path, channels["Time for 右后轮心:+Z [g]"])[:256000]
+    fs, order, bw = 25600.0, 5.0, 40.0
+    rpm = np.linspace(1200.0, 1800.0, car.size)
+    phase = 2 * np.pi * np.cumsum(rpm / 60.0) / fs
+    combo = gui.window.wf_out
+    before = combo.currentText()
+    for name, acc in (("measured car wheel", car), ("line of 10 g on it", car + 10.0 * np.sin(order * phase))):
+        traces = {}
+        for out in ("Amplitude", "Power", "PSD", "ASD"):
+            combo.setCurrentText(out)
+            st = waterfall(gui, acc, rpm, fs, fs, nfft=4096)
+            view = trdsp.WaterfallPlotWidget()
+            view.set_state({**st, "order_extract_mode": "RMS band power", "order_bw": bw, "order_bw_unit": "Hz"})
+            view.rpms_trace = speeds = np.asarray(st["frame_rpms"], float)
+            traces[out] = view._extract_order_trace(order)
+            view.close()
+        # Independent: SciPy's density spectrum, summed over the same lines.
+        freqs, _, density = spectrogram(acc, fs, "hann", 4096, 2048, detrend=False, scaling="density")
+        power = np.array([row[np.abs(freqs - order * r / 60.0) <= bw].sum() for row, r in zip(density.T, speeds)]) * freqs[1]
+        for out, want in (("Amplitude", np.sqrt(2.0 * power)), ("Power", power), ("PSD", power), ("ASD", np.sqrt(power))):
+            off = float(np.max(np.abs(traces[out] / want - 1.0)))
+            # 1e-9: the same sums, only rounding differs.
+            runner.check(f"RMS band power, {name}, {out}", off < 1e-9, f"largest difference {100 * off:.2f} %")
+    combo.setCurrentText(before)
+    # 1 %: leakage outside the band and the measured vibration inside it.
+    off = float(np.max(np.abs(traces["ASD"] * np.sqrt(2.0) / 10.0 - 1.0)))
+    runner.check("RMS band power: the line of 10 g reads 10 g", off < 0.01, f"off by {100 * off:.2f} %")
+
+
 def test_speed_turning_index(runner: TestRunner, gui: gui_tests.GuiSession):
     up, down = np.linspace(1000.0, 3000.0, 50), np.linspace(3000.0, 1000.0, 50)
     noise = 5.0 * np.random.default_rng(5).standard_normal(100)
@@ -175,6 +209,68 @@ def test_speed_turning_index(runner: TestRunner, gui: gui_tests.GuiSession):
         runner.check(f"Turning point: {label}", got == want, f"{got}, wanted {want}")
 
 
+def passes(fs: float, up: float, hold: float, down: float) -> np.ndarray:
+    """Return a run-up from 600 to 6000 rpm, a hold and a coast-down that decays towards 600 rpm; durations in s."""
+    t_down = np.arange(int(down * fs)) / fs
+    return np.r_[np.linspace(600.0, 6000.0, int(up * fs)), np.full(int(hold * fs), 6000.0),
+                 600.0 + 5400.0 * np.exp(-4.0 * t_down / max(down, 1.0))]
+
+
+def test_speed_cleaning(runner: TestRunner, gui: gui_tests.GuiSession):
+    """Outliers go, every pass of the machine stays."""
+    clean = trdsp.clean_rpm_signal
+    rng = np.random.default_rng(7)
+    shapes = {"run-up 60 s, coast-down 30 s": (60, 0, 30), "hold 60 s, coast-down 30 s": (0, 60, 30),
+              "run-up 10 s, hold 70 s, coast-down 10 s": (10, 70, 10), "coast-down only": (0, 0, 40)}
+    for fs in (10.0, 100.0, 2048.0):
+        for label, shape in shapes.items():
+            true = passes(fs, *shape)
+            for kind, rpm in (("no noise", true), ("1 rpm steps", np.round(true)),
+                              ("0.5 rpm noise", true + 0.5 * rng.standard_normal(true.size))):
+                got = clean(rpm)
+                lost, off = np.count_nonzero(~np.isfinite(got)), np.nanmax(np.abs(got - rpm))
+                # 0.1 s of the fastest change: the corner between two passes may be cut by one tacho sample at 10 Hz.
+                limit = max(1.0, 0.1 * np.max(np.abs(np.diff(true))) * fs)
+                runner.check(f"Speed kept, {label}, {fs:g} Hz, {kind}", lost == 0 and off <= limit,
+                             f"{lost} of {rpm.size} samples lost, changed by up to {off:.2f} rpm")
+        true = passes(fs, 60, 0, 30)
+        at = np.array([0, true.size // 3, true.size // 3 + 1, 5 * true.size // 6, true.size - 1])
+        bad = true.copy()
+        bad[at] = (9999.0, 99999.0, 99999.0, 100.0, 9999.0)
+        gone = np.flatnonzero(np.isnan(clean(bad, mode="mask")))
+        # The sharp corner at 60 s, where the slope jumps, may lose 1 % of the record (0.9 s). Beside the corner an outlier
+        # takes at most four good samples with it, those whose surroundings it is part of. All are bridged below.
+        beside = [i for i in gone if np.min(np.abs(at - i)) > 1 and not 0.0 <= i / fs - 60.0 <= 0.9]
+        runner.check(f"Outliers in both passes and at both ends are removed, {fs:g} Hz",
+                     np.all(np.isin(at, gone)) and len(beside) <= 4 * at.size,
+                     f"{gone.size} samples removed, {len(beside)} good ones away from the corner")
+        off = np.nanmax(np.abs(clean(bad) - true))
+        # 1 % of the top speed: a straight line over one or two missing samples.
+        runner.check(f"The gaps are bridged on the speed curve, {fs:g} Hz", off <= 60.0, f"off by up to {off:.2f} rpm")
+
+    # An outlier of a 10 Hz tacho that was interpolated to a higher rate is a wide triangle; a coarse tacho has few samples.
+    for label, fs_rpm, seconds, method in (("10 Hz tacho", 10.0, 90, "Linear"), ("1 Hz tacho", 1.0, 60, "Linear"),
+                                           ("10 Hz tacho, nearest sample", 10.0, 90, "Nearest")):
+        rpm = 3000.0 + rng.standard_normal(int(seconds * fs_rpm))
+        rpm[rpm.size // 2] = 9000.0
+        worker = trdsp.PlotWorker({"waterfall_resample_mode": RPM_TO_ACC, "waterfall_resample_interp": method})
+        _, got, _ = worker._align_waterfall_signals(np.zeros(int(seconds * 1024)), rpm, 1024.0, fs_rpm)
+        # 5 rpm: five standard deviations of the noise.
+        runner.check(f"Outlier of a {label} at 1024 Hz", np.nanmax(np.abs(got - 3000.0)) < 5.0,
+                     f"largest speed {np.nanmax(got):.1f} rpm")
+
+    # Standstill before the run-up stays without a speed: it must not be labelled with the first valid one.
+    rpm = np.r_[np.zeros(50), np.linspace(100.0, 3000.0, 300)]
+    worker = trdsp.PlotWorker({"waterfall_resample_mode": RPM_TO_ACC, "waterfall_resample_interp": "Linear"})
+    _, got, _ = worker._align_waterfall_signals(np.zeros(35 * 1024), rpm, 1024.0, 10.0)
+    runner.check("Standstill carries no speed", np.all(np.isnan(got[: int(4.8 * 1024)])) and np.isfinite(got[6 * 1024]))
+    for label, rpm in (("empty", []), ("one sample", [1000.0]), ("two samples", [1000.0, 1010.0]),
+                       ("constant", [1000.0] * 50), ("all invalid", [np.nan, 0.0, -5.0, np.inf])):
+        got = clean(np.array(rpm, dtype=float))
+        want = np.where(np.isfinite(rpm) & (np.array(rpm) > 0), rpm, np.nan) if rpm else np.array([])
+        runner.check(f"Speed cleaning: {label}", np.array_equal(got, want, equal_nan=True), str(got[:4]))
+
+
 def test_mixed_directions(runner: TestRunner, gui: gui_tests.GuiSession):
     """1 g on the way up and 0.2 g on the way down must not be shown as one machine state without a word."""
     fs = 2048.0
@@ -188,8 +284,8 @@ def test_mixed_directions(runner: TestRunner, gui: gui_tests.GuiSession):
     turn = float(first.split(" at ")[1].split(" s")[0]) if " at " in first else np.nan
     runner.check("A run-up and coast-down is named, with its turning point",
                  shown and first.startswith("WARNING") and abs(turn - 20.0) <= 0.3, first)  # a frame lasts 0.5 s
-    # Both passes equally long: clean_rpm_signal() drops the shorter one of a speed signal without noise.
-    text = waterfall(gui, acc, rpm, fs, fs, crop=(5.0, 35.0))["stats_text"]
+    # Unequal passes: the shorter one must not be dropped as an outlier.
+    text = waterfall(gui, acc, rpm, fs, fs, crop=(12.0, 35.0))["stats_text"]
     runner.check("The turning point is counted from the start of the record, also with a time window",
                  any(f"at {s} s" in text for s in ("19.9", "20.0", "20.1")), text.split("\n")[0])
     for label, crop, amplitude in (("run-up", (0.0, 19.9), 1.0), ("coast-down", (20.1, 40.0), 0.2)):
@@ -211,7 +307,7 @@ def main() -> int:
     with tempfile.TemporaryDirectory() as work_dir:
         gui = gui_tests.GuiSession(work_dir)
         for test in (test_resample_band_limited, test_no_false_lines, test_measured_record, test_order_trace_in_db,
-                     test_speed_turning_index, test_mixed_directions):
+                     test_band_power, test_speed_turning_index, test_speed_cleaning, test_mixed_directions):
             print(f"\n{test.__name__}")
             try:
                 test(runner, gui)

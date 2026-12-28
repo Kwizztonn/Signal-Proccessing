@@ -111,6 +111,7 @@ except Exception as exc:
 # --- Variational mode decomposition ---
 from dsp_core.vmd_decomposition import SAMPLES_PER_REV, compute_order_vmd, compute_vmd, speed_at
 from dsp_core.waterfall_signals import resample_band_limited, speed_turning_index
+from gui_widgets.peak_image import PeakImageItem, draw_peak_image, peak_per_pixel
 from gui_widgets.vmd_widget import VmdWidget, build_vmd_figure, vmd_panels
 from file_io.unv_reader import read_channels, read_data
 
@@ -408,6 +409,36 @@ def _hann_window(N: int, kind: str = "periodic") -> np.ndarray:
     return 0.5 - 0.5 * np.cos(2.0 * np.pi * n / N)
 
 
+def _speed_outliers(rpm: np.ndarray, thresh: float) -> np.ndarray:
+    """Return the indices of samples that leave the speed curve and come back; ``rpm`` is NaN where invalid.
+
+    A slope far from the median slope of the record only makes a candidate, because a whole coast-down has one too.
+    An outlier also differs, in slope and in value, from the median of five samples around it that lie 1 % of the
+    record apart (the Hampel filter of Pearson 2002, doi:10.1109/87.974338 [Pearson2002], on spaced samples). Of a
+    monotonic curve nothing is removed, of a sharp corner between two passes at most about 1 % of the record.
+    shortcut: an outlier wider than about 2 % of the record stays, compare with a second speed channel if that occurs.
+    """
+    last = rpm.size - 1
+    slope = np.diff(rpm)
+    typical = np.nanmedian(slope)
+    limit = thresh * 1.4826 * (float(np.nanmedian(np.abs(slope - typical))) or 1e-12)
+    reach = max(1, rpm.size // 100)
+
+    def surroundings(values, at):
+        # The record is mirrored at its two ends.
+        nearby = np.abs(at[:, None] + reach * np.arange(-2, 3))
+        nearby = np.abs(values.size - 1 - np.abs(values.size - 1 - nearby))
+        return np.nanmedian(values[nearby], axis=1)
+
+    steep = np.flatnonzero(np.abs(slope - typical) > limit)
+    steep = steep[np.abs(slope[steep] - surroundings(slope, steep)) > limit]
+    at = np.unique(np.r_[steep, steep + 1])
+    # Mirroring bends a sloping curve by up to twice the slope per mirrored sample.
+    mirrored = np.maximum(2 * reach - np.minimum(at, last - at), 0)
+    bend = 2.0 * mirrored * np.abs(surroundings(slope, np.minimum(at, last - 1)))
+    return at[np.abs(rpm[at] - surroundings(rpm, at)) > limit + bend]
+
+
 def clean_rpm_signal(
     rpm: np.ndarray,
     mode: str = "interpolate",
@@ -426,7 +457,7 @@ def clean_rpm_signal(
         valid neighbors; isolated leading/trailing invalids become NaN.
         "mask" – replace invalid samples with NaN (no gap-filling).
     spike_mad_thresh : float
-        Spike rejection threshold in median-absolute-deviation units on the
+        Spike rejection threshold in median-absolute-deviation units of the
         first derivative.  Set to 0 to disable.
     smooth : bool
         If True, apply a centered running-median smoother of width smooth_kernel
@@ -445,18 +476,9 @@ def clean_rpm_signal(
     # Mark fundamentally invalid values
     invalid = ~np.isfinite(rpm) | (rpm <= 0.0)
 
-    # Spike rejection using MAD on derivative
-    if spike_mad_thresh > 0.0 and rpm.size > 2:
-        drpm = np.diff(rpm)
-        med_d = float(np.nanmedian(drpm))
-        mad_d = float(np.nanmedian(np.abs(drpm - med_d))) or 1e-12
-        spikes = np.abs(drpm - med_d) > spike_mad_thresh * mad_d * 1.4826
-        # Mark both samples surrounding a derivative spike
-        spike_idx = np.where(spikes)[0]
-        invalid[spike_idx] = True
-        invalid[np.clip(spike_idx + 1, 0, rpm.size - 1)] = True
-
     rpm[invalid] = np.nan
+    if spike_mad_thresh > 0.0 and np.count_nonzero(~invalid) > 2:
+        rpm[_speed_outliers(rpm, spike_mad_thresh)] = np.nan
 
     if mode == "interpolate":
         valid_idx = np.where(np.isfinite(rpm))[0]
@@ -480,6 +502,10 @@ def clean_rpm_signal(
         rpm = smoothed
 
     return rpm
+
+
+HANN_NOISE_BANDWIDTH_BINS = 1.5
+"""A Hann window spreads the power of a line over its neighbours: a sum of line powers is this much too high [Harris1978]."""
 
 
 def apply_order_tracking_filter(
@@ -1343,6 +1369,12 @@ def aggregate_duplicate_rpms(rpms: np.ndarray, spectra: np.ndarray):
     return uniq, out
 
 
+def _cell_edges(centres: np.ndarray) -> np.ndarray:
+    """Return the edges of evenly spaced cells around ``centres``; a single centre gets a cell of width 1."""
+    half = 0.5 * (centres[-1] - centres[0]) / (centres.size - 1) if centres.size > 1 else 0.5
+    return np.linspace(centres[0] - half, centres[-1] + half, centres.size + 1)
+
+
 def _show_hover_label(label, text: str, pos) -> None:
     """Show `text` next to `pos` (pixels in the label's parent), kept inside the parent."""
     area = label.parentWidget()
@@ -1514,6 +1546,7 @@ class InteractivePlotWidget(QWidget):
         vb.enableAutoRange(pg.ViewBox.XYAxes, False)
         vb.sigRangeChanged.connect(self._update_annotation_buttons)
         pi.showGrid(x=True, y=True, alpha=0.25)
+        pi.setDownsampling(auto=self.mini, mode="peak")
         self.root.addWidget(pw)
 
         pw.scene().sigMouseClicked.connect(self._on_mouse_clicked)
@@ -1753,11 +1786,6 @@ class InteractivePlotWidget(QWidget):
             x = np.asarray(series["x"], dtype=np.float64)
             y = np.asarray(series["y"], dtype=np.float64)
 
-            if self.mini and x.size > 3500:
-                step = max(1, x.size // 3500)
-                x = x[::step]
-                y = y[::step]
-
             item = pg.PlotDataItem(
                 x=x,
                 y=y,
@@ -1823,12 +1851,8 @@ class InteractivePlotWidget(QWidget):
 
         style = resolve_image_style(S, state.get("scale", "Linear"), color_cfg)
 
-        image_item = pg.ImageItem(axisOrder="row-major")
+        image_item = PeakImageItem(axisOrder="row-major")
         image_item.setImage(S, autoLevels=False)
-        try:
-            image_item.setOpts(interpolate=True)
-        except Exception:
-            pass
         image_item.setRect(QRectF(x0, y0, x1 - x0, y1 - y0))
         image_item.setLevels((style["vmin"], style["vmax"]))
         image_item.setColorMap(style["cm"])
@@ -2388,12 +2412,11 @@ class Waterfall2DStandaloneWindow(QDialog):
             vmin = None
             vmax = None
 
-        mesh = ax.imshow(
+        mesh = draw_peak_image(
+            ax,
             S_to_display,
-            aspect="auto",
-            origin="lower",
-            extent=[float(freqs[0]), float(freqs[-1]), float(rpms[0]), float(rpms[-1])],
-            interpolation="bilinear",
+            _cell_edges(freqs),
+            _cell_edges(rpms),
             cmap=style["cmap"],
             norm=norm_to_use,
             vmin=vmin,
@@ -2483,14 +2506,12 @@ class Waterfall3DWindow(QDialog):
             self.canvas.draw_idle()
             return
 
-        max_freq_points = 900
-        max_rpm_lines = 55
-        sx = max(1, int(np.ceil(freqs.size / max_freq_points)))
-        sy = max(1, int(np.ceil(rpms.size / max_rpm_lines)))
-
-        freqs_ds = np.asarray(freqs[::sx], dtype=np.float64)
-        rpms_ds = np.asarray(rpms[::sy], dtype=np.float64)
-        S_ds = np.asarray(S[::sy, ::sx], dtype=np.float64)
+        # Every drawn point is the peak of the cells it stands for.
+        rows = np.linspace(0.0, rpms.size, min(55, rpms.size) + 1)
+        cols = np.linspace(0.0, freqs.size, min(2400, freqs.size) + 1)
+        rpms_ds = np.interp(0.5 * (rows[:-1] + rows[1:]) - 0.5, np.arange(rpms.size), rpms)
+        freqs_ds = np.interp(0.5 * (cols[:-1] + cols[1:]) - 0.5, np.arange(freqs.size), freqs)
+        S_ds = peak_per_pixel(peak_per_pixel(S, rows, 0), cols, 1)
 
         finite = S_ds[np.isfinite(S_ds)]
         if finite.size == 0:
@@ -3134,13 +3155,6 @@ class WaterfallPlotWidget(QWidget):
         y1 = float(rpms[-1] + 0.5 * dy)
 
         self._upper_image_item.setImage(S, autoLevels=False)
-        # The waterfall is already resampled to the current viewport resolution
-        # in _render_waterfall_view_from_frames(). Extra GPU interpolation here
-        # makes rectangle-zoomed ridges look soft/blurred.
-        try:
-            self._upper_image_item.setOpts(interpolate=False)
-        except Exception:
-            pass
         self._upper_image_item.setRect(QRectF(x0, y0, x1 - x0, y1 - y0))
 
         self._display_S = np.asarray(S, dtype=np.float64)
@@ -3227,23 +3241,18 @@ class WaterfallPlotWidget(QWidget):
         if local_rpms.size < 2 or local_spectra.size == 0:
             return self.freqs_full_display, self.rpms_full_display, self.S_full_display
 
-        freq_sel = (freqs_u >= render_f_lo) & (freqs_u <= render_f_hi)
-        if np.count_nonzero(freq_sel) < 4:
-            center = 0.5 * (render_f_lo + render_f_hi)
-            idx = int(np.searchsorted(freqs_u, center, side='left'))
-            j0 = max(0, idx - 32)
-            j1 = min(freqs_u.size, idx + 32)
-            local_freqs = freqs_u[j0:j1]
-            local_spectra = local_spectra[:, j0:j1]
-        else:
-            local_freqs = freqs_u[freq_sel]
-            local_spectra = local_spectra[:, freq_sel]
+        # One bin beyond the view on each side, so that the interpolation covers it.
+        j0 = max(0, int(np.searchsorted(freqs_u, render_f_lo, side="right")) - 1)
+        j1 = min(freqs_u.size, int(np.searchsorted(freqs_u, render_f_hi, side="left")) + 1)
+        local_freqs = freqs_u[j0:j1]
+        local_spectra = local_spectra[:, j0:j1]
 
         if local_freqs.size < 2 or local_spectra.size == 0:
             return self.freqs_full_display, self.rpms_full_display, self.S_full_display
 
-        pix_h = max(1, int(self.upper.viewport().height()))
-        pix_w = max(1, int(self.upper.viewport().width()))
+        ratio = self.upper.devicePixelRatioF()
+        pix_h = max(1, int(self.upper.viewport().height() * ratio))
+        pix_w = max(1, int(self.upper.viewport().width() * ratio))
 
         target_rows = max(
             int(self._viewport_min_points),
@@ -3262,7 +3271,9 @@ class WaterfallPlotWidget(QWidget):
         target_cols = int(min(int(self._viewport_max_cols), max(2, target_cols)))
 
         target_rpms = np.linspace(render_r_lo, render_r_hi, target_rows)
-        target_freqs = np.linspace(render_f_lo, render_f_hi, target_cols)
+        # A whole number of steps per bin: every spectral line keeps its exact value, also above the column limit.
+        steps = max(1, round((target_cols - 1) / (local_freqs.size - 1)))
+        target_freqs = np.linspace(local_freqs[0], local_freqs[-1], steps * (local_freqs.size - 1) + 1)
 
         local_spectra = np.maximum(local_spectra, 0.0)
 
@@ -3854,11 +3865,9 @@ class WaterfallPlotWidget(QWidget):
                     elif out_type == "ASD":
                         values[i] = float(np.sqrt(np.sum(band * band) * df))
                     elif out_type == "Power":
-                        values[i] = float(np.sum(band))
+                        values[i] = float(np.sum(band) / HANN_NOISE_BANDWIDTH_BINS)
                     else:
-                        # Amplitude bins are converted to RMS² approximately,
-                        # summed, then converted back to peak amplitude.
-                        values[i] = float(np.sqrt(np.sum((band / np.sqrt(2.0)) ** 2)) * np.sqrt(2.0))
+                        values[i] = float(np.sqrt(np.sum(band * band) / HANN_NOISE_BANDWIDTH_BINS))
             else:
                 values[i] = float(np.interp(fc, freqs_src, S_lin[i, :], left=np.nan, right=np.nan))
         if rpms_src.size != target_rpms.size or not np.array_equal(rpms_src, target_rpms):
@@ -4126,15 +4135,8 @@ class WaterfallPlotWidget(QWidget):
 
         style = resolve_image_style(self.S, state.get("scale", "Linear"), color_cfg)
 
-        img = pg.ImageItem(axisOrder="row-major")
+        img = PeakImageItem(axisOrder="row-major")
         img.setImage(self.S, autoLevels=False)
-        # For waterfall, disable ImageItem-level interpolation. The code below
-        # rebuilds/resamples the visible viewport itself after zooming, so
-        # enabling ImageItem interpolation causes an additional smoothing pass.
-        try:
-            img.setOpts(interpolate=False)
-        except Exception:
-            pass
         img.setRect(QRectF(x0, y0, x1 - x0, y1 - y0))
         img.setLevels((style["vmin"], style["vmax"]))
         img.setColorMap(style["cm"])
@@ -5498,6 +5500,9 @@ class PlotWorker(QObject):
         keep = t_acc <= (t_end + 0.5 / max(fs_acc, 1e-12))
         t_dst = t_acc[keep]
         acc_out = acc[:t_dst.size]
+        # Before the resampling, because it widens an outlier; what stays invalid at the ends is judged again below.
+        rpm_valid = clean_rpm_signal(rpm, mode="interpolate")
+        rpm = np.where(np.isfinite(rpm_valid), rpm_valid, rpm)
         rpm_out = self._resample_uniform_signal(rpm, fs_rpm, t_dst, interp_mode)
         acc_clean = np.nan_to_num(acc_out, nan=0.0, posinf=0.0, neginf=0.0).astype(np.float64)
         rpm_clean = clean_rpm_signal(rpm_out, mode="interpolate").astype(np.float64)
@@ -7855,7 +7860,7 @@ class MainWindow(QMainWindow):
                     except Exception:
                         pass
 
-                fig.savefig(path, dpi=150)
+                fig.savefig(path, dpi=300)
                 QMessageBox.information(self, "Export", f"Plot exported successfully:\n{path}")
                 return
             elif state["kind"] == "wavelet_scalogram":
@@ -7887,45 +7892,9 @@ class MainWindow(QMainWindow):
 
                 style = resolve_mpl_image_style(S, state.get("scale", "Linear"), color_cfg)
 
-                if freqs.size > 1:
-                    fx0 = float(freqs[0])
-                    fx1 = float(freqs[-1])
-                elif freqs.size == 1:
-                    fx0 = float(freqs[0] - 0.5)
-                    fx1 = float(freqs[0] + 0.5)
-                else:
-                    fx0, fx1 = 0.0, 1.0
-
-                if rpms.size > 1:
-                    ry0 = float(rpms[0])
-                    ry1 = float(rpms[-1])
-                elif rpms.size == 1:
-                    ry0 = float(rpms[0] - 0.5)
-                    ry1 = float(rpms[0] + 0.5)
-                else:
-                    ry0, ry1 = 0.0, 1.0
-
-                if style["mode"] == "bands":
-                    mesh = ax0.imshow(
-                        S,
-                        aspect="auto",
-                        origin="lower",
-                        extent=[fx0, fx1, ry0, ry1],
-                        interpolation="bilinear",
-                        cmap=style["cmap"],
-                        norm=style["norm"],
-                    )
-                else:
-                    mesh = ax0.imshow(
-                        S,
-                        aspect="auto",
-                        origin="lower",
-                        extent=[fx0, fx1, ry0, ry1],
-                        interpolation="bilinear",
-                        cmap=style["cmap"],
-                        vmin=style["vmin"],
-                        vmax=style["vmax"],
-                    )
+                limits = {"norm": style["norm"]} if style["mode"] == "bands" else {
+                    "vmin": style["vmin"], "vmax": style["vmax"]}
+                mesh = draw_peak_image(ax0, S, _cell_edges(freqs), _cell_edges(rpms), cmap=style["cmap"], **limits)
                 cbar = fig.colorbar(mesh, ax=ax0)
                 if style["mode"] == "bands":
                     cbar.set_ticks(style["boundaries"])
@@ -7985,7 +7954,7 @@ class MainWindow(QMainWindow):
                 _draw_export_annotations(ax0, annotations)
                 _draw_export_annotations(ax1, lower_annotations)
 
-                fig.savefig(path, dpi=150)
+                fig.savefig(path, dpi=300)
                 QMessageBox.information(self, "Export", f"Plot exported successfully:\n{path}")
                 return
 
@@ -8007,13 +7976,9 @@ class MainWindow(QMainWindow):
 
                 style = resolve_mpl_image_style(S, state.get("scale", "Linear"), color_cfg)
 
-                if style["mode"] == "bands":
-                    mesh = ax.pcolormesh(times, freqs, S, shading="auto", cmap=style["cmap"], norm=style["norm"])
-                else:
-                    mesh = ax.pcolormesh(
-                        times, freqs, S, shading="auto",
-                        cmap=style["cmap"], vmin=style["vmin"], vmax=style["vmax"]
-                    )
+                limits = {"norm": style["norm"]} if style["mode"] == "bands" else {
+                    "vmin": style["vmin"], "vmax": style["vmax"]}
+                mesh = draw_peak_image(ax, S, _cell_edges(times), _cell_edges(freqs), cmap=style["cmap"], **limits)
                 cbar = fig.colorbar(mesh, ax=ax)
                 if style["mode"] == "bands":
                     cbar.set_ticks(style["boundaries"])
@@ -8042,7 +8007,7 @@ class MainWindow(QMainWindow):
                     except Exception:
                         pass
 
-            fig.savefig(path, dpi=150)
+            fig.savefig(path, dpi=300)
         except Exception as e:
             self._err(f"Export failed:\n{e}")
             return
@@ -9150,7 +9115,7 @@ before integration to suppress DC drift, then converted to mm/s.</p>""")
         self.cmb_wf_order_extract_mode.setToolTip(
             "Interpolated: single-bin linear interpolation at f=order*RPM/60.\n"
             "Peak in band: maximum amplitude within the bandwidth window.\n"
-            "RMS band power: square-root of mean power within the bandwidth window."
+            "RMS band power: total power within the bandwidth window, given as one line of the same power."
         )
 
         # ── Order filter / mask ─────────────────────────

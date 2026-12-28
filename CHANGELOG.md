@@ -22,6 +22,24 @@
 - Fixed: order traces of a Waterfall in dB were too low between frames, because dB values were averaged and interpolated:
   0.16 dB in a smooth run-up, 2.1 dB where the amplitude at one speed varies between 1 and 6. This is now done with the
   linear values. Plots with a linear scale are unchanged.
+- Fixed: the speed cleaning of the Waterfall took a whole coast-down after a long hold for a spike and removed it. A
+  sample is now removed only when it leaves the curve and comes back (Hampel filter, `_speed_outliers`). At a sharp
+  corner of the speed one sample of a 10 Hz tacho can still change by up to 47 rpm (7 rpm at 100 Hz).
+- Fixed: "RMS band power" of the order trace was 22.5 % too high for "Amplitude" and 50 % too high for "Power", because
+  a Hann window spreads each line over its neighbours and the sum counted that spread. The trace now equals the summed
+  density spectrum of SciPy (measured car record). "PSD", "ASD" and the other two extraction modes were correct.
+- Changed: plots keep every peak (`gui_widgets/peak_image.py`). Where several spectral lines or frames share one pixel,
+  the pixel shows the largest of them; before it showed an arbitrary one, so narrow lines vanished. This holds for
+  Waterfall, STFT, wavelet and kurtogram maps, their exports, the 2D and 3D windows and the time and spectrum previews.
+  The Waterfall uses the real pixels of scaled displays and every spectral line, and the value under the mouse is exact.
+  Exports have 300 dpi (before 150). The noise floor of a map with a high NFFT looks a little brighter for this reason.
+- `tests/plot_resolution_validation.py` (new), in `trdsp-verify` too; speed and band power checks in
+  `tests/waterfall_validation.py`.
+- Checked against SciPy and known lines on measured records: averaged spectrum, STFT, waterfall frames, energy, filters
+  and time statistics agree. Known limits, not changed: velocity from the trapezoidal rule reads 3 % low at 0.1 fs, 22 %
+  at 0.25 fs and 59 % at 0.4 fs; the "Time-domain adaptive order filter" loses much of the wanted order at low speed
+  with a narrow band (median 8 % left at 600 rpm and +-0.1 order), because its 0.5 s blocks are shorter than the
+  settling time of the filter; the angle-domain spectrum, which no plot shows, has no filter against aliasing.
 - The Waterfall mixes run-up and coast-down when a record holds both. The status lines now say so, with the time at which
   the speed turns; the time window selects one of them. The plot itself is unchanged.
 - `tests/waterfall_validation.py` (new) and the closing check in `tests/gui_validation.py`; `trdsp-verify` runs the new
@@ -29,7 +47,7 @@
 - `tests/unv_import_validation.py` (new) and five UNV cases in `tests/gui_validation.py`; `trdsp-verify` runs the new
   suite and the diagnosis suite, and checks `file_io/`, which also counts for the coverage. `AGENTS.md` ("This repo")
   names the new folder and the one unit that is converted on reading.
-- Coverage floor raised from 68 % to 70 % (measured 70.82 %; `pyproject.toml`, `AGENTS.md`).
+- Coverage floor raised from 68 % to 72 % (measured 72.85 %; `pyproject.toml`, `AGENTS.md`).
 - Fixed (tests): the healthy CWRU records 97-100 are sampled at 48 kHz (Smith and Randall 2015), not at 12 kHz as the
   tests assumed. `tests/real_data_validation.py` reduces them to 12 kHz and checks the sampling rate of each: the
   running-speed harmonics must match the nominal speed and there must be no line at half of it. All four failed that

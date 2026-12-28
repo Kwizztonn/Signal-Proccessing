@@ -19,7 +19,8 @@ python -m coverage erase
 { suite tests/gui_validation.py --no-show; suite tests/envelope_validation.py --no-show
   suite tests/waterfall_validation.py --no-show; } &
 { suite tests/vmd_real_data_validation.py --no-show; suite tests/diagnosis_validation.py --no-show; } &
-{ suite tests/real_data_validation.py; suite tests/wavelet_real_data_validation.py; } &
+{ suite tests/real_data_validation.py; suite tests/wavelet_real_data_validation.py
+  suite tests/plot_resolution_validation.py --no-show; } &
 { suite tests/wavelet_validation.py --no-show; suite wavelet_validation_v2.py
   suite tests/vmd_validation.py --no-show; suite tests/csv_import_validation.py --no-show
   suite tests/unv_import_validation.py --no-show

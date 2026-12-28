@@ -32,13 +32,12 @@ beats every score on healthy recordings.
 WIDER RESULT (not repeated by this script)
 ------------
 Detected recordings, kurtogram band / full band / recordings with a defect:
-- CWRU, all 0.007-0.021 in defects (2026-12-27): 34 / 35 / 52 (ball 0 / 0 / 12)
+- CWRU, all 0.007-0.021 in defects (2026-12-28, present score): 34 / 35 / 52 (ball 0 / 0 / 12)
 - Torino at ~1000 N, 450-150 um, 28 of the 35 files: radial y 8 / 4 / 23,
-  radial z 6 / 4 / 23 (score of 2026-12-22 (own slip per harmonic, 4 s))
+  radial z 6 / 4 / 23 (score of 2026-12-22: own slip per harmonic, 4 s)
 Missing ball and small defects are therefore a known limit of this route.
 On the recordings of this script the kurtogram before commit d5fad25 detected
-CWRU inner + outer 0/8, Torino radial y 0/5 and radial z 1/5 (score of
-2026-12-22 (own slip per harmonic, 4 s)).
+CWRU inner + outer 0/8, Torino radial y 0/5 and radial z 1/5.
 
 USAGE
 -----
@@ -215,11 +214,12 @@ def cwru_recordings(cache_dir: str) -> Iterator[Recording]:
         yield f"CWRU {number}", truth, x, CWRU_FS_HZ, _fault_frequencies(rpm / 60.0, CWRU_BEARING), rpm / 60.0
 
 
-def torino_recordings(cache_dir: str, channel: int) -> Iterator[Recording]:
+def torino_recordings(cache_dir: str, channel: int,
+                      records: dict[str, str] = TORINO_RECORDS) -> Iterator[Recording]:
     """Yield (name, true type, first 10 s of one channel, fs, fault frequencies, shaft speed)."""
     with ThreadPoolExecutor(4) as pool:
-        paths = list(pool.map(lambda n: _fetch_torino(n, cache_dir), TORINO_RECORDS))
-    for (name, truth), path in zip(TORINO_RECORDS.items(), paths):
+        paths = list(pool.map(lambda n: _fetch_torino(n, cache_dir), records))
+    for (name, truth), path in zip(records.items(), paths):
         data = loadmat(path)[name].astype(np.float64)
         shaft_hz = _torino_shaft_hz(data, float(name.split("_")[1]))
         x = data[: int(SCORE_SECONDS * TORINO_FS_HZ), channel]
@@ -264,14 +264,31 @@ def evaluate(recordings: Iterable[Recording], methods: dict[str, SpectrumMethod]
     return found
 
 
+def _amplitude_spectrum(x: FloatArray, fs: float) -> tuple[FloatArray, FloatArray]:
+    """Return frequencies [Hz] and the Hann-windowed, 4x zero-padded amplitude spectrum of ``x`` without its mean."""
+    spectrum = np.abs(np.fft.rfft((x - x.mean()) * np.hanning(x.size), 4 * x.size))
+    return np.fft.rfftfreq(4 * x.size, 1.0 / fs), spectrum
+
+
+def half_speed_ratio(x: FloatArray, fs: float, shaft_hz: float) -> float:
+    """
+    Return the highest amplitude within 2 % of half the shaft speed over the median within 20 % around it.
+
+    ``fs`` and ``shaft_hz`` in Hz; the inner 2 % is left out of the median.
+    """
+    freqs, spectrum = _amplitude_spectrum(x, fs)
+    offset = np.abs(freqs - 0.5 * shaft_hz)
+    line = offset <= 0.02 * 0.5 * shaft_hz
+    return float(spectrum[line].max() / np.median(spectrum[(offset <= 0.2 * 0.5 * shaft_hz) & ~line]))
+
+
 def comb_speed(x: FloatArray, fs: float, nominal_hz: float) -> float:
     """
     Return the shaft speed [Hz] within 3 % of ``nominal_hz`` whose first ten harmonics fit the spectrum best.
 
     Amplitude spectrum of ``x`` with sampling rate ``fs`` [Hz]; grid step 0.002 Hz.
     """
-    spectrum = np.abs(np.fft.rfft((x - x.mean()) * np.hanning(x.size), 4 * x.size))
-    freqs = np.fft.rfftfreq(4 * x.size, 1.0 / fs)
+    freqs, spectrum = _amplitude_spectrum(x, fs)
     speeds = np.arange(0.97 * nominal_hz, 1.03 * nominal_hz, 0.002)
     lines = np.interp(np.outer(speeds, np.arange(1, 11)), freqs, spectrum)
     return float(speeds[np.argmax(np.log(lines).sum(axis=1))])
@@ -282,9 +299,12 @@ def test_cwru_sampling_rate(runner: TestRunner, recordings: Iterable[Recording])
     for name, truth, x, fs, _, shaft_hz in recordings:
         if truth == "healthy":
             speed = comb_speed(x, fs, shaft_hz)
-            # A wrong sampling rate moves every line; 0.05 Hz is half a frequency step of 10 s.
-            runner.check(f"{name}: running-speed harmonics match the nominal speed", abs(speed - shaft_hz) < 0.05,
-                         f"{speed:.3f} Hz, nominal {shaft_hz:.3f} Hz")
+            ratio = half_speed_ratio(x, fs, shaft_hz)
+            # 0.05 Hz is half of 1/(10 s); record 97 is only 5.08 s long.  At a quarter of the true rate the comb can
+            # still fit (harmonics 4, 8, ...), but the 2x line then lands at 0.5x; 5 is the line limit of the diagnosis.
+            runner.check(f"{name}: running-speed harmonics match the nominal speed, no line at half of it",
+                         abs(speed - shaft_hz) < 0.05 and ratio < 5.0,
+                         f"{speed:.3f} Hz, nominal {shaft_hz:.3f} Hz, half-speed ratio {ratio:.1f}")
 
 
 def test_cwru(runner: TestRunner, cache_dir: str) -> None:

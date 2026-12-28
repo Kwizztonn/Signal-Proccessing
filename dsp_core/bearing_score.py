@@ -37,7 +37,7 @@ SLIP = 0.015  # fraction of the fault frequency: rolling elements slip, real lin
 BEARING_LIMIT = 0.80  # log10 ratio: highest healthy score of the tuning records, 0.764, rounded up to 0.05
 SCORE_SECONDS = 10.0  # s: the score grows with the record length, so the limit holds only up to this
 N_LEVELS = 5  # kurtogram depth: the default of the application
-HALF_WIDTH = 0.01  # fraction of the shaft speed: half width of the zone skipped around each shaft harmonic
+HALF_WIDTH = 0.01  # fraction of the shaft speed: half width skipped beside shaft harmonics, at least 2 frequency steps
 
 
 def kurtogram_band_spectrum(x: NDArray[np.float64], fs: float) -> tuple[NDArray[np.float64], NDArray[np.float64]]:
@@ -61,21 +61,24 @@ def kurtogram_band_spectrum(x: NDArray[np.float64], fs: float) -> tuple[NDArray[
 def line_score(freqs: NDArray[np.float64], spectrum: NDArray[np.float64], fault_hz: float,
                shaft_hz: float) -> tuple[float | None, str]:
     """
-    Score the first three harmonics of a fault frequency at one common slip [SmithRandall2015].
+    Score the lines at the first three harmonics of a fault frequency [SmithRandall2015].
 
-    The score is the mean log10(line / local median); of all slips within
+    One slip common to the three harmonics was measured in this repository
+    (docs/specs/diagnosis.md).  The score is the mean log10(line / local median); of all slips within
     ``SLIP`` whose lines stay clear of the shaft harmonics, the highest counts.
 
     Parameters
     ----------
     freqs : evenly spaced frequencies from 0 [Hz].
     spectrum : amplitudes at ``freqs``.
-    fault_hz : kinematic fault frequency [Hz].
-    shaft_hz : shaft speed [Hz].
+    fault_hz : kinematic fault frequency [Hz], > 0.
+    shaft_hz : shaft speed [Hz], > 0.
 
     Returns
     -------
     The score (``None`` if it cannot be computed) and why it cannot be judged, or "".
+    A number returned together with a reason is the score of the excluded lines;
+    do not compare it with ``BEARING_LIMIT``.
     """
     df = freqs[1]
     ks = np.array([1, 2, 3])
@@ -88,7 +91,7 @@ def line_score(freqs: NDArray[np.float64], spectrum: NDArray[np.float64], fault_
         return None, "its first three multiples and their surroundings do not fit below half the sampling rate"
     if on_shaft(ks * fault_hz).any():
         return None, "a multiple lies on a shaft harmonic"
-    # Half a step of the third harmonic; the middle candidate is slip 0, so at least one stays free of shaft lines.
+    # At most one frequency step of the third harmonic apart; the middle candidate is slip 0, so one is always clear.
     slips = np.linspace(-SLIP, SLIP, 2 * int(np.ceil(3 * SLIP * fault_hz / df)) + 1)
     lines = np.outer(ks * fault_hz, 1 + slips)
     bins = np.rint(lines / df).astype(int)
@@ -96,6 +99,8 @@ def line_score(freqs: NDArray[np.float64], spectrum: NDArray[np.float64], fault_
     offsets = [np.abs(freqs - k * fault_hz) for k in ks]
     background = np.array([np.median(spectrum[(offset <= 0.25 * fault_hz) & (offset > SLIP * k * fault_hz)])
                            for k, offset in zip(ks, offsets)])
+    if not (np.all(peaks > 0) and np.all(background > 0)):  # false for NaN too
+        return None, "its spectrum is zero or missing around a multiple"
     scores = np.log10(peaks / background[:, None]).mean(axis=0)
     score, hidden = float(scores[~on_shaft(lines).any(axis=0)].max()), float(scores.max())
     if score <= BEARING_LIMIT < hidden:

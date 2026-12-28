@@ -30,6 +30,7 @@ from tests.envelope_validation import TestRunner  # noqa: E402
 FREQS = np.linspace(0.0, 1000.0, 10001)  # 0.1 Hz step
 SHAFT_HZ = 30.0
 HIDDEN = "its lines cannot be told from shaft harmonics"
+NO_DATA = "its spectrum is zero or missing around a multiple"
 
 
 def spectrum_with(lines_hz: list[float], height: float) -> np.ndarray:
@@ -52,10 +53,15 @@ def test_line_score(runner: TestRunner) -> None:
         ("fault lines hidden by shaft harmonics", 90.6, [k * 90.6 * 0.995 for k in (1, 2, 3)], 10.0, 1.0, HIDDEN),
         ("no line beside a shaft harmonic", 90.6, [], 1.0, 0.0, ""),
     ]
-    for name, fault_hz, lines, height, expected, why in cases:
-        score, reason = line_score(FREQS, spectrum_with(lines, height), fault_hz, SHAFT_HZ)
+    spectra = [(name, fault_hz, spectrum_with(lines, height), expected, why)
+               for name, fault_hz, lines, height, expected, why in cases]
+    zero_block = np.where((FREQS >= 100.0) & (FREQS <= 120.0), 0.0, 1.0)
+    spectra += [("all-zero spectrum", 107.0, np.zeros_like(FREQS), None, NO_DATA),
+                ("zero from 100 to 120 Hz", 107.0, zero_block, None, NO_DATA)]
+    for name, fault_hz, spectrum, expected, why in spectra:
+        score, reason = line_score(FREQS, spectrum, fault_hz, SHAFT_HZ)
         # The result is a mean of the logarithms of 1, 10 or 100, exact but for rounding.
-        same = score is None if expected is None or score is None else abs(score - expected) < 1e-12
+        same = score is expected if expected is None or score is None else abs(score - expected) < 1e-12
         # The score that goes with HIDDEN is the one of the hidden lines.
         runner.check(name, same and reason == why, f"score {score}, reason {reason!r}")
 

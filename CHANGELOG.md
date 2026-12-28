@@ -3,14 +3,16 @@
 ## 2026-12-28
 
 - Fixed (tests): the healthy CWRU records 97-100 are sampled at 48 kHz (Smith and Randall 2015), not at 12 kHz as the
-  tests assumed. `tests/real_data_validation.py` reduces them to 12 kHz and checks the sampling rate of each from the
-  running-speed harmonics; 98 and 99 failed that check before. The detections of the two suites did not change.
+  tests assumed. `tests/real_data_validation.py` reduces them to 12 kHz and checks the sampling rate of each: the
+  running-speed harmonics must match the nominal speed and there must be no line at half of it. All four failed that
+  check before. This fix alone changed no detection of the two suites.
 - New `dsp_core/bearing_score.py`: the kurtogram band spectrum (moved from the tests) and the bearing score. The three
   harmonics are now searched at one common slip (before: a slip of their own each) and lines beside shaft harmonics are
-  not counted. `tests/diagnosis_validation.py` (new).
-- The real-data tests score 10 s (Torino before: 4 s). The Torino radial y floor rises from 3 to 4 of 5 detections;
-  radial z stays at 3. With the new score at 4 s the radial z comparison fails (kurtogram band 3, full band 4); at 10 s
-  it is 3 and 3.
+  not counted. A spectrum that is zero or missing around a multiple gives no score. The common slip raises the Torino
+  radial y floor from 3 to 4 of 5 detections (old score at 10 s: 3; new score at 4 s: 4); radial z stays at 3.
+  `tests/diagnosis_validation.py` (new).
+- The real-data tests score 10 s (Torino before: 4 s). With the new score at 4 s the radial z comparison fails
+  (kurtogram band 3, full band 4); at 10 s it is 3 and 3.
 - `docs/references.bib` has `SmithRandall2015` and `Daga2019`.
 
 ## 2026-12-24

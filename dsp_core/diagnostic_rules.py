@@ -27,28 +27,21 @@ from dataclasses import dataclass
 import numpy as np
 from numpy.typing import ArrayLike, NDArray
 from scipy import stats
-from scipy.fft import next_fast_len
-from scipy.signal import find_peaks
 
 from dsp_core.bearing_score import BEARING_LIMIT, N_LEVELS, SCORE_SECONDS, SLIP, kurtogram_band_spectrum, line_score
 from dsp_core.envelope_kurtogram import extract_bearing_fault_frequencies
-from rotating_machinery_core import get_window_and_corrections, single_sided_spectrum
+from dsp_core.order_lines import (HALF_ORDER_REVOLUTIONS, ORDER_WIDTH, ORDERS, Line, amplitude_spectrum, half_order,
+                                  is_order, order_amplitudes, order_line, second_line, shaft_line)
 
 __all__ = ["Diagnosis", "Finding", "diagnose", "healthy_limit"]
 
-ORDERS = (1, 2, 3, 4, 5, 6)  # multiples of the shaft speed that the rows use
 RAISED_RATIO = 1.3  # ratio to the healthy mean: 1x of an unchanged machine differed up to 1.27 times between two days
 CONFIDENCE = 0.99  # probability that one more healthy record stays below the limit
-MIN_HEALTHY = 3  # records: with 2 the limit lies 39 standard deviations up and hides a tenfold increase
-LINE_RATIO = 5.0  # line / median around it: random noise reaches it at one frequency with probability 2^-25
-NEIGHBOUR = 0.05  # line / strongest line around it: the highest side lobe of a Hann line is 0.027 of the line
-SECOND_LINE = 0.2  # line / 1x line: a weaker one changes the 1x amplitude by less than RAISED_RATIO
+MIN_HEALTHY = 3  # records: with 2 the limit lies 39 standard deviations up and can hide a tenfold increase
 MIN_REVOLUTIONS = 50  # a Hann line is then +-0.04 orders wide, well inside the +-0.1 orders compared around 1x
-HALF_ORDER_REVOLUTIONS = 150  # a Hann line is then +-0.013 orders wide: oil whirl at 0.48x stays apart from 1/2x
 MIN_SCORE_SAMPLES = 128 * 2**N_LEVELS  # samples: the fewest that compute_fast_kurtogram accepts
 MAX_SAMPLES = 2**23  # samples, 168 s at 50 kHz: the spectrum of the padded signal has to fit in memory
 
-_ORDER_WIDTH = 0.01  # half width of the search range of k x, fraction of k x
 _UNCONFIRMED = "No clear 1× line: speed not confirmed"
 _ELECTRICAL = "electrical (motor or mains)"
 _RACE_ALSO = "race waviness, wear, bad mounting, ball defect"  # [Matsushita2019] pp. 103, 113, [SmithRandall2015]
@@ -70,20 +63,11 @@ class Diagnosis:
 
     findings: tuple[Finding, ...]
     rpm: float  # shaft speed used for the orders [rpm]
-    speed_found: bool  # False: no clear 1x line, ``rpm`` is the entered speed
+    speed_found: bool  # False: no clear 1x line in the whole record, ``rpm`` is the entered speed
     amplitudes: tuple[float | None, ...]  # 1x-6x, peak, unit of the signal; None above half the sampling rate
     raised: tuple[bool | None, ...]  # 1x-6x compared with the healthy records; None = cannot be judged
     half_order_line: bool | None  # 1/2x line; None = not searched or speed not confirmed
     warnings: tuple[str, ...]
-
-
-@dataclass(frozen=True)
-class _Line:
-    """A spectral line: frequency [Hz], amplitude and median amplitude around it [unit of the signal]."""
-
-    hz: float
-    height: float
-    floor: float
 
 
 @dataclass(frozen=True)
@@ -97,6 +81,17 @@ class _OrderRow:
     half_also: str = ""
     note: str = ""
     prefix: str = ""
+
+
+@dataclass(frozen=True)
+class _Comparison:
+    """1x-6x of the tested record against the healthy ones, all measured on the first common samples."""
+
+    line: Line | None  # 1x line of the tested record in these samples
+    healthy_lines: dict[str, Line | None]  # 1x line of each healthy record
+    amplitudes: tuple[float | None, ...]
+    raised: tuple[bool | None, ...]
+    texts: tuple[str, ...]
 
 
 # Other causes of the same signs: [ISO13373-3] Table B.1, [Matsushita2019], [BentlyHatch2002]; 1/2x also [Yu2009].
@@ -132,70 +127,32 @@ def healthy_limit(amplitudes: ArrayLike) -> float:
     return float(np.exp(logs.mean() + max(margin, np.log(RAISED_RATIO))))
 
 
-def _amplitude_spectrum(x: _Array, fs: float) -> tuple[_Array, _Array]:
-    """Return frequencies [Hz] and peak amplitudes [unit of ``x``]: mean removed, Hann, padded to 4 times."""
-    window = get_window_and_corrections("hann", x.size, fs)["w"]
-    nfft = next_fast_len(4 * x.size, real=True)
-    freqs, spectrum, _ = single_sided_spectrum(x - x.mean(), fs, window, nfft, amplitude_mode="peak")
-    return freqs, spectrum
-
-
-def _find_line(freqs: _Array, spectrum: _Array, centre_hz: float, half_hz: float, reach_hz: float) -> _Line | None:
-    """Return the highest peak within ``half_hz``, ``None`` if it does not stand out of the ``reach_hz`` around it."""
-    near = np.abs(freqs - centre_hz) <= reach_hz
-    hz, height = freqs[near], spectrum[near]
-    inside = np.abs(hz - centre_hz) <= half_hz
-    peaks = find_peaks(height)[0]
-    peaks = peaks[inside[peaks]]
-    if not peaks.size:
-        return None
-    best = peaks[np.argmax(height[peaks])]
-    floor = np.median(height[~inside])
-    if height[best] < max(LINE_RATIO * floor, NEIGHBOUR * height.max()):
-        return None
-    return _Line(float(hz[best]), float(height[best]), float(floor))
-
-
-def _shaft_line(freqs: _Array, spectrum: _Array, entered_hz: float) -> _Line | None:
-    """Return the 1x line within 2 % of the entered speed [Hz], compared with 0.1 orders on both sides."""
-    return _find_line(freqs, spectrum, entered_hz, 0.02 * entered_hz, 0.1 * entered_hz)
-
-
-def _half_order(freqs: _Array, spectrum: _Array, shaft_hz: float, revolutions: float) -> tuple[bool | None, str]:
-    """Search a line at 0.49-0.51 orders, compared with 0.25-0.75 [Yu2009], [Yu2019]; ``None`` = not searched."""
-    if revolutions < HALF_ORDER_REVOLUTIONS:
-        return None, f"½× not searched ({int(revolutions)} of {HALF_ORDER_REVOLUTIONS} revolutions)"
-    line = _find_line(freqs, spectrum, 0.5 * shaft_hz, 0.01 * shaft_hz, 0.25 * shaft_hz)
-    if line is None:
-        return False, "no ½× line (1/3× and 1/4× not searched)"
-    return True, f"line at {line.hz / shaft_hz:.3f}×, {line.height / line.floor:.0f} times its surroundings"
-
-
-def _order_amplitudes(freqs: _Array, spectrum: _Array, shaft_hz: float) -> list[float | None]:
-    """Return the highest value within 1 % of each of 1x-6x, ``None`` if that range passes half the sampling rate."""
-    return [float(spectrum[np.abs(freqs - hz) <= _ORDER_WIDTH * hz].max()) if hz * (1 + _ORDER_WIDTH) <= freqs[-1]
-            else None for hz in (k * shaft_hz for k in ORDERS)]
-
-
-def _measure_healthy(x: _Array, fs: float, entered_hz: float) -> tuple[_Line | None, list[float | None]]:
-    """Return the 1x line of a healthy record and 1x-6x at that speed, or at the entered one without a clear line."""
-    freqs, spectrum = _amplitude_spectrum(x, fs)
-    line = _shaft_line(freqs, spectrum, entered_hz)
-    return line, _order_amplitudes(freqs, spectrum, line.hz if line else entered_hz)
+def _measure_healthy(x: _Array, fs: float, entered_hz: float,
+                     tested_hz: float) -> tuple[Line | None, list[float | None]]:
+    """Return the 1x line of a healthy record and 1x-6x at that speed, or at ``tested_hz`` without a clear line."""
+    freqs, spectrum = amplitude_spectrum(x, fs)
+    line = shaft_line(freqs, spectrum, entered_hz)
+    return line, order_amplitudes(freqs, spectrum, line.hz if line else tested_hz)
 
 
 def _shared_lines(rates: Mapping[str, float], shaft_hz: float) -> list[list[str]]:
     """Name, for each of 1x-6x, the bearing lines that may fall into its range; ``rates`` in Hz."""
-    lines = {f"{m}×{name}" if m > 1 else name: m * rates[name]
+    lines = {f"{m}×{name}" if m > 1 else name: (m * rates[name], SLIP * m * rates[name])
              for name, multiples in (("BPFO", (1, 2, 3)), ("BPFI", (1, 2, 3)), ("BSF", (2, 4, 6))) for m in multiples}
-    lines |= {"BPFI − 1×": rates["BPFI"] - shaft_hz, "BPFI + 1×": rates["BPFI"] + shaft_hz}
-    return [[name for name, hz in lines.items() if abs(hz - k * shaft_hz) <= SLIP * hz + _ORDER_WIDTH * k * shaft_hz]
-            for k in ORDERS]
+    # The shaft does not slip: the lines beside BPFI move as far as BPFI.
+    lines |= {f"BPFI {sign} 1×": (rates["BPFI"] + side * shaft_hz, SLIP * rates["BPFI"])
+              for sign, side in (("−", -1), ("+", 1))}
+    return [[name for name, (hz, slip_hz) in lines.items()
+             if abs(hz - k * shaft_hz) <= slip_hz + ORDER_WIDTH * k * shaft_hz] for k in ORDERS]
 
 
-def _judge_order(order: int, amplitude: float | None, healthy: Sequence[float | None], shared: Sequence[str],
-                 factor: float, unit: str) -> tuple[bool | None, str]:
-    """Return whether an order is raised (``None``: cannot be judged) and its text, scaled by ``factor``."""
+def _judge_order(order: int, amplitude: float | None, healthy: Sequence[float | None], has_line: bool,
+                 other_hz: float | None, shared: Sequence[str], factor: float, unit: str) -> tuple[bool | None, str]:
+    """
+    Return whether an order is raised (``None``: cannot be judged) and its text, scaled by ``factor``.
+
+    ``has_line``: a line stands in the range of the order; ``other_hz``: it is the line of another source [Hz].
+    """
     values = [value for value in healthy if value is not None]
     if amplitude is None or len(values) < len(healthy):
         return None, f"{order}× is above half the sampling rate"
@@ -207,14 +164,42 @@ def _judge_order(order: int, amplitude: float | None, healthy: Sequence[float | 
         text += f", healthy {stats.gmean(values) * factor:.3g}, limit {limit * factor:.3g}"
     elif values:
         text += f", {amplitude / stats.gmean(values):.2f} times healthy"
+    if other_hz is not None:
+        raised = None
+        text += f" (highest line at {other_hz:.1f} Hz, not at {order}×)"
+    elif raised and not has_line:
+        raised = None
+        text += f" (no line at {order}×)"
     if shared:
-        raised = False if raised is False else None  # a bearing line can raise an order, not lower it
+        raised = False if raised is False else None  # the bearing line may be what raised it
         text += f" (shared with {', '.join(shared)})"
     return raised, text
 
 
-def _open_points(line: _Line | None, healthy: Mapping[str, _Line | None]) -> list[str]:
-    """Return why an order row may stay without a verdict, from the 1x lines of the tested and healthy records."""
+def _compare_orders(records: Sequence[tuple[str, _Array]], fs: float, common: int, entered_hz: float,
+                    shared_lines: Sequence[Sequence[str]], factor: float, unit: str) -> _Comparison:
+    """Judge 1x-6x on the first ``common`` samples of every record, each at the shaft speed found in them."""
+    freqs, spectrum = amplitude_spectrum(records[0][1][:common], fs)
+    line = shaft_line(freqs, spectrum, entered_hz)
+    shaft_hz = line.hz if line else entered_hz
+    amplitudes = order_amplitudes(freqs, spectrum, shaft_hz)
+    healthy = {name: _measure_healthy(signal[:common], fs, entered_hz, shaft_hz) for name, signal in records[1:]}
+    judged = []
+    for k, amplitude, shared in zip(ORDERS, amplitudes, shared_lines):
+        own = order_line(freqs, spectrum, k, shaft_hz)
+        other_hz = own.hz if line and own and not is_order(own, k, shaft_hz, fs / common) else None
+        judged.append(_judge_order(k, amplitude, [values[k - 1] for _, values in healthy.values()], own is not None,
+                                   other_hz, shared, factor, unit))
+    raised, texts = zip(*judged)
+    healthy_lines = {name: found for name, (found, _) in healthy.items()}
+    # Beside a wrong speed an order may be missed: without every 1x line a "not raised" proves nothing.
+    if line is None or None in healthy_lines.values():
+        raised = tuple(r or None for r in raised)
+    return _Comparison(line, healthy_lines, tuple(amplitudes), raised, texts)
+
+
+def _open_points(line: Line | None, healthy: Mapping[str, Line | None]) -> list[str]:
+    """Return why an order row may stay open; ``line`` is ``None`` if a used part of the tested record has no 1x."""
     reasons = [] if line else [_UNCONFIRMED]
     if unclear := ", ".join(name for name, own in healthy.items() if own is None):
         reasons.append(f"No clear 1× line in {unclear}")
@@ -233,10 +218,10 @@ def _order_finding(row: _OrderRow, raised: Sequence[bool | None], texts: Sequenc
     if row.half_also:
         signs.append((half, row.half_also))
         parts.append(half_text)
-    also = ", ".join(names for sign, names in signs if sign)
+    found = [names for sign, names in signs if sign]
     result, ending = "No verdict", reasons
-    if also:
-        result, ending = "Check", ["Also: " + ", ".join(dict.fromkeys(also.split(", ")))]
+    if found:
+        result, ending = "Check", ["Also: " + ", ".join(dict.fromkeys(", ".join(found).split(", ")))]
     elif all(sign is False for sign, _ in signs):
         result, ending = "No sign", [row.note]
     return Finding(row.fault, result, ". ".join(filter(None, [row.prefix, "; ".join(parts), *ending])))
@@ -265,23 +250,39 @@ def _race_finding(race: str, own: tuple[str, float | None, str], other_race: str
     return Finding(f"Bearing, {race}", result, ". ".join(sentences))
 
 
-def _bearing_findings(x: _Array, fs: float, shaft_hz: float, rates: Mapping[str, float] | None,
-                      speed_found: bool) -> list[Finding]:
-    """Return the rows of outer race, inner race and ball from the first ``SCORE_SECONDS`` of ``x``; ``rates`` in Hz."""
+def _unjudged_bearing(reason: str) -> list[Finding]:
+    """Return the three bearing rows without a verdict for one ``reason``."""
+    return [Finding(f"Bearing, {part}", "No verdict", reason) for part in ("outer race", "inner race", "ball")]
+
+
+def _bearing_part(x: _Array, fs: float, entered_hz: float,
+                  bearing: Mapping[str, float] | None) -> tuple[list[Finding], list[list[str]], list[str]]:
+    """
+    Return the bearing rows, the bearing lines shared with each of 1x-6x and the note on the scored part.
+
+    Everything comes from the first ``SCORE_SECONDS`` of ``x`` and the shaft speed found in them.
+    """
+    if bearing is None:
+        return _unjudged_bearing("No bearing data entered"), [[] for _ in ORDERS], []
     first = x[:round(SCORE_SECONDS * fs)]
-    if rates is None or first.size < MIN_SCORE_SAMPLES:
+    line = shaft_line(*amplitude_spectrum(first, fs), entered_hz)
+    shaft_hz = line.hz if line else entered_hz
+    rates = extract_bearing_fault_frequencies(60 * shaft_hz, **bearing)
+    shared = _shared_lines(rates, shaft_hz)
+    if first.size < MIN_SCORE_SAMPLES:
         holder = "the record has" if first.size == x.size else f"its first {SCORE_SECONDS:g} s have"
-        reason = ("No bearing data entered" if rates is None else
-                  f"The bearing score needs {MIN_SCORE_SAMPLES} samples, {holder} {first.size}")
-        return [Finding(f"Bearing, {part}", "No verdict", reason) for part in ("outer race", "inner race", "ball")]
+        reason = f"The bearing score needs {MIN_SCORE_SAMPLES} samples, {holder} {first.size}"
+        return _unjudged_bearing(reason), shared, []
     freqs, spectrum = kurtogram_band_spectrum(first, fs)
     outer, inner, ball = [(f"{name} {hz:.1f} Hz", *line_score(freqs, spectrum, hz, shaft_hz))
                           for name, hz in (("BPFO", rates["BPFO"]), ("BPFI", rates["BPFI"]),
                                            ("2×BSF", 2 * rates["BSF"]))]
     ball_text = f"{ball[0]}: {ball[2] or f'score {ball[1]:.2f}'}"
-    return [_race_finding("outer race", outer, "inner race", inner[1], speed_found),
-            _race_finding("inner race", inner, "outer race", outer[1], speed_found),
+    rows = [_race_finding("outer race", outer, "inner race", inner[1], line is not None),
+            _race_finding("inner race", inner, "outer race", outer[1], line is not None),
             Finding("Bearing, ball", "No verdict", f"{ball_text}. Not reliable enough to judge")]
+    scored = any(score is not None for _, score, _ in (outer, inner, ball))
+    return rows, shared, [f"bearing score from the first {SCORE_SECONDS:g} s"] if scored and first.size < x.size else []
 
 
 def _checked(name: str, signal: ArrayLike) -> _Array:
@@ -314,44 +315,41 @@ def _checked_records(tested: ArrayLike, healthy: Mapping[str, ArrayLike], fs: fl
     return records
 
 
-def _speed_warnings(freqs: _Array, spectrum: _Array, line: _Line | None, rpm: float, revolutions: float,
+def _speed_warnings(freqs: _Array, spectrum: _Array, line: Line | None, rpm: float, revolutions: float,
                     step_hz: float) -> list[str]:
     """Return what to know about the speed of the tested record; entered ``rpm``, ``step_hz`` = 1 / record length."""
     warnings = [] if line else [f"no clear 1× line within 2 % of {rpm:g} rpm; the entered speed is used"]
-    if line:
-        others = find_peaks(spectrum, height=max(SECOND_LINE * line.height, LINE_RATIO * line.floor))[0]
-        distance = np.abs(freqs[others] - line.hz)
-        # Closer than two steps a Hann window separates two lines only at some phases.
-        others = others[(distance > 2 * step_hz) & (distance <= 0.04 * line.hz)]
-        if others.size:
-            second_hz = freqs[others[np.argmax(spectrum[others])]]
-            warnings.append(f"two lines near 1×: {line.hz:.2f} Hz (used) and {second_hz:.2f} Hz")
+    if line and (second_hz := second_line(freqs, spectrum, line, step_hz)):
+        digits = max(2, int(np.ceil(-np.log10(step_hz))))
+        warnings.append(f"two lines near 1×: {line.hz:.{digits}f} Hz (used) and {second_hz:.{digits}f} Hz")
     if revolutions < HALF_ORDER_REVOLUTIONS:
         warnings.append(f"½× line not searched: {int(revolutions)} of {HALF_ORDER_REVOLUTIONS} revolutions")
     return warnings
 
 
-def _healthy_warnings(healthy: Mapping[str, _Line | None], line: _Line | None, step_hz: float) -> list[str]:
-    """Return what limits the comparison with the 1x lines ``healthy``; ``step_hz`` = 1 / compared length [Hz]."""
+def _healthy_warnings(healthy: Mapping[str, Line | None], line: Line | None, step_hz: float) -> list[str]:
+    """
+    Return what limits the comparison of the 1x ``line`` with those of the ``healthy`` records.
+
+    Speeds differ if they are more than 0.5 % and one step ``step_hz`` = 1 / compared length [Hz] apart.
+    """
     warnings = []
     if 0 < len(healthy) < 5:
         warnings.append(f"{len(healthy)} healthy recording{'s' * (len(healthy) > 1)}: 5 or more give a tighter limit")
     warnings += [f"{name} has no clear 1× line" for name, own in healthy.items() if own is None]
-    warnings += [f"{name} runs at {60 * own.hz:.0f} rpm, the tested signal at {60 * line.hz:.0f} rpm"
+    warnings += [f"{name} runs at {60 * own.hz:.5g} rpm, the tested signal at {60 * line.hz:.5g} rpm"
                  for name, own in healthy.items()
                  if line and own and abs(own.hz - line.hz) > max(0.005 * line.hz, step_hz)]
     return warnings
 
 
-def _record_warnings(records: Sequence[tuple[str, _Array]], fs: float, common: int, with_bearing: bool) -> list[str]:
+def _record_warnings(records: Sequence[tuple[str, _Array]], fs: float, common: int) -> list[str]:
     """Return what to know about the signals; ``common`` is the number of samples whose amplitudes are compared."""
     warnings = [f"{name}: 3 or more equal samples in a row at its extreme value; sensor or input probably saturated"
                 for name, x in records
                 if any(np.any(at[:-2] & at[1:-1] & at[2:]) for at in (x == x.max(), x == x.min()))]
     if any(x.size != common for _, x in records):
         warnings.append(f"amplitudes compared on the first {round(common / fs, 2):g} s")
-    if with_bearing and records[0][1].size > SCORE_SECONDS * fs:
-        warnings.append(f"bearing score from the first {SCORE_SECONDS:g} s")
     return warnings
 
 
@@ -371,28 +369,19 @@ def diagnose(x: ArrayLike, fs: float, rpm: float, bearing: Mapping[str, float] |
     """
     records = _checked_records(x, healthy or {}, fs, rpm)
     tested, common = records[0][1], min(signal.size for _, signal in records)
-    revolutions = tested.size * rpm / (60 * fs)
-    freqs, spectrum = _amplitude_spectrum(tested, fs)
-    line = _shaft_line(freqs, spectrum, rpm / 60)
-    shaft_hz = line.hz if line else rpm / 60
-    half, half_text = _half_order(freqs, spectrum, shaft_hz, revolutions)
-    amplitudes = _order_amplitudes(*_amplitude_spectrum(tested[:common], fs), shaft_hz)
-    references = {name: _measure_healthy(signal[:common], fs, rpm / 60) for name, signal in records[1:]}
-    healthy_lines = {name: own for name, (own, _) in references.items()}
-    rates = None if bearing is None else extract_bearing_fault_frequencies(60 * shaft_hz, **bearing)
-    shared_lines = [[] for _ in ORDERS] if rates is None else _shared_lines(rates, shaft_hz)
-    raised, texts = zip(*(_judge_order(k, amplitudes[k - 1], [own[k - 1] for _, own in references.values()], shared,
-                                       factor, unit) for k, shared in zip(ORDERS, shared_lines)))
-    # A line that is missing or not raised where the speed is not confirmed proves nothing: False becomes None.
-    if line is None or None in healthy_lines.values():
-        raised = tuple(r or None for r in raised)
-    if line is None:
-        half = half or None
-    reasons = _open_points(line, healthy_lines)
-    findings = (*_bearing_findings(tested, fs, shaft_hz, rates, line is not None),
-                *(_order_finding(row, raised, texts, half, half_text, reasons) for row in _ORDER_ROWS),
-                Finding("Crack", "No verdict", "; ".join(texts[:3]) + ". No tested rule; a crack may change only 1×"))
+    entered_hz, revolutions = rpm / 60, tested.size * rpm / (60 * fs)
+    freqs, spectrum = amplitude_spectrum(tested, fs)
+    line = shaft_line(freqs, spectrum, entered_hz)
+    shaft_hz = line.hz if line else entered_hz
+    half, half_text = half_order(freqs, spectrum, shaft_hz, revolutions, line is not None)
+    bearing_rows, shared_lines, bearing_notes = _bearing_part(tested, fs, entered_hz, bearing)
+    orders = _compare_orders(records, fs, common, entered_hz, shared_lines, factor, unit)
+    reasons = _open_points(line and orders.line, orders.healthy_lines)
+    findings = (*bearing_rows,
+                *(_order_finding(row, orders.raised, orders.texts, half, half_text, reasons) for row in _ORDER_ROWS),
+                Finding("Crack", "No verdict", "; ".join(orders.texts[:3])
+                        + ". No tested rule; a crack may change only 1×"))
     warnings = (*_speed_warnings(freqs, spectrum, line, rpm, revolutions, fs / tested.size),
-                *_healthy_warnings(healthy_lines, line, fs / common),
-                *_record_warnings(records, fs, common, bearing is not None))
-    return Diagnosis(findings, 60 * shaft_hz, line is not None, tuple(amplitudes), raised, half, warnings)
+                *_healthy_warnings(orders.healthy_lines, orders.line, fs / common),
+                *_record_warnings(records, fs, common), *bearing_notes)
+    return Diagnosis(findings, 60 * shaft_hz, line is not None, orders.amplitudes, orders.raised, half, warnings)

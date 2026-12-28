@@ -41,8 +41,9 @@ demek değildir), `No verdict` (bu girdiyle karar verilemez, nedeni yazar).
 
 ## Kurallar
 
-Genlikler Hann pencereli spektrumdan, k× çevresinde ±0,01·k mertebedeki en büyük değerdir. Her ölçüm, yapıldığı kayıt parçasının kendi
-1× çizgisini kullanır: rulman satırları ilk 10 s'nin, genlikler karşılaştırılan ortak boyun, ½× bütün kaydın devrini.
+Genlikler Hann pencereli spektrumdan, k× çevresinde ±0,01·k mertebedeki en yüksek tepedir (tepe yoksa en büyük değer).
+Her ölçüm, yapıldığı kayıt parçasının kendi 1× çizgisini kullanır: rulman satırları ilk 10 s'nin, genlikler karşılaştırılan ortak
+boyun, ½× bütün kaydın devrini.
 
 | Satır | Kural |
 |---|---|
@@ -84,7 +85,8 @@ Genlikler Hann pencereli spektrumdan, k× çevresinde ±0,01·k mertebedeki en b
 - **Kayıt boyu.** Genlikler, seçilen bütün kayıtların en kısası kadar süreyle karşılaştırılır: 60 s'lik sağlam kayıtlara karşı
   6 s'lik kayıtta gürültü, arıza yokken sınavların %78'inde "arttı" dedirtti; eşit boyda %0.
 - **Ekrandaki uyarılar.** 1× çizgisi bulunamadı; 1×'in yanında (±%4), 1×'in en az %5'i kadar ikinci bir çizgi var (şebeke hattı,
-  motor rotor arızası, gevşek dönen parça veya komşu makine olabilir; 2/T Hz'den yakın iki çizgi ayrılamaz, 0,25 Hz için en az 8 s gerekir); sağlam kaydın devri
+  kayıt içinde değişen devir, motor rotor arızası, gevşek dönen parça veya komşu makine olabilir; 2/T Hz'den yakın iki çizgi
+  ayrılamaz, 0,25 Hz için en az 8 s gerekir); sağlam kaydın devri
   sınanandan %0,5'ten (kısa kayıtta bir frekans adımından) çok farklı.
 - **Kesilmiş sinyal.** En büyük veya en küçük değerde art arda en az 3 eşit örnek varsa ekranda uyarı çıkar: sensör veya giriş
   büyük olasılıkla doymuştur, ölçüm aralığı denetlenmelidir.
@@ -173,6 +175,11 @@ sayılar görülmüş kayıtlardandır (CWRU 56, 14388093'ten 160, Torino'dan 20
    sentetik kayıtlarda (240 çizgi) hiç yanlış alarm vermedi; yalnız 3 adımla 15 verdi.
 4. **İkinci çizgi uyarısı %20 yerine %5'ten başlar:** şebeke çizgisi milinkinden güçlüyse 1× sanılıyor, zayıf kalan gerçek 1× için uyarı
    çıkmıyordu. Uyarı CWRU'nun 52 arızalı kaydında 7 yerine 24, 14388093'te 0, Torino'da 1 kez çıkıyor. Satırlar değişmiyor.
+5. **Genlik, aralıktaki en yüksek tepedir;** önceden aralıktaki en büyük değerdi. Aralığın hemen dışındaki güçlü bir çizginin eteği içeri
+   taşınca o etek ölçülüyordu: sentetik kayıtta yalnız 2,024×'teki çizgi 3 katına çıkınca Eksen kaçıklığı `Check` verdi; sabit kalan
+   çizgi de gerçek artışı gizleyebilir. CWRU'nun 312 mertebe değerinin 48'i böyle ölçülmüştü, çoğu 4,94× ve 5,94×'teki çizgilerden (öbür
+   uçtaki 6203 rulmanının BPFI'si 4,95×); 14388093'te 576'nın 1'i, Torino'da 60'ın 2'si. Değişen satır: CWRU'da Sürtme 3 kayıtta `No sign`
+   yerine ikisinde `Check`, birinde `No verdict`.
 
 ## Bilinen sınırlar
 

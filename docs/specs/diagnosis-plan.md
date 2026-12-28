@@ -199,8 +199,8 @@ Kısaltma: **E** = `electrical (motor or mains)`.
 3. Çizgi arama, 1× ve ½× için tek yardımcı: aralıktaki (`inside`) en büyük yerel tepe (`find_peaks`); çevrenin (`around`, `inside` hariç) medyanının en az
    `LINE_RATIO` katı ve `around` içindeki en büyük değerin en az `NEIGHBOUR` katı olmalı. 1×: girilen devrin 1 ± 0,02'si, çevre ± 0,1. ½×: bulunan devrin
    0,5 ± 0,01'i, çevre ± 0,25; 150 turdan kısa kayıtta aranmaz.
-4. Genlik: k× ± 0,01·k mertebedeki en büyük değer; aralık fs/2'yi geçerse `None`. Ekrandaki devir ve ½× sınananın bütün kaydından; genlikler bütün
-   kayıtların en kısası kadar baştan (N örnek), her kaydın, sınanan dahil, bu N örnekteki kendi 1×'iyle. Sağlam kayıtta 1× yoksa sınananın N örnekteki
+4. Genlik: k× ± 0,01·k mertebedeki en yüksek yerel tepe (`find_peaks`), tepe yoksa en büyük değer; aralık fs/2'yi geçerse `None`. Ekrandaki
+   devir ve ½× sınananın bütün kaydından; genlikler bütün kayıtların en kısası kadar baştan (N örnek), her kaydın, sınanan dahil, bu N örnekteki kendi 1×'iyle. Sağlam kayıtta 1× yoksa sınananın N örnekteki
    1×'i, o da yoksa girilen devir. Sınananın N örneğinde 1× yoksa mertebe satırları için devir doğrulanmamıştır. En kısası 50 turdan azsa ValueError, adı ve turu yazar.
 5. Rulman puanı ilk `SCORE_SECONDS` saniyeden, tek kurtogramla; rulman frekansları, mil katları ve "devir doğrulandı" bu saniyelerdeki 1×'ten.
 6. Çakışma: BPFO, BPFI, 2×BSF'nin 1-3 katı, ±%1,5, ve BPFI ± 1×, BPFI'nin ±%1,5'i; k× ± 0,01·k mertebeye değerse artan mertebe `None` olur, artmayan `False` kalır.
@@ -263,6 +263,7 @@ kayıt 10 s'den uzunsa).
 | healthy without 1×, speed entered wrong | sağlamlarda 1× = 0,0004; girilen 1773, gerçek 1800; yalnız 1× değişmiş | Misalignment, Looseness, Rub `Check` değil |
 | only the noise rises | 3×-6× yok, noise × 3, 20 tohum | hiçbir `raised` True değil, `no line at` |
 | another line in the range | fs 5000, 10 s, 2980 rpm, 100 Hz'de 1,0; 2× sağlam 0,1, sınanan 0,5; ayrıca 1,4 | Misalignment `No verdict`, `highest line at 100.0 Hz`; 1,4'te `Check` |
+| line just outside the range | 200 tur, 2,024×'te ikinci çizgi. (a) her kayıtta 1,0; 2× sağlamda 0,1, sınananda 0,3. (b) 2× her kayıtta 0,3; çizgi sağlamda 0,5, sınananda 1,5 | Misalignment (a) `Check`, (b) `No sign` |
 | weaker shaft line | fs 5000, 2955 rpm, 50 Hz'de 1,0, 1× = 0,15 | `two lines` |
 | scaling | tohumlu 20 rastgele makine ve `modulated(.2, .1)`, bütün sinyaller × 1e-3 ve × 1e3 | sonuçlar ve `raised` aynı |
 | unit | 1× 3 kat, `factor=1/√2, unit="g RMS"` | `1× 2.12 g RMS, healthy 0.707, limit 1.35`; `amplitudes` değişmez |
@@ -275,7 +276,7 @@ kayıt 10 s'den uzunsa).
   - Sayılar: `RAISED_RATIO` 1,25 ve 1,36; `CONFIDENCE` 0,95; `ddof` 0; `√(1 + 1/N)` yerine 1; `LINE_RATIO` 2 ve 10; `NEIGHBOUR` 0 ve 0,6; `SAME_LINE` 0
     ve 0,01; 3 adım yerine 0 ve 20; `MIN_HEALTHY` 2 ve 4; `HALF_ORDER_REVOLUTIONS` 149 ve 151; `MIN_SCORE_SAMPLES` yarısı; `BEARING_LIMIT` 0,2; `SLIP` 0,004; ½× aralığı 0,03; Rub için
     2 yerine 1 ve 3; tur sayısı × 0,99; 3,25 yerine 3,0; devir farkı %0,5 yerine %5.
-  - Kurallar: çizgi koşulu kaldırılır; yabancı çizgi koşulu kaldırılır; puan, genlik ve sağlam kayıt için üç devir kaynağı bütün kaydınkiyle değiştirilir;
+  - Kurallar: çizgi koşulu kaldırılır; yabancı çizgi koşulu kaldırılır; genlik için tepe yerine aralığın en büyük değeri; puan, genlik ve sağlam kayıt için üç devir kaynağı bütün kaydınkiyle değiştirilir;
     çakışan artmış mertebe `False`, çakışan her mertebe `None`; `BPFI ± 1×` silinir; ortak boy kaldırılır; bütün kayıt puanlanır; sağlam kayıtta
     sınananın devri kullanılır; doğrulanmamış devirde `Found`, `No sign`, mertebe veya ½× `False` kalır (dört ayrı); sağlamda 1× yokken `No sign` kalır; öbür
     bilezik `None` iken `Found`; puanlar karşılaştırılmaz; gizli çizgi kuralı kaldırılır; atlanan kaymalar da sayılır; tepe yalnız kendi adımında; ikinci

@@ -365,7 +365,7 @@ Hann ana lobu ±0,1 mertebeyi doldurur ve 1× sınaması hiç geçemez.
 
   10'un tablosu, `Check`'i artan mertebelerin mi ½×'in mi verdiğini de yazar. Bu düzenekte sinyale bakmadan bilinen çakışmalar: motor milinin 3. katı 4×'te; kayış
   yalnız 0,37-0,42× diye bilindiğinden 5., 8., 10., 12., 13., 15. ve 16. katı 2×-6× aralıklarına düşebilir. ½× aralığına hiçbiri düşmez, şebekenin iki katı 5,82×'te.
-  MaFaulDa: `https://www02.smt.ufrj.br/~offshore/mfs/database/mafaulda/normal.zip`, sütun 0 takometre, 1-6 ivme, 7 mikrofon; 50 kHz; rulman 8 bilye,
+  MaFaulDa: `https://www02.smt.ufrj.br/~offshore/mfs/database/mafaulda/normal.zip`, sütun 0 takometre, 1-6 ivme, 7 mikrofon; 51,2 kHz (site iki hız yazar, bkz. spec); rulman 8 bilye,
   0,7145 / 2,8519 cm, 0°. Takometre devri: yükselen kenarlar arası ortalama. Dosyalar 4 süreçle işlenir (`ProcessPoolExecutor(4)`).
 - [ ] **Step 3: Prova.** Yalnız kodun koştuğuna bakılır. Sınav adları yerine geçici olarak görülmüş kayıtlar yazılır: Torino 500 N; 14388093'te referans sağlam 001,
   002 ve (üçe tamamlamak için) eksen kaçıklığı 001, sınav sağlam 002 ve dört arızanın 002'si; MaFaulDa'nın 30 Hz altı kayıtları; Brito için aynı biçimde yazılmış

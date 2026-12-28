@@ -201,7 +201,8 @@ mertebelerde denemelerin %5-20'si sınırı yanlış geçti, kalanında hiç ge�
 
 Denetimde bulunan ve kural eklenmeyen durumlar (hepsi sentetik sinyalde):
 
-- İlk 10 s içinde rulman darbeleri kadar güçlü tek bir vuruş (kapı, çekiç) kurtogram bandını kaydırıp `Found`'u `No sign` yapabilir. Kayıt
+- İlk 10 s içinde rulman darbeleri kadar güçlü tek bir vuruş (kapı, çekiç) kurtogram bandını kaydırıp `Found`'u `No sign` yapabilir; gürültüsüz yapay sinyalde
+  tek örneklik, 2 standart sapmalık bir sıçrama bile yetti (puan 2,26'dan 0,30'a). Kayıt
   vuruşsuz bir aralıktan kırpılmalıdır.
 - Devir ilk 10 s'nin içinde yaklaşık %0,15'ten çok değişirse ve milde turda bir güçlü darbe varsa, çizgileri mil katlarına yakın sağlam
   rulman (6309 gibi) yine `Found` olabilir: 1× kadar güçlü darbede 8'er denemenin %0,08'de 0'ı, %0,17'de 5'i, %0,25 ve %0,33'te 8'i;
@@ -283,7 +284,9 @@ alınır ve ½× izi sınanmaz.
 10. Sağlam 5 deney referansken, 5 deneyin en az 4'ünde balanssızlık, en az 3'ünde eksen kaçıklığı, en az 3'ünde gevşeklik satırı en az
     bir ivmeölçerde `Check` verir. Sağlam deneylerin en çok 1'inde gevşeklik satırı `Check` verir.
 
-**Takometreli kayıt.** MaFaulDa (UFRJ, 1951 kayıt, 50 kHz, 5 s, 6 ivme kanalı + takometre) indirildi, sinyaller analiz edilmedi. Her
+**Takometreli kayıt.** MaFaulDa (UFRJ, 1951 kayıt, 51,2 kHz, 250 000 örnek, 6 ivme kanalı + takometre) indirildi, sınav sinyalleri analiz
+edilmedi. Sitesi iki hız yazıyor (NI 9234 modülleri 51,2 kHz, kayıtlar 50 kHz). Görülmüş dokuz kayıt (30 Hz altı) 51,2'yi gösteriyor: 50 kHz ile şebeke
+çizgisi 60 yerine 58,6 Hz'e düşüyor, takometre de dosya adındaki devirden %1,8-2,7 sapıyor. Karar sınavdan önce verildi. Her
 devirde tek sağlam kayıt var; "arttı" sınanamaz. 30 Hz ve üstündeki 31 sağlam kayıt kullanılır:
 
 11. Dosya adındaki devir girildiğinde bulunan devir, kayıtların en az %90'ında takometreden en çok 0,1 Hz sapar.

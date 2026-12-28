@@ -35,7 +35,7 @@ from dsp_core.order_lines import (HALF_ORDER_REVOLUTIONS, ORDER_WIDTH, ORDERS, L
 
 __all__ = ["Diagnosis", "Finding", "diagnose", "healthy_limit"]
 
-RAISED_RATIO = 1.3  # ratio to the healthy mean: 1x of an unchanged machine differed up to 1.27 times between two days
+RAISED_RATIO = 2.0  # ratio to the healthy mean: at 1.3 the 1x of an unchanged pump passed too often after a rebuild
 MAX_LIMIT_RATIO = 3.0  # limit / healthy mean: above it "not raised" does not count, it would hide a threefold rise
 CONFIDENCE = 0.99  # probability that one more healthy record stays below the limit
 MIN_HEALTHY = 3  # records: with 2 the limit lies 39 standard deviations up and can hide a tenfold increase

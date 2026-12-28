@@ -125,11 +125,11 @@ def raised(factor: float, *orders: int) -> dict[float, float]:
     return {k: a * (factor if k in orders else 1.0) for k, a in BASE.items()}
 
 
-def family(orders: dict[float, float] = BASE, scatter: float = 0.1, seed: int = 100, **kwargs) -> dict[str, np.ndarray]:
+def family(orders: dict[float, float] = BASE, scatter: float = 0.12, seed: int = 100, **kwargs) -> dict[str, np.ndarray]:
     """
     Return five healthy records whose log amplitudes are ``scatter`` apart.
 
-    With 0.1 their limit is exp(t(0.99; 4) * 0.158114 * sqrt(1.2)) = 1.9136 times their geometric mean.
+    With 0.12 their limit is exp(t(0.99; 4) * 0.189737 * sqrt(1.2)) = 2.1788 times their geometric mean.
     """
     return {name: machine({k: a * np.exp(scatter * (i - 2)) for k, a in orders.items()}, seed=seed + i, **kwargs)
             for i, name in enumerate(NAMES)}
@@ -179,13 +179,13 @@ def check_error(runner: TestRunner, name: str, words: str, call: Callable[[], ob
 
 def test_healthy_limit(runner: TestRunner) -> None:
     print("\nHealthy limit")
-    limit = healthy_limit(np.exp([0.0, 0.1, 0.2, 0.3, 0.4]))
+    limit = healthy_limit(np.exp([0.0, 0.12, 0.24, 0.36, 0.48]))
     # The reference is computed from the tabulated t(0.99; 4) = 3.746947, which has seven digits.
-    runner.check("prediction limit", abs(limit / 2.337286 - 1) < 1e-6, f"{limit:.6f}")
+    runner.check("prediction limit", abs(limit / 2.769837 - 1) < 1e-6, f"{limit:.6f}")
     limit = healthy_limit([2.0] * 5)
-    runner.check("ratio limit without scatter", abs(limit - 2.6) < 1e-12, f"{limit}")  # exact but for rounding
+    runner.check("ratio limit without scatter", abs(limit - 4.0) < 1e-12, f"{limit}")  # exact but for rounding
     limit = healthy_limit([2.0] * 3)
-    runner.check("three records are enough", abs(limit - 2.6) < 1e-12, f"{limit}")  # exact but for rounding
+    runner.check("three records are enough", abs(limit - 4.0) < 1e-12, f"{limit}")  # exact but for rounding
     for bad in ([1, 1], [1, 1, 0], [1, 1, np.nan], [1, 1, np.inf]):
         check_error(runner, f"refused: {bad}", str(float(bad[-1])), lambda bad=bad: healthy_limit(bad))
 
@@ -240,12 +240,12 @@ def test_speed(runner: TestRunner) -> None:
 
 def test_raised(runner: TestRunner) -> None:
     print("\nRaised orders against healthy records")
-    for name, scatter, factors in (("scatter", 0.1, (1.85, 1.98)), ("ratio", 0.0, (1.27, 1.35))):
+    for name, scatter, factors in (("scatter", 0.12, (2.1, 2.26)), ("ratio", 0.0, (1.95, 2.05))):
         for factor, expected in zip(factors, ("No sign", "Check")):
             d = diagnose(machine(raised(factor, 1)), 3000.0, 1800.0, healthy=family(scatter=scatter))
             runner.check(f"raised by the {name}: {factor} times", results(d)[0] == expected, evidence(d, "Unbalance"))
     healthy = family(fr=1775 / 60, revs=100)
-    for factor, expected in ((1.85, "No sign"), (1.98, "Check")):
+    for factor, expected in ((2.1, "No sign"), (2.26, "Check")):
         d = diagnose(machine({**raised(factor, 1), 0.5: 0.2}), 3000.0, 1788.0, healthy=healthy)
         runner.check(f"own speed and full length: {factor} times",
                      results(d)[0] == expected and d.half_order_line is True, evidence(d, "Unbalance"))
@@ -297,7 +297,7 @@ def test_rows(runner: TestRunner) -> None:
         runner.check(f"{count} healthy records", results(d) == ["No verdict"] * 4 and d.raised == (None,) * 6
                      and all(text.endswith(". " + needs) for text in texts)
                      and ("times healthy" in texts[0]) == bool(count) and d.warnings == warnings, texts[0])
-    healthy_1, healthy_2 = np.exp(-0.2), np.exp(-0.15)  # geometric mean of the first one and the first two records
+    healthy_1, healthy_2 = np.exp(-0.24), np.exp(-0.18)  # geometric mean of the first one and the first two records
     for count, mean in ((1, healthy_1), (2, healthy_2)):
         d = diagnose(machine(raised(10.0, *BASE)), 3000.0, 1800.0, healthy=dict(list(healthy.items())[:count]))
         text = f"1× 10, {10 / mean:.2f} times healthy. Needs 3 or more healthy recordings"
@@ -321,13 +321,13 @@ def test_texts(runner: TestRunner) -> None:
         text = evidence(d, fault)
         runner.check(f"both signs of {fault}", text.split(". Also: ")[-1] == names, text)
     runner.check("rub is marked untested",
-                 evidence(d, "Rub").startswith("Untested. 3× 0.9, healthy 0.3, limit 0.574; "), evidence(d, "Rub"))
+                 evidence(d, "Rub").startswith("Untested. 3× 0.9, healthy 0.3, limit 0.654; "), evidence(d, "Rub"))
     runner.check("½× text", "; line at 0.500×, " in evidence(d, "Rub")
                  and evidence(d, "Rub").split(". Also")[0].endswith(" times its surroundings"), evidence(d, "Rub"))
 
     x = machine(raised(3.0, 1))
     d = diagnose(x, 3000.0, 1800.0, healthy=healthy, factor=1 / np.sqrt(2), unit="g RMS")
-    text = f"1× 2.12 g RMS, healthy 0.707, limit 1.35. Also: {also['Unbalance']}"
+    text = f"1× 2.12 g RMS, healthy 0.707, limit 1.54. Also: {also['Unbalance']}"
     plain = diagnose(x, 3000.0, 1800.0, healthy=healthy)
     runner.check("unit and factor change only the text",
                  evidence(d, "Unbalance") == text and d.amplitudes == plain.amplitudes and d.raised == plain.raised,
@@ -474,7 +474,7 @@ def test_collisions(runner: TestRunner) -> None:
     x = machine(raised(3.0, 3, 4, 5, 6))
     plain, d = (diagnose(x, 3000.0, 1770.0, bearing=b, healthy=healthy) for b in (None, B6309))
     runner.check("6309, bearing not entered", results(plain)[3] == "Check", evidence(plain, "Rub"))
-    shared = "3× 0.9, healthy 0.3, limit 0.574 (shared with BPFO); 4× "
+    shared = "3× 0.9, healthy 0.3, limit 0.654 (shared with BPFO); 4× "
     runner.check("6309, raised 3×-6×", results(d)[3] == "No verdict" and shared in evidence(d, "Rub")
                  and d.raised == (False, False, None, None, None, None), f"{evidence(d, 'Rub')}, raised {d.raised}")
     d = diagnose(machine(BASE), 3000.0, 1800.0, bearing=B6309, healthy=healthy)
@@ -535,7 +535,7 @@ def test_own_line(runner: TestRunner) -> None:
     healthy = family({1: 1.0, 2: 0.1, mains: 1.0}, scatter=0.0, **motor)
     text = " (highest line at 100.0 Hz, not at 2×)"
     for peak, records, expected in ((0.5, healthy, "No verdict"), (0.1, healthy, "No verdict"),
-                                    (0.5, None, "No verdict"), (1.4, healthy, "Check")):
+                                    (0.5, None, "No verdict"), (2.2, healthy, "Check")):
         d = diagnose(machine({1: 1.0, 2: peak, mains: 1.0}, **motor), 5000.0, 2980.0, healthy=records)
         runner.check(f"100 Hz beside 2× of {peak}, {len(records or ())} healthy", results(d)[1] == expected and
                      (text in evidence(d, "Misalignment")) == (expected == "No verdict"), evidence(d, "Misalignment"))

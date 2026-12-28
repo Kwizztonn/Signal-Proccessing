@@ -2,6 +2,13 @@
 
 ## 2026-12-28
 
+- Diagnosis rules (not in the interface yet), decided by Burak before the exam on held-out recordings:
+  - An order counts as raised from 2.0 times the healthy mean, was 1.3 (`RAISED_RATIO`). A pump that was taken apart and rebuilt changed
+    its 1x by up to 2.9 times without a fault; false 1x alarms against healthy records of one other day fall from 19 % to 7 %. Rises below
+    twice the healthy value are no longer reported.
+  - Healthy records should come from at least two separate days.
+  - An order that is not raised counts as undecided when its limit is above 3 times the healthy mean (in the code since 348d3af).
+  - The expected values in `tests/diagnosis_validation.py` that follow from the ratio were changed with it; no check was removed or loosened.
 - Faster, with unchanged numbers. **Excel files now need `python-calamine`: run `python -m pip install .` once.**
   - An Excel sheet or CSV file is read once and kept until two others have been read, instead of again for every channel
     and every plot; a file changed on the disk is read again (`_read_table`).

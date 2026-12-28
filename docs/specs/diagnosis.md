@@ -3,8 +3,10 @@
 Durum: 2026-12-27'de yağ girdabı satırı çıkarılarak onaylandı; aynı gün planı yazarken bulunanlarla düzeltildi ("Onaydan
 sonra değişenler"). Plan incelemesinden ve Bently ve Hatch 2002'den gelen beş değişiklik 2026-12-28'de onaylandı.
 Kural kodunun denetimi beş kuralı daha değiştirdi ("Kod denetiminden sonra değişenler"); Burak bunları ve 4. ölçütün ek denetimindeki
-0 yerine 48 sınırını 2026-12-28'de, sınavdan önce onayladı.
-Ölçütler, sınav kayıtlarının hiçbiri analiz edilmeden yazıldı ve düzeltmelerde değişmedi.
+0 yerine 48 sınırını 2026-12-28'de, sınavdan önce onayladı. Aynı gün, yine sınavdan önce üç karar daha onaylandı: "arttı" için 1,3 yerine
+2,0 kat, sağlam kayıtların en az iki ayrı günden olması ve altıncı kural (sağlam kayıtlar birbirini tutmuyorsa "artmadı" denmez).
+Ölçütler, sınav kayıtlarının hiçbiri analiz edilmeden yazıldı ve düzeltmelerde değişmedi; 3, 7 ve 8'in ayrıntıları pompa setinin dosya adları
+ve makalesi okunduktan sonra, sinyaller açılmadan eklendi.
 
 ## Amaç
 
@@ -21,9 +23,9 @@ sekmelerdeki gibi Plot View'da açılır ve dışa aktarılır. Örnek (sayılar
 | Bearing, outer race | Found | BPFO 107.3 Hz: score 1.12, limit 0.80. Also: race waviness, wear, ... |
 | Bearing, inner race | No sign | BPFI 162.1 Hz: score 0.31, limit 0.80 |
 | Bearing, ball | No verdict | 2×BSF 141.4 Hz: score 0.35. Not reliable enough to judge |
-| Unbalance | Check | 1× 0.42 g (peak), healthy 0.18, limit 0.25. Also: misalignment, bow, rub, ... |
-| Misalignment | No sign | 2× 0.05 g (peak), healthy 0.05, limit 0.07. Misalignment may raise only 1×, or show in the axial direction |
-| Looseness | Check | 1× 0.42 g (peak), healthy 0.18, limit 0.25; ...; line at 0.500×, 9 times its surroundings. Also: rub, ... |
+| Unbalance | Check | 1× 0.42 g (peak), healthy 0.18, limit 0.36. Also: misalignment, bow, rub, ... |
+| Misalignment | No sign | 2× 0.05 g (peak), healthy 0.05, limit 0.10. Misalignment may raise only 1×, or show in the axial direction |
+| Looseness | Check | 1× 0.42 g (peak), healthy 0.18, limit 0.36; ...; line at 0.500×, 9 times its surroundings. Also: rub, ... |
 | Rub | Check | Untested. 3× ...; line at 0.500×, 9 times its surroundings. Also: looseness, ... |
 | Crack | No verdict | 1× 0.42 g (peak); 2× 0.05 g (peak); 3× 0.02 g (peak). No tested rule; a crack may change only 1× |
 
@@ -38,7 +40,7 @@ demek değildir), `No verdict` (bu girdiyle karar verilemez, nedeni yazar).
   sayılır: hiçbir satır `Found` veya `No sign` yazmaz. Kullanılan devir ekranda yazar.
 - İsteğe bağlı rulman bilgisi: bilye sayısı, çaplar ve temas açısı. Boşsa rulman satırları `No verdict` olur.
 - İsteğe bağlı sağlam kayıtlar: aynı makine, sensör, devir, yük ve ısınma durumu (yük, genlikleri eksen kaçıklığından çok
-  değiştirebilir: Szewczyk 2025); mümkünse ayrı çalıştırmalardan. Dosyalarda aynı grup ve kanal adı aranır; bulunmazsa hata verilir.
+  değiştirebilir: Szewczyk 2025), en az iki ayrı günden. Program günü denetleyemez, ekranda önerir. Dosyalarda aynı grup ve kanal adı aranır; bulunmazsa hata verilir.
 
 ## Kurallar
 
@@ -57,8 +59,8 @@ boyun, ½× bütün kaydın devrini.
 | Çatlak | 1×, 2× ve 3× değişimi gösterilir, her zaman `No verdict`. "A crack may change only 1×" yazar |
 
 - **"Arttı" ne demek.** N sağlam kaydın genlik logaritmasından tek yanlı %99 öngörü sınırı:
-  ortalama + t(0,99; N-1) · s · √(1 + 1/N). Kayıt hem bu sınırı hem de sağlam ortalamanın 1,3 katını geçmelidir.
-  1,3 katın nedeni: aynı durumun iki ayrı günde ölçülen 1× genliği 1,27 kata kadar değişti (F3HSNJ verisi).
+  ortalama + t(0,99; N-1) · s · √(1 + 1/N). Kayıt hem bu sınırı hem de sağlam ortalamanın 2,0 katını geçmelidir.
+  Bedeli: 2 katın altındaki artışlar bildirilmez. 2,0 katın nedeni ve ayarı: "Günden güne oynama".
 - **Sağlam kayıtlar birbirini tutmuyorsa "artmadı" denmez.** Bir mertebe artmamış görünüyor ama sınırı sağlam ortalamanın 3 katından
   yüksekse o mertebe belirsiz sayılır, metin "healthy records differ too much" yazar: böyle bir sınır 3 kat artışı bile gizler. Genlik
   logaritmasının standart sapması 3 kayıtta 0,14'ü, 5 kayıtta 0,27'yi geçince olur. Sınırı geçen mertebe yine "arttı" sayılır.
@@ -185,7 +187,9 @@ Aşağıdakiler tasarımın boşluklarıydı. Sınav kayıtlarına bakılmadı; 
    taşınca o etek ölçülüyordu: sentetik kayıtta yalnız 2,024×'teki çizgi 3 katına çıkınca Eksen kaçıklığı `Check` verdi; sabit kalan
    çizgi de gerçek artışı gizleyebilir. CWRU'nun 312 mertebe değerinin 48'i böyle ölçülmüştü, çoğu 4,94× ve 5,94×'teki çizgilerden (öbür
    uçtaki 6203 rulmanının BPFI'si 4,95×); 14388093'te 576'nın 1'i, Torino'da 60'ın 2'si. Değişen satır: CWRU'da Sürtme 3 kayıtta `No sign`
-   yerine ikisinde `Check`, birinde `No verdict`.
+   yerine ikisinde `Check`, birinde `No verdict`; 6. maddeden sonra üçünde de `No verdict`.
+6. **Sağlam kayıtlar birbirini tutmuyorsa "artmadı" denmez.** Bir mertebenin sınırı sağlam ortalamanın 3 katını aşıyorsa ve mertebe artmamışsa
+   karar verilmez. Önceden böyle bir sınırın altında kalan 5 kat artış bile `No sign` yazıyordu (sentetik kayıt, 2×'in yanında 100 Hz çizgisi).
 
 ## Bilinen sınırlar
 
@@ -200,8 +204,8 @@ Denetimde bulunan ve kural eklenmeyen durumlar (hepsi sentetik sinyalde):
 - İlk 10 s içinde rulman darbeleri kadar güçlü tek bir vuruş (kapı, çekiç) kurtogram bandını kaydırıp `Found`'u `No sign` yapabilir. Kayıt
   vuruşsuz bir aralıktan kırpılmalıdır.
 - Devir ilk 10 s'nin içinde yaklaşık %0,15'ten çok değişirse ve milde turda bir güçlü darbe varsa, çizgileri mil katlarına yakın sağlam
-  rulman (6309 gibi) yine `Found` olabilir: 1× kadar güçlü darbede 8'er denemenin %0,08'de 0'ı, %0,17'de 3'ü, %0,25'te 4'ü, %0,33'te 8'i;
-  onda biri kadar darbede hiçbiri.
+  rulman (6309 gibi) yine `Found` olabilir: 1× kadar güçlü darbede 8'er denemenin %0,08'de 0'ı, %0,17'de 5'i, %0,25 ve %0,33'te 8'i;
+  onda biri kadar darbede hiçbiri (30 Hz mil).
 - Turda bir darbe 1× kadar veya daha güçlüyse, çizgileri mil katlarına yakın sağlam rulman devir sabitken ve tam bilinirken de `Found`
   olabilir: 6309, 30 s, 1× kadar darbede 100 makinenin 6'sı, 4 katı darbede 15'i.
 - Karşılaştırılan sürenin içinde yavaşça değişen devir sınanan kaydın çizgilerini yayar, tepeler alçalır ve ekranda uyarı çıkmaz. Bütün
@@ -238,8 +242,8 @@ yuvarlanır: 0,764 → 0,80. Sonra değişmez.
 1. Torino 0A, öbür yükler (12 dosya, 2 kanal, 24 sinyal): en çok 1 sinyalde `Found`.
 2. Torino 1A, öbür yükler (24 sinyal): en az yarısında iç bilezik `Found`; dış bilezik en çok 1 sinyalde `Found`.
 3. Başka makine: pompa seti (aşağıda), 2 numaralı motor. Sensör arızalı yatağa en yakın olandır. Dış ve iç bilezik
-   arızası (3 ağırlık, 3 devir, 18 durum): en az yarısında doğru bilezik `Found`. Sağlam sinyallerin en çok %5'inde
-   `Found`.
+   arızası (3 ağırlık, 3 devir, 17 durum; yarım devirde üçüncü iç bilezik arızasının titreşim kaydı arşivde yok): en az yarısında
+   (9 durum) doğru bilezik `Found`. Sağlam sinyallerin en çok %5'inde `Found`.
 
 **Sağlam kayda göre değişim.** Zenodo 14388093; her devirde (10, 20, 30, 40 Hz) sağlam 003-012 referans, 041-050
 sınav. 001 ve 002 daha önce kullanıldığı için dışarıda. Dört ivmeölçer ayrı ayrı değerlendirilir.
@@ -252,13 +256,19 @@ sınav. 001 ve 002 daha önce kullanıldığı için dışarıda. Dört ivmeöl�
    ölçütü yoktur.
 
 **Günden güne oynama.** Pompa seti: Bruinsma ve ark. 2024, doi:10.1016/j.dib.2023.109987; verinin lisansı CC0.
-Makalesi okundu, veri henüz indirilmedi. Seri boyunca üç ayrı zamanda sağlam kayıt var ve her arızadan sonra hizalama yenilenmiş. 5
-ivmeölçer, 20 kHz.
+Veri indirildi; yalnız 2 numaralı motorun sağlam kayıtları analiz edildi. Seri boyunca üç ayrı zamanda sağlam kayıt var ve arızaların çoğundan
+sonra hizalama yenilenmiş. 5 ivmeölçer, 20 kHz, 12 s'lik parçalar.
 
-- Ayar: 2 numaralı motorun sağlam kayıtlarında, ayrı zamanlar arasındaki 1×-6× genlik oranlarının %95'lik değeri
-  yukarıdaki 1,3 katın yerine geçer (0,1'e yukarı yuvarlanır, 1,3'ün altına inmez). 4 ve 5'ten önce yapılır.
+- Ayar (yapıldı): yazılı kural, 2 numaralı motorun sağlam kayıtlarında ayrı zamanlar arasındaki 1×-6× genlik oranlarının %95'lik değeriydi:
+  5,47, yani 5,5 kat. Bu değer kullanılamıyor: sınır hep 3 katı aşar ve 6. kural kararların %98-100'ünü siler. 1× tek başına en çok 2,9 kat
+  değişti ve beş sensörde birlikte değişti; yani gürültü değil, yeniden kurulumun etkisi.
+- **2,0 kat yazılı kuraldan gelmiyor.** Aynı ayar verisinde denenen dört değerden (1,3; 2,0; 3,0; 5,5) seçildi ve Burak sınavdan önce onayladı. Altı sağlam referansla 1×
+  için yanlış "arttı", referanslar sınananla aynı zamandan / başka bir zamandan / öbür iki zamandan alınınca: 1,3 katta %0 / 19,2 / 8,3; 2,0
+  katta %0 / 6,7 / 3,3. Karar verilemeyen pay ikisinde de aynı (%47 / 46 / 73). En az iki ayrı gün koşulu bu farktan gelir.
 
 7. 4 numaralı motor: ilk iki sağlam zamanın bütün 12 s'lik parçaları referans, üçüncününkiler sınav. "Arttı" kararlarının en çok %5'i yanlış.
+   Ölçüm çizelgesine göre 2. ve 3. zaman aynı hizalamada, art arda alınmış; yani bu ölçüt yeniden kurulumun etkisini tam sınamaz. Bu yüzden
+   2. ve 3. zaman referansken 1. zamanın sonucu da raporlanır.
 8. 4 numaralı motor: motor tarafına 80 g ve 120 g eklenen durumlarda en az bir ivmeölçerde 1× "arttı". Daha küçük
    ağırlıklar, eksen kaçıklığı ve 2 numaralı motorun gevşek ayağı yalnız raporlanır.
 
@@ -284,8 +294,7 @@ Tutmayan ölçüt gevşetilmez ve silinmez; ilgili satır `No verdict`e çevrili
 tutmazsa hangi satırın kapanacağına Burak karar verir.
 
 **Verinin sınırı.** 14388093'te aynı koşulun 50 dosyası büyük olasılıkla art arda alınmış; günden güne oynamayı yalnız
-pompa seti ve Brito seti gösterir. Pompa setine erişilemezse 3, 7 ve 8, Brito setine erişilemezse 9 ve 10 yapılmadı diye yazılır; 1,3 kat kalır.
-Pompa verisi 4 ve 5 koşulduktan sonra gelirse 1,3 kat artık değişmez, ölçülen oran yalnız raporlanır.
+pompa seti ve Brito seti gösterir. İkisi de indirildi. 2,0 kat sınavdan sonra değişmez.
 Sürtmenin yakalandığını gösterecek uygun gerçek kayıt yok; bu satırda ekranda "untested" yazar.
 Gevşekliğin (b) izi için de yok. ISAC setinde her devirde iki sağlam kayıt var, sınır çok geniş çıkar; ölçüt konmadı.
 

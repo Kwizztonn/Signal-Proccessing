@@ -129,9 +129,11 @@ BRITO = {  # test number: (condition, sha256 published by Mendeley)
 }
 BRITO_MARKS = {"Unbalance": 4, "Misalignment": 3, "Looseness": 3}  # tests out of 5
 
-# As the database page says, but UNVERIFIED: in the seen records below 30 Hz the 60 Hz mains line then lies at 58.6 Hz
-# and the speed in the file name is 1.8-2.7 % above the tachometer; with 51200 Hz (a rate of its NI 9234) both fit.
-MAFAULDA_FS_HZ = 50000.0
+# The database page names two rates: "NI 9234 4 channel analog acquisition modules, with sample rate of 51.2 kHz"
+# (section 1.3) and "50 kHz ... 250.000 samples" (section 1.4).  51.2 kHz is right: in all nine records below 30 Hz a
+# line that does not move with the speed lies at 58.6 and 117.2 Hz if read at 50 kHz, at the 60 and 120 Hz of the
+# mains if read at 51.2 kHz.
+MAFAULDA_FS_HZ = 51200.0
 MAFAULDA_URL = "https://www02.smt.ufrj.br/~offshore/mfs/database/mafaulda/normal.zip"
 MAFAULDA_BEARING = {"n_balls": 8, "d_ball": 0.7145, "d_pitch": 2.8519, "contact_angle": 0.0}  # cm: 2.998x and 5.002x
 MAFAULDA_HZ = ("30.72", "31.744", "32.9728", "33.5872", "34.2016", "35.4304", "36.4544", "37.6832", "38.2976",

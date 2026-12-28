@@ -26,12 +26,16 @@ DATA (keys of docs/references.bib; raw files are never committed)
 HOW THE RESULTS ARE COUNTED
 ---------------------------
 - Pump: every 12 s part is judged like a record of its own.  A case has the
-  result that more than half of the parts of one sensor give.  A part with NaN
-  is dropped; a part that ``diagnose`` refuses has no result, which counts as a
-  part of its case but not as a decision.  Both are printed.
+  result that more than half of the parts of one sensor give.  A part with NaN,
+  or constant over the 10 s that ``diagnose`` looks at, is dropped; a part that
+  ``diagnose`` refuses has no result, which counts as a part of its case but not
+  as a decision.  Both are printed.  The healthy halves of the criteria fail if a
+  case (3) or a sensor (7) has no judged part.
 - Brito: 30 files of 1 s are one record if they join without a gap
   (``is_continuous``).  If one test has gaps, all twenty are judged from the
   median amplitudes of the 1 s files instead, at the entered speed, without 1/2x.
+  An order that is not raised stays open there too if the healthy tests differ
+  too much (``MAX_LIMIT_RATIO``).
 
 USAGE
 -----
@@ -41,6 +45,7 @@ USAGE
 from __future__ import annotations
 
 import argparse
+import contextlib
 import hashlib
 import io
 import os
@@ -54,9 +59,11 @@ from collections.abc import Callable, Iterable, Mapping, Sequence
 from concurrent.futures import ProcessPoolExecutor, ThreadPoolExecutor
 from functools import lru_cache, partial
 from typing import NamedTuple
+from unittest import mock
 
 import numpy as np
 import pandas as pd
+from scipy import stats
 from scipy.linalg import solve_toeplitz
 from scipy.signal import fftconvolve, lfilter
 
@@ -64,8 +71,9 @@ REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 if REPO_ROOT not in sys.path:
     sys.path.insert(0, REPO_ROOT)
 
-from dsp_core.bearing_score import BEARING_LIMIT, kurtogram_band_spectrum, line_score  # noqa: E402
-from dsp_core.diagnostic_rules import _ORDER_ROWS, Diagnosis, _order_finding, diagnose, healthy_limit  # noqa: E402
+from dsp_core.bearing_score import BEARING_LIMIT, SCORE_SECONDS, kurtogram_band_spectrum, line_score  # noqa: E402
+from dsp_core.diagnostic_rules import (_ORDER_ROWS, MAX_LIMIT_RATIO, Diagnosis, _order_finding, diagnose,  # noqa: E402
+                                       healthy_limit)
 from dsp_core.order_lines import ORDERS, amplitude_spectrum, order_amplitudes  # noqa: E402
 from tests.diagnosis_validation import BASE, machine, raised  # noqa: E402
 from tests.envelope_validation import TestRunner  # noqa: E402
@@ -104,6 +112,7 @@ PUMP_REPORTED = [*(("Motor-4_70", f"{case} {level}") for case, n in PUMP_LEVELS.
                  ("Motor-2_100", "loose foot motor"), ("Motor-2_75", "loose foot motor")]
 
 BRITO_FS_HZ, BRITO_RPM, BRITO_FILES = 25000.0, 1238.0, 30
+BRITO_SHAPE = (4, 25000)  # sensors, samples of one file
 BRITO_URL = "https://doi.org/10.17632/zx8pfhdtnb.3"
 BRITO = {  # test number: (condition, sha256 published by Mendeley)
     1: ("Healthy", "6ea390ef16ffdb8e4c254d6b390cd4163143540d201393f93211c06dc2e9a26f"),
@@ -334,14 +343,15 @@ def _csv_to_npy(stem: str) -> None:
 
 
 def pump_parts(stem: str, step: int = 1, count: int | None = None) -> tuple[dict[str, FloatArray], int]:
-    """Return the first ``count`` of every ``step``-th part [g] and the number of parts dropped for a NaN."""
+    """Return the first ``count`` of every ``step``-th part [g] and how many were dropped: NaN or constant."""
     parts: dict[str, FloatArray] = {}
     dropped = 0
     data = np.load(stem + ".npy", mmap_mode="r", allow_pickle=False)
+    looked_at = round(SCORE_SECONDS * PUMP_FS_HZ)  # samples; ``diagnose`` refuses a signal that is constant over them
     for i in range(0, len(data), step):
         if len(parts) == count:
             break
-        if np.isnan(data[i]).any():
+        if np.isnan(data[i]).any() or np.ptp(data[i][:looked_at]) == 0:
             dropped += 1
         else:
             parts[f"{os.path.basename(stem)} part {i + 1}"] = np.array(data[i], dtype=np.float64)
@@ -385,7 +395,7 @@ def judge_pump(cache_dir: str, jobs: Sequence[PumpJob]) -> dict[PumpJob, list[Di
     dropped: Counter[str] = Counter()
     for _, counts in results:
         dropped |= Counter(counts)  # the largest count: a job may read only some of the parts
-    print(f"  {sum(dropped.values())} parts with NaN dropped "
+    print(f"  {sum(dropped.values())} parts dropped, NaN or constant "
           + ", ".join(f"{os.path.basename(stem)}: {n}" for stem, n in dropped.items()))
     found = {job: parts for job, (parts, _) in zip(jobs, results)}
     refused, total = sum(parts.count(None) for parts in found.values()), sum(map(len, found.values()))
@@ -410,10 +420,11 @@ def test_pump_bearing(runner: TestRunner, cache_dir: str) -> None:
             others += majority(other)
     print(f"  the other race Found in {others} of {len(PUMP_FAULTS)} cases")
     runner.check("3: damaged race Found, at least 9 cases", hits >= 9, f"{hits} of {len(PUMP_FAULTS)}")
+    empty = [case for case in PUMP_BEARING_HEALTHY if not any(found[jobs[case]])]
     healthy = [d for case in PUMP_BEARING_HEALTHY for d in found[jobs[case]] if d]
     false = sum(gives(d, OUTER, "Found") or gives(d, INNER, "Found") for d in healthy)
-    runner.check("3: healthy parts with a race Found, at most 5 %", false <= 0.05 * len(healthy),
-                 f"{false} of {len(healthy)}")
+    runner.check("3: healthy parts with a race Found, at most 5 %", not empty and false <= 0.05 * len(healthy),
+                 f"{false} of {len(healthy)}" + (f", no judged part in {empty}" if empty else ""))
 
 
 def test_pump_orders(runner: TestRunner, cache_dir: str) -> None:
@@ -429,7 +440,9 @@ def test_pump_orders(runner: TestRunner, cache_dir: str) -> None:
 
     n_raised, _, total = report_raised(f"{third} against {first} and {second}",
                                        (d for job in forward for d in found[job]))
-    runner.check("7: healthy orders called raised, at most 5 %", n_raised <= 0.05 * total, f"{n_raised} of {total}")
+    empty = [job.channel for job in forward if not any(found[job])]
+    runner.check("7: healthy orders called raised, at most 5 %", not empty and n_raised <= 0.05 * total,
+                 f"{n_raised} of {total}" + (f", no judged part at sensors {empty}" if empty else ""))
     print("  7, reversed (reported only): a rebuild lies between the tested parts and the references")
     for job in backward:
         report_raised(f"sensor {job.channel}, {first} against {second} and {third}", found[job])
@@ -483,7 +496,7 @@ def is_continuous(pieces: FloatArray) -> tuple[bool, str]:
 
 
 def load_brito(path: str, sha256: str) -> FloatArray:
-    """Return the first files of one test as (file, sensor, sample)."""
+    """Return the first ``BRITO_FILES`` files of one test as (file, sensor, sample); ValueError for other contents."""
     with open(path, "rb") as handle:
         digest = hashlib.file_digest(handle, "sha256").hexdigest()
     if digest != sha256:
@@ -491,6 +504,9 @@ def load_brito(path: str, sha256: str) -> FloatArray:
     with zipfile.ZipFile(path) as archive:
         names = sorted(name for name in archive.namelist() if name.endswith(".npy"))[:BRITO_FILES]
         files = [np.load(io.BytesIO(archive.read(name)), allow_pickle=False) for name in names]
+    shapes = Counter(file.shape for file in files)
+    if shapes != {BRITO_SHAPE: BRITO_FILES}:
+        raise ValueError(f"{path}: {BRITO_FILES} files of shape {BRITO_SHAPE} are needed, got {dict(shapes)}")
     return np.stack(files).astype(np.float64)
 
 
@@ -500,12 +516,21 @@ def piece_amplitudes(pieces: FloatArray, fs: float, rpm: float) -> list[float]:
 
 
 def judge_amplitudes(amplitudes: Sequence[float], healthy: Sequence[Sequence[float]]) -> Diagnosis:
-    """Judge median 1x-6x amplitudes against those of healthy tests: raised orders only, no 1x search, no 1/2x."""
-    limits = [healthy_limit(values) for values in zip(*healthy)]
-    over = tuple(amplitude > limit for amplitude, limit in zip(amplitudes, limits))
-    texts = [f"{k}× {amplitude:.3g}, limit {limit:.3g}" for k, amplitude, limit in zip(ORDERS, amplitudes, limits)]
-    findings = tuple(_order_finding(row, over, texts, None, "½× not searched", ()) for row in _ORDER_ROWS)
-    return Diagnosis(findings, BRITO_RPM, False, tuple(amplitudes), over, None, ())
+    """
+    Judge median 1x-6x amplitudes against those of healthy tests: orders only, no 1x search, no 1/2x.
+
+    As in ``diagnose``, an order that is not raised stays open (``None``) if its limit exceeds ``MAX_LIMIT_RATIO``
+    times the geometric mean of the healthy tests.
+    """
+    raised, texts = [], []
+    for k, amplitude, values in zip(ORDERS, amplitudes, zip(*healthy)):
+        limit = healthy_limit(values)
+        scattered = amplitude <= limit and limit > MAX_LIMIT_RATIO * stats.gmean(values)
+        raised.append(None if scattered else amplitude > limit)
+        texts.append(f"{k}× {amplitude:.3g}, limit {limit:.3g}"
+                     + (" (healthy records differ too much)" if scattered else ""))
+    findings = tuple(_order_finding(row, raised, texts, None, "½× not searched", ()) for row in _ORDER_ROWS)
+    return Diagnosis(findings, BRITO_RPM, False, tuple(amplitudes), tuple(raised), None, ())
 
 
 def causes(diagnosis: Diagnosis, fault: str) -> str:
@@ -633,7 +658,12 @@ def test_helpers(runner: TestRunner) -> None:
     test_none_reasons(runner)
     test_continuity(runner)
     test_piece_route(runner)
+    test_piece_scatter(runner)
+    test_brito_files(runner)
     test_pump_files(runner)
+    test_constant_parts(runner)
+    test_nothing_judged(runner)
+    test_exit_code(runner)
 
 
 def test_none_reasons(runner: TestRunner) -> None:
@@ -699,6 +729,40 @@ def test_piece_route(runner: TestRunner) -> None:
         runner.check(f"Looseness by {expected}", sign == expected, sign)
 
 
+def test_piece_scatter(runner: TestRunner) -> None:
+    """Healthy amplitudes 1, 1, 5, 5: the limit is 112 times their mean, so only an order above it is decided."""
+    diagnosis = judge_amplitudes([1.0] * 5 + [1000.0], [[value] * 6 for value in (1.0, 1.0, 5.0, 5.0)])
+    runner.check("1 s files, healthy tests differ too much: open unless raised",
+                 diagnosis.raised == (None,) * 5 + (True,), f"{diagnosis.raised}")
+    rows = [finding(diagnosis, row)[0] for row in ORDER_ROWS]
+    runner.check("1 s files, no row says No sign then", rows == ["No verdict"] * 4, f"{rows}")
+    reasons = {none_reason(diagnosis, k) for k in (1, 2, 3, 4, 5)}
+    runner.check("1 s files, reason of the open orders", reasons == {"healthy records differ too much"}, f"{reasons}")
+
+
+def test_brito_files(runner: TestRunner) -> None:
+    """Made archives with the right files, one file too few, and files with a sensor or a sample too few."""
+    good = (4, 25000)
+    with tempfile.TemporaryDirectory() as folder:
+        for name, shapes, expected in (("30 files", [good] * 30, True), ("29 files", [good] * 29, False),
+                                       ("3 sensors", [(3, 25000)] * 30, False),
+                                       ("one short file", [good] * 29 + [(4, 24999)], False)):
+            path = os.path.join(folder, f"{name}.zip")
+            with zipfile.ZipFile(path, "w") as archive:
+                for i, shape in enumerate(shapes):
+                    data = io.BytesIO()
+                    np.save(data, np.zeros(shape, dtype=np.int8))
+                    archive.writestr(f"made/{i:02d}.npy", data.getvalue())
+            with open(path, "rb") as handle:
+                digest = hashlib.file_digest(handle, "sha256").hexdigest()
+            try:
+                text = f"read as {load_brito(path, digest).shape}"
+            except ValueError as error:
+                text = str(error)
+            runner.check(f"archive with {name}", text == "read as (30, 4, 25000)" if expected
+                         else path in text and "30 files of shape (4, 25000)" in text, text.replace(folder, ""))
+
+
 def test_pump_files(runner: TestRunner) -> None:
     """A CSV of five parts, the second with a NaN."""
     parts = np.arange(20.0, dtype=np.float32).reshape(5, 4)
@@ -715,6 +779,62 @@ def test_pump_files(runner: TestRunner) -> None:
             runner.check(f"parts, step {step}, count {count}", list(read) == [f"made part {i + 1}" for i in expected]
                          and np.array_equal(list(read.values()), parts[expected]) and dropped == lost,
                          f"{list(read)}, {dropped} dropped")
+
+
+def test_constant_parts(runner: TestRunner) -> None:
+    """A part that is constant over the 10 s that ``diagnose`` looks at is dropped like one with a NaN."""
+    with tempfile.TemporaryDirectory() as folder:
+        stem = os.path.join(folder, "made")
+        np.save(stem + ".npy", np.array([[1, 1, 1, 5], [1, 1, 2, 2], [1, 2, 3, np.nan], [0, 0, 0, 0]], np.float32))
+        with mock.patch.dict(globals(), PUMP_FS_HZ=0.3):  # 10 s are 3 samples
+            read, dropped = pump_parts(stem)
+        runner.check("constant parts are dropped and counted", list(read) == ["made part 2"] and dropped == 3,
+                     f"{list(read)}, {dropped} dropped")
+
+        os.makedirs(os.path.join(folder, "pump"))
+        healthy = [machine(BASE, seed=seed) for seed in (1, 2, 3)]
+        flat = np.zeros_like(healthy[0])
+        for case, parts in (("healthy", [*healthy, flat]), ("tested", [machine(BASE), flat])):
+            np.save(_pump_stem(folder, "made", case, 1) + ".npy", np.array(parts, dtype=np.float32))
+        with mock.patch.dict(globals(), PUMP_FS_HZ=3000.0, PUMP_RPM={"made": 1800.0}):
+            found, counts = _judge_pump(folder, PumpJob("made", ("healthy",), 1, "tested"))
+        runner.check("one constant reference part does not stop the sensor",
+                     [d and d.raised for d in found] == [(False,) * 6] and list(counts.values()) == [1, 1],
+                     f"{[d and d.raised for d in found]}, dropped {list(counts.values())}")
+
+
+def test_nothing_judged(runner: TestRunner) -> None:
+    """The healthy halves of the pump criteria fail if a healthy case (3) or a sensor (7) has no judged part."""
+    good = diagnose(machine(BASE), 3000.0, 1800.0, healthy={f"h{s}": machine(BASE, seed=s) for s in (1, 2, 3)})
+    for test, name, last in (
+            (test_pump_bearing, "3: healthy", lambda job: (job.motor, job.case) == PUMP_BEARING_HEALTHY[-1]),
+            (test_pump_orders, "7: healthy", lambda job: job.channel == PUMP_SENSORS[-1])):
+        for state, parts, chosen, expected in (("all parts judged", [good], last, True),
+                                               ("only refused parts", [None], lambda job: True, False),
+                                               ("only dropped parts", [], lambda job: True, False),
+                                               ("the last one refused", [None], last, False),
+                                               ("the last one dropped", [], last, False)):
+            made, own = {}, TestRunner()
+
+            def judged(_: str, jobs: Sequence[PumpJob]) -> dict[PumpJob, list[Diagnosis | None]]:
+                made.update({job: parts if chosen(job) else [good] for job in jobs})
+                return made
+            with mock.patch.dict(globals(), judge_pump=judged), contextlib.redirect_stdout(io.StringIO()):
+                test(own, "")
+            result = [(ok, detail) for check, ok, detail in own.results if check.startswith(name)]
+            runner.check(f"{name} criterion, {state}", [ok for ok, _ in result] == [expected], f"{result}")
+
+
+def test_exit_code(runner: TestRunner) -> None:
+    """Missing recordings must not look like a pass."""
+    def missing(*_: object) -> None:
+        raise NotRun("made")
+
+    for name, tests, expected in (("everything ran", (lambda *_: None,), 0), ("recordings missing", (missing,), 1)):
+        with (mock.patch.dict(globals(), TESTS={"made": tests}, test_helpers=lambda _: None),
+              contextlib.redirect_stdout(io.StringIO())):
+            code = main(["--cache-dir", tempfile.gettempdir()])
+        runner.check(f"exit code, {name}", code == expected, f"{code}")
 
 
 TESTS: dict[str, tuple[Callable[[TestRunner, str], None], ...]] = {
@@ -747,7 +867,7 @@ def main(argv: list[str] | None = None) -> int:
                 runner.check(f"{name}, {test.__name__}: runs to its end", False, f"{type(error).__name__}: {error}")
     passed = runner.summary()
     print("\n".join(not_run))
-    return 0 if passed else 1
+    return 0 if passed and not not_run else 1
 
 
 if __name__ == "__main__":

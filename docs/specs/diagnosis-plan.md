@@ -39,8 +39,7 @@ koşar. Gerçek kayıtlarla sınav, arayüzden önce yapılır.
 
 ## Ben karar verdim, onaylanan tasarımda yoktu
 
-İlk beşi `docs/specs/diagnosis.md`'nin "Onay bekleyenler" bölümünde gerekçesiyle duruyor. **Task 1, Burak bunları onaylamadan başlamaz;** reddedilen
-olursa önce tasarım ve test tabloları düzeltilir.
+Burak planı ve ilk beş kararı 2026-12-28'de onayladı; beşinin gerekçesi `docs/specs/diagnosis.md`'nin "Plan incelemesinden gelen beş değişiklik" bölümünde.
 
 - **Devir doğrulanmadıysa** (sınananda 1× çizgisi yok) `Found` yerine `Check`, `No sign` yerine `No verdict`. Bir sağlam kayıtta 1× yoksa mertebe
   satırları yalnız `Check` veya `No verdict` olur.

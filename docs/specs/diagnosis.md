@@ -1,7 +1,7 @@
 # Teşhis sekmesi (Diagnosis)
 
 Durum: 2026-12-27'de yağ girdabı satırı çıkarılarak onaylandı; aynı gün planı yazarken bulunanlarla düzeltildi ("Onaydan
-sonra değişenler"). Plan incelemesinden ve Bently ve Hatch 2002'den gelen beş değişiklik onay bekliyor ("Onay bekleyenler").
+sonra değişenler"). Plan incelemesinden ve Bently ve Hatch 2002'den gelen beş değişiklik 2026-12-28'de onaylandı.
 Ölçütler, sınav kayıtlarının hiçbiri analiz edilmeden yazıldı ve düzeltmelerde değişmedi.
 
 ## Amaç
@@ -139,7 +139,7 @@ Hepsi yalnız sonuçları önceden görülmüş kayıtlarda ölçüldü.
   sürtme ve gevşeklik (a) hiç sonuç veremezdi. Ayrıca BPFI ± 1× yan bantları 4× ve 6×'e düşüp sürtmeyi taklit edebiliyor.
 - **½× sürtme satırına da yazılır** (Grissom 1985; Matsushita ve ark. 2019).
 
-## Onay bekleyenler (plan incelemesinden, 2026-12-27)
+## Plan incelemesinden gelen beş değişiklik (2026-12-28'de onaylandı)
 
 Beşi de deneme kopyasında yazıldı ve sınandı (103 kontrol, 42 elle mutasyon); depodaki kod değişmedi.
 

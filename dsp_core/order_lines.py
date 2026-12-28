@@ -116,9 +116,19 @@ def half_order(freqs: _Array, spectrum: _Array, shaft_hz: float, revolutions: fl
 
 
 def order_amplitudes(freqs: _Array, spectrum: _Array, shaft_hz: float) -> list[float | None]:
-    """Return the highest value within 1 % of each of 1x-6x, ``None`` if that range passes half the sampling rate."""
-    return [float(spectrum[np.abs(freqs - hz) <= ORDER_WIDTH * hz].max()) if hz * (1 + ORDER_WIDTH) <= freqs[-1]
-            else None for hz in (k * shaft_hz for k in ORDERS)]
+    """
+    Return the highest peak within 1 % of each of 1x-6x, ``None`` if that range passes half the sampling rate.
+
+    The highest value of a range counts only if it holds no peak: it may be the flank of a line outside the range.
+    """
+    peaks = find_peaks(spectrum)[0]
+    amplitudes: list[float | None] = []
+    for hz in (k * shaft_hz for k in ORDERS):
+        inside = np.abs(freqs - hz) <= ORDER_WIDTH * hz
+        own = peaks[inside[peaks]]
+        below = hz * (1 + ORDER_WIDTH) <= freqs[-1]
+        amplitudes.append(float(spectrum[own if own.size else inside].max()) if below else None)
+    return amplitudes
 
 
 def order_line(freqs: _Array, spectrum: _Array, order: int, shaft_hz: float) -> Line | None:

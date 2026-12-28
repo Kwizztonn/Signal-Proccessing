@@ -32,7 +32,7 @@ if REPO_ROOT not in sys.path:
 from dsp_core import diagnostic_rules  # noqa: E402
 from dsp_core.bearing_score import BEARING_LIMIT, kurtogram_band_spectrum, line_score  # noqa: E402
 from dsp_core.diagnostic_rules import MAX_SAMPLES, Diagnosis, _shared_lines, diagnose, healthy_limit  # noqa: E402
-from dsp_core.order_lines import order_line  # noqa: E402
+from dsp_core.order_lines import order_line, shaft_line  # noqa: E402
 from tests.envelope_validation import TestRunner  # noqa: E402
 
 FREQS = np.linspace(0.0, 1000.0, 10001)  # 0.1 Hz step
@@ -81,6 +81,16 @@ def test_line_score(runner: TestRunner) -> None:
         same = score is expected if expected is None or score is None else abs(score - expected) < 1e-12
         # The score that goes with HIDDEN is the one of the hidden lines.
         runner.check(name, same and reason == why, f"score {score}, reason {reason!r}")
+
+
+def test_line_search(runner: TestRunner) -> None:
+    print("\nLine search on artificial spectra")
+    for height, expected in ((4.9, False), (5.1, True)):  # times the floor
+        found = shaft_line(FREQS, spectrum_with([SHAFT_HZ], height), SHAFT_HZ)
+        runner.check(f"1× of {height} on a floor of 1", (found is not None) == expected, f"{found}")
+    for beside, expected in ((182.4, False), (183.6, True)):  # 6x is compared with 5.9x-6.1x = 177-183 Hz
+        found = order_line(FREQS, spectrum_with([180.0], 10.0) + spectrum_with([beside], 300.0), 6, SHAFT_HZ)
+        runner.check(f"6× of 10 beside a line of 300 at {beside} Hz", (found is not None) == expected, f"{found}")
 
 
 def test_kurtogram_band_spectrum(runner: TestRunner) -> None:
@@ -238,6 +248,9 @@ def test_raised(runner: TestRunner) -> None:
     d = diagnose(longer, 3000.0, 1800.0, healthy=family(revs=100))
     runner.check("orders from the common length, ½× from the whole record",
                  results(d)[0] == "No sign" and d.half_order_line is True, evidence(d, "Looseness"))
+    longer = {name: np.r_[signal, machine(raised(3.0, *BASE))] for name, signal in family().items()}
+    d = diagnose(machine(raised(3.0, *BASE)), 3000.0, 1800.0, healthy=longer)
+    runner.check("healthy orders from the start of the records", results(d) == ["Check"] * 4, evidence(d, "Looseness"))
     hits = 0
     three = {k: BASE[k] for k in (1, 2, 3)}
     for seed in range(20):  # 20 seeds x 3 orders: the nominal 1 % of false decisions needs a count
@@ -502,9 +515,13 @@ def test_own_line(runner: TestRunner) -> None:
     two = {k: BASE[k] for k in (1, 2)}
     d = diagnose(machine(two), 3000.0, 1800.0, healthy=family(two))
     runner.check("no line and not raised", results(d) == ["No sign"] * 4 and d.raised == (False,) * 6, f"{d.raised}")
-    for beside, expected in ((182.4, False), (183.6, True)):  # 6x is compared with 5.9x-6.1x = 177-183 Hz
-        found = order_line(FREQS, spectrum_with([180.0], 10.0) + spectrum_with([beside], 300.0), 6, SHAFT_HZ)
-        runner.check(f"6× of 10 beside a line of 300 at {beside} Hz", (found is not None) == expected, f"{found}")
+
+    # 200 turns: the flank of a line at 2.024x reaches into the range of 2x, which ends at 2.02x.
+    for change, healthy, peaks, expected in (("2× rises", (0.1, 1.0), (0.3, 1.0), "Check"),
+                                             ("the line at 2.024× rises", (0.3, 0.5), (0.3, 1.5), "No sign")):
+        d = diagnose(machine({1: 1.0, 2: peaks[0], 2.024: peaks[1]}), 3000.0, 1800.0,
+                     healthy=family({1: 1.0, 2: healthy[0], 2.024: healthy[1]}, scatter=0.0))
+        runner.check(f"line just outside the range: {change}", results(d)[1] == expected, evidence(d, "Misalignment"))
 
     mains = 6000.0 / 2980.0  # 100 Hz in orders of 2980 rpm
     motor = {"fr": 2980.0 / 60, "revs": 2980.0 / 6, "fs": 5000.0}  # 10 s
@@ -646,6 +663,10 @@ def test_warnings(runner: TestRunner) -> None:
          ["two lines near 1×: 30.00 Hz (used) and 30.24 Hz"]),
         ("second line below 1×", machine({**BASE, 0.98: 0.5}, revs=400), 1800.0, None, None,
          ["two lines near 1×: 30.00 Hz (used) and 29.40 Hz"]),
+        ("second line of 0.08", machine({**BASE, 1.02: 0.08}, revs=400), 1800.0, None, None,
+         ["two lines near 1×: 30.00 Hz (used) and 30.60 Hz"]),
+        ("second line of 0.03", machine({**BASE, 1.02: 0.03}, revs=400), 1800.0, None, None, []),
+        ("line at 1.06×", machine({**BASE, 1.06: 0.5}, revs=400), 1800.0, None, None, []),
         ("12 s with a bearing", x12, 1800.0, BALLS_9, None, ["bearing score from the first 10 s"]),
         ("different lengths", x12, 1800.0, None, healthy, ["amplitudes compared on the first 6.67 s"]),
         ("three healthy records", loud, 1800.0, None, dict(list(healthy.items())[:3]),
@@ -746,6 +767,7 @@ def main(argv: list[str] | None = None) -> int:
 
     runner = TestRunner()
     test_line_score(runner)
+    test_line_search(runner)
     test_kurtogram_band_spectrum(runner)
     for test in (test_healthy_limit, test_speed, test_raised, test_rows, test_texts, test_unconfirmed_speed,
                  test_speed_of_each_part, test_half_order, test_above_half_rate, test_collisions, test_own_line,

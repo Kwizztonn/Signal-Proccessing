@@ -68,6 +68,8 @@ arasındaki tamsayı olmayan mertebelerin medyan genliğinin en az 5 katı.
   her koşuda yazılıyor; koşu ancak bir mod çizgisinden ayrılırsa (0,25 mertebe) başarısız sayılıyor.
 - **Mertebe filtresiyle karşılaştırma.** Okunan genliğin medyan sapması VMD'de %1,3, programdaki filtrede %5,6: kural
   gereği "fark yaratıyor". Ama farkın çoğu filtrenin 0,5 s'lik bloklarından: 2 s blokla filtre %1,7'ye iniyor.
+  *2026-12-28:* filtre artık bloksuz (`dsp_core/order_filter.py`): sapması %1,7, VMD'ninki %1,2. Kural hâlâ "fark
+  yaratıyor" diyor, fark ise yalnız 0,5 puan; α'nın seçildiği 24 dosyada (%1,8'e %1,6) kurala göre fark yok.
 - **Kayıt uçları.** Kayıt uçlarda aynalandığı için genlik ilk ve son yaklaşık 5 turda hatalı, çoğunlukla düşük okunur (α = 10000, saf
   1×: %1 hataya inmesi en çok 4,5 tur). Arayüzde alpha ipucunda yazıyor.
 - **Seçenek.** Merkezleri k×'te sabit tutmak bu 24 dosyada her çizgiyi %3,7 içinde verdi. O zaman hesap sabit bir

@@ -109,7 +109,8 @@ except Exception as exc:
     _WAVELET_IMPORT_ERROR = exc
 
 # --- Variational mode decomposition ---
-from dsp_core.vmd_decomposition import SAMPLES_PER_REV, compute_order_vmd, compute_vmd, speed_at
+from dsp_core.order_filter import isolate_order
+from dsp_core.vmd_decomposition import SAMPLES_PER_REV, compute_order_vmd, compute_vmd, resample_to_orders, speed_at
 from dsp_core.waterfall_signals import resample_band_limited, speed_turning_index
 from gui_widgets.peak_image import PeakImageItem, draw_peak_image, peak_per_pixel
 from gui_widgets.vmd_widget import VmdWidget, build_vmd_figure, vmd_panels
@@ -143,12 +144,11 @@ except Exception:
 
 # --- SciPy (Butterworth + zero-phase) ---
 try:
-    from scipy.signal import butter, sosfiltfilt, sosfilt, detrend as scipy_detrend
+    from scipy.signal import butter, sosfiltfilt, detrend as scipy_detrend
     _HAVE_SCIPY = True
 except Exception:
     butter = None
     sosfiltfilt = None
-    sosfilt = None
     scipy_detrend = None
     _HAVE_SCIPY = False
 
@@ -595,138 +595,19 @@ def apply_order_tracking_filter(
 
 
 
-def apply_time_domain_order_tracking_filter(
-    signal: np.ndarray,
-    rpm: np.ndarray,
-    fs: float,
-    target_order: float,
-    half_bw: float,
-    bw_unit: str = "Order",
-    filter_type: str = "Band-pass",
-    filter_order: int = 4,
-    method: str = "blockwise_sosfiltfilt",
-    block_revs=None,
-    block_seconds=None,
-    crossfade: bool = True,
-) -> tuple:
-    """Approximate nCode-like time-domain adaptive order filter.
+def apply_time_domain_order_filter(acc: np.ndarray, rpm: np.ndarray, fs: float, cfg: dict) -> tuple:
+    """Keep (Band-pass) or remove (Band-stop) the order chosen in the Waterfall tab; returns the signal and its label."""
+    info = {"target_order": float(cfg["waterfall_otf_order"]), "half_bw": float(cfg["waterfall_otf_bw"]),
+            "bw_unit": cfg["waterfall_otf_bw_unit"], "filter_type": cfg["waterfall_otf_type"]}
+    speed = clean_rpm_signal(rpm, mode="interpolate")
+    good = np.flatnonzero(np.isfinite(speed) & (speed > 0.0))
+    if good.size == 0:
+        raise RuntimeError("The time-domain order filter needs positive RPM samples; the RPM channel has none.")
+    speed = np.interp(np.arange(speed.size), good, speed[good])
+    band = isolate_order(acc, speed, fs, info["target_order"], info["half_bw"],
+                         in_hz=info["bw_unit"] == "Hz", filter_order=int(cfg["waterfall_otf_filter_order"]))
+    return (band if info["filter_type"] == "Band-pass" else acc - band), info
 
-    The instantaneous center frequency is k*RPM/60. Because scipy's Butterworth
-    design is LTI, this function applies SOS filters blockwise using the median
-    RPM in each block and overlap-add crossfading. Metadata records clamping,
-    rejected blocks, cutoff ranges, and warnings.
-    """
-    meta = {
-        "mode": "Time-domain adaptive order filter",
-        "enabled": True,
-        "target_order": float(target_order),
-        "half_bw": float(half_bw),
-        "bw_unit": bw_unit,
-        "filter_type": filter_type,
-        "filter_order": int(filter_order),
-        "method": method,
-        "block_count": 0,
-        "rejected_blocks": 0,
-        "cutoff_low_min": np.nan,
-        "cutoff_low_max": np.nan,
-        "cutoff_high_min": np.nan,
-        "cutoff_high_max": np.nan,
-        "rpm_min": np.nan,
-        "rpm_max": np.nan,
-        "warnings": [],
-    }
-    x = np.nan_to_num(np.asarray(signal, dtype=np.float64), nan=0.0, posinf=0.0, neginf=0.0)
-    r_raw = np.asarray(rpm, dtype=np.float64)
-    n = min(x.size, r_raw.size)
-    if n == 0 or not np.isfinite(fs) or fs <= 0.0:
-        meta["warnings"].append("Empty signal/RPM or invalid sampling rate; filter bypassed.")
-        return x.copy(), meta
-    x = x[:n]
-    r_clean = clean_rpm_signal(r_raw[:n], mode="interpolate")
-    finite_r = r_clean[np.isfinite(r_clean) & (r_clean > 0)]
-    if finite_r.size < max(8, n // 100):
-        meta["warnings"].append("Insufficient finite positive RPM samples; filter bypassed.")
-        return x.copy(), meta
-    meta["rpm_min"] = float(np.min(finite_r)); meta["rpm_max"] = float(np.max(finite_r))
-    # Fill leading/trailing RPM from nearest valid for block labelling.
-    bad = ~np.isfinite(r_clean) | (r_clean <= 0)
-    if np.any(bad):
-        idx = np.arange(n)
-        good = np.where(~bad)[0]
-        r_clean = np.interp(idx, good, r_clean[good])
-        meta["warnings"].append("RPM invalid spans interpolated/fill-applied before adaptive filtering.")
-
-    nyq = 0.5 * float(fs)
-    target_order = float(target_order)
-    half_bw = max(float(half_bw), 1e-9)
-    order_bw = str(bw_unit).strip().lower().startswith("order")
-    btype = "bandpass" if str(filter_type).strip().lower().startswith("band-pass") else "bandstop"
-    filt_order = int(max(1, filter_order))
-
-    if block_seconds is None:
-        if block_revs is not None and np.nanmedian(r_clean) > 0:
-            block_seconds = max(0.05, float(block_revs) / (float(np.nanmedian(r_clean)) / 60.0))
-        else:
-            block_seconds = 0.5
-    block_len = int(max(32, round(float(block_seconds) * float(fs))))
-    block_len = min(max(block_len, 32), n)
-    overlap = int(0.25 * block_len) if crossfade and block_len > 64 else 0
-    step = max(1, block_len - overlap)
-
-    y_sum = np.zeros(n, dtype=np.float64)
-    w_sum = np.zeros(n, dtype=np.float64)
-    lows = []; highs = []
-    starts = list(range(0, n, step))
-    for start in starts:
-        stop = min(n, start + block_len)
-        if stop - start < max(16, 3 * filt_order * 2):
-            meta["rejected_blocks"] += 1
-            continue
-        rpm_rep = float(np.nanmedian(r_clean[start:stop]))
-        if not np.isfinite(rpm_rep) or rpm_rep <= 0:
-            meta["rejected_blocks"] += 1
-            continue
-        fc = target_order * rpm_rep / 60.0
-        hb = half_bw * rpm_rep / 60.0 if order_bw else half_bw
-        flo = fc - hb
-        fhi = fc + hb
-        orig = (flo, fhi)
-        flo = max(flo, max(1e-6, nyq * 1e-6))
-        fhi = min(fhi, nyq * (1.0 - 1e-6))
-        if not (0.0 < flo < fhi < nyq):
-            meta["rejected_blocks"] += 1
-            meta["warnings"].append(f"Rejected block {start}:{stop}; invalid cutoffs {orig} Hz.")
-            continue
-        if orig != (flo, fhi):
-            meta["warnings"].append("One or more adaptive filter cutoffs were clamped to valid Nyquist range.")
-        try:
-            sos = butter(filt_order, [flo / nyq, fhi / nyq], btype=btype, output="sos")
-            seg = x[start:stop]
-            padlen = min(seg.size - 1, 3 * (2 * sos.shape[0] + 1))
-            if sosfiltfilt is not None and seg.size > padlen + 1:
-                yb = sosfiltfilt(sos, seg, padlen=padlen)
-            else:
-                yb = sosfilt(sos, seg) if sosfilt is not None else seg.copy()
-            ww = np.ones(stop - start, dtype=np.float64)
-            if crossfade and overlap > 0 and ww.size > 2 * overlap:
-                ramp = np.linspace(0.0, 1.0, overlap, endpoint=False)
-                ww[:overlap] = ramp
-                ww[-overlap:] = ramp[::-1]
-            y_sum[start:stop] += yb * ww
-            w_sum[start:stop] += ww
-            lows.append(flo); highs.append(fhi); meta["block_count"] += 1
-        except Exception as e:
-            meta["rejected_blocks"] += 1
-            meta["warnings"].append(f"Adaptive filter block {start}:{stop} failed: {e}")
-    valid = w_sum > 0
-    y = x.copy()
-    y[valid] = y_sum[valid] / w_sum[valid]
-    if lows:
-        meta["cutoff_low_min"] = float(np.min(lows)); meta["cutoff_low_max"] = float(np.max(lows))
-        meta["cutoff_high_min"] = float(np.min(highs)); meta["cutoff_high_max"] = float(np.max(highs))
-    if meta["block_count"] == 0:
-        meta["warnings"].append("No adaptive filter blocks accepted; signal bypassed.")
-    return y, meta
 
 def compute_order_map(
     freqs: np.ndarray,
@@ -859,7 +740,7 @@ def compute_order_tracking_spectrum(
         theta[1:] = np.cumsum(0.5 * (omega[:-1] + omega[1:]) * dt)
     keep = np.isfinite(theta) & np.isfinite(acc)
     keep &= np.r_[True, np.diff(theta) > 1e-12]
-    theta_u = theta[keep]; acc_u = acc[keep]
+    theta_u = theta[keep]
     if theta_u.size < 4:
         raise RuntimeError("Computed Order Tracking: shaft angle is not sufficiently increasing for interpolation.")
     total_revs = float((theta_u[-1] - theta_u[0]) / (2.0 * np.pi))
@@ -867,9 +748,10 @@ def compute_order_tracking_spectrum(
     if total_revs < 0.5:
         raise RuntimeError(f"Computed Order Tracking: total shaft rotation is only {total_revs:.2f} revolutions.")
     samples_per_rev = int(max(8, samples_per_rev))
-    n_angle_samples = int(max(8, round(total_revs * samples_per_rev)))
-    theta_uniform = np.linspace(float(theta_u[0]), float(theta_u[-1]), n_angle_samples)
-    acc_angle = np.interp(theta_uniform, theta_u, acc_u)
+    # Orders above half of samples_per_rev are filtered out, or they would show at a wrong, lower order.
+    top = min(float(order_max), 0.4 * samples_per_rev, 0.49 * fs * 60.0 / meta["rpm_max"])
+    acc_angle = resample_to_orders(acc, rpm_clean, fs, top, samples_per_rev)[0]
+    n_angle_samples = acc_angle.size
     orders_full, spec = compute_spectrum_frame(
         acc_angle, fs=float(samples_per_rev), nfft=n_angle_samples,
         amp_conv=amp_conv, signal_kind=signal_kind, output_type="Amplitude",
@@ -4729,47 +4611,19 @@ class PlotWorker(QObject):
         fs_use = float(self.cfg["fs"] if fs_value is None else fs_value)
         return self._apply_custom_butterworth_zero_phase(y, fs_use, *self._filter_params())
 
-    def _apply_velocity_highpass(self, acc_g: np.ndarray, fs: float) -> np.ndarray:
+    def _apply_velocity_highpass(self, vel: np.ndarray, fs: float) -> np.ndarray:
         hp = float(self.cfg.get("velocity_highpass_hz", 10.0))
         if hp <= 0.0:
-            return np.asarray(acc_g, dtype=np.float64)
-        return self._apply_custom_butterworth_zero_phase(acc_g, fs, "highpass", 4, hp, None)
-
-    def _velocity_detrend(self, y: np.ndarray) -> np.ndarray:
-        mode = str(self.cfg.get("velocity_detrend", "Remove mean")).strip()
-        y = np.asarray(y, dtype=np.float64)
-        if mode == "None":
-            return y
-        if mode == "Linear detrend" and _HAVE_SCIPY:
-            return scipy_detrend(y, type="linear")
-        return y - float(np.mean(y)) if y.size else y
+            return vel
+        return self._apply_custom_butterworth_zero_phase(vel, fs, "highpass", 4, hp, None)
 
     def _integrate_acc_to_velocity(self, acc_g: np.ndarray, fs: float) -> np.ndarray:
-        """Acceleration(g) -> velocity(mm/s) with selectable integration method."""
-        acc_g = np.asarray(acc_g, dtype=np.float64)
-        if acc_g.size == 0:
-            return np.array([], dtype=np.float64)
-        fs = float(fs)
-        method = str(self.cfg.get("velocity_integration_method", "Time-domain trapezoidal"))
-        hp = float(self.cfg.get("velocity_highpass_hz", 10.0))
-        acc_si = self._velocity_detrend(np.nan_to_num(acc_g, nan=0.0, posinf=0.0, neginf=0.0)) * G0
-        if method == "Frequency-domain integration":
-            n = acc_si.size
-            A = np.fft.rfft(acc_si)
-            freqs = np.fft.rfftfreq(n, d=1.0 / fs)
-            V = np.zeros_like(A, dtype=np.complex128)
-            valid = freqs > max(hp, 0.0)
-            V[valid] = A[valid] / (1j * 2.0 * np.pi * freqs[valid])
-            v = np.fft.irfft(V, n=n)
-            return v * VEL_SCALE
-        # Backward compatible path: high-pass externally, then trapezoidal.
-        dt = 1.0 / fs
-        v = np.zeros_like(acc_si, dtype=np.float64)
-        if acc_si.size > 1:
-            v[1:] = np.cumsum(0.5 * (acc_si[:-1] + acc_si[1:]) * dt)
-        v = self._velocity_detrend(v)
-        return v * VEL_SCALE
-
+        """Acceleration (g) -> velocity (mm/s): every spectral line divided by 2 pi i f, the mean left out."""
+        spectrum = np.fft.rfft(acc_g)
+        freqs = np.fft.rfftfreq(acc_g.size, d=1.0 / fs)
+        spectrum[0] = 0.0
+        spectrum[1:] /= 2j * np.pi * freqs[1:]
+        return np.fft.irfft(spectrum, n=acc_g.size) * G0 * VEL_SCALE
 
     def _get_processed_signal(self, raw: np.ndarray) -> np.ndarray:
         fs = float(self.cfg["fs"])
@@ -4782,11 +4636,11 @@ class PlotWorker(QObject):
             return self._apply_butterworth_zero_phase(y, fs) if use_filtered else y
 
         if not _HAVE_SCIPY:
-            raise RuntimeError("Velocity mode requires SciPy because automatic high-pass filtering is applied before integration.")
+            raise RuntimeError("Velocity mode requires SciPy because an automatic high-pass filter follows the integration.")
 
         acc_base = self._apply_butterworth_zero_phase(y, fs) if use_filtered else y
-        acc_hp = self._apply_velocity_highpass(acc_base, fs)
-        return self._integrate_acc_to_velocity(acc_hp, fs)
+        # The high-pass comes last: integration turns the cut ends of a record into a ramp, which only it removes.
+        return self._apply_velocity_highpass(self._integrate_acc_to_velocity(acc_base, fs), fs)
 
     def _compute_avg_spectrum(self, y: np.ndarray, fs: float, nfft: int, overlap_pct: float,
                               output_type: str, scale: str, signal_kind: str):
@@ -5055,9 +4909,9 @@ class PlotWorker(QObject):
             if use_filtered:
                 btype, order, f1, f2 = self._filter_params()
                 if btype in ("bandpass", "bandstop"):
-                    return f" | AccBase=Filtered | Butterworth {btype} | order={order} | fc=[{f1:g}, {f2:g}] Hz | zero-phase | AutoVel: configurable HP | order=4 | zero-phase | integrate"
-                return f" | AccBase=Filtered | Butterworth {btype} | order={order} | fc={f1:g} Hz | zero-phase | AutoVel: configurable HP | order=4 | zero-phase | integrate"
-            return " | AccBase=Unfiltered | AutoVel: configurable HP | order=4 | zero-phase | integrate"
+                    return f" | AccBase=Filtered | Butterworth {btype} | order={order} | fc=[{f1:g}, {f2:g}] Hz | zero-phase | AutoVel: integrate | HP 10 Hz | order=4 | zero-phase"
+                return f" | AccBase=Filtered | Butterworth {btype} | order={order} | fc={f1:g} Hz | zero-phase | AutoVel: integrate | HP 10 Hz | order=4 | zero-phase"
+            return " | AccBase=Unfiltered | AutoVel: integrate | HP 10 Hz | order=4 | zero-phase"
 
         if use_filtered:
             btype, order, f1, f2 = self._filter_params()
@@ -5119,16 +4973,7 @@ class PlotWorker(QObject):
         otf_time_info = None
         otf_mode = str(self.cfg.get("waterfall_otf_mode", "Frequency-domain order mask" if self.cfg.get("waterfall_otf_enabled", False) else "Off"))
         if otf_mode.startswith("Time-domain") and bool(self.cfg.get("waterfall_otf_enabled", False)):
-            acc, otf_time_info = apply_time_domain_order_tracking_filter(
-                acc, rpm, wf_fs,
-                target_order=float(self.cfg.get("waterfall_otf_order", 1.0)),
-                half_bw=float(self.cfg.get("waterfall_otf_bw", 0.25)),
-                bw_unit=str(self.cfg.get("waterfall_otf_bw_unit", "Order")),
-                filter_type=str(self.cfg.get("waterfall_otf_type", "Band-pass")),
-                filter_order=int(self.cfg.get("waterfall_otf_filter_order", 4)),
-                block_seconds=float(self.cfg.get("waterfall_otf_block_seconds", 0.5)),
-                crossfade=True,
-            )
+            acc, otf_time_info = apply_time_domain_order_filter(acc, rpm, wf_fs, self.cfg)
 
         num_spectra = max(1, int(self.cfg.get("waterfall_num_spectra", 100)))
         num_buffers = max(1, int(self.cfg.get("waterfall_num_buffers", 1)))
@@ -7234,7 +7079,7 @@ class MainWindow(QMainWindow):
             _, unit_lbl = self._amp_conv_factor_label()
 
             base_info = (
-                f"Velocity is auto-generated from {self.cmb_data_source.currentText().lower()} acceleration: HP 10 Hz, order 4, then integrate"
+                f"Velocity is auto-generated from {self.cmb_data_source.currentText().lower()} acceleration: integrate, then HP 10 Hz, order 4"
                 if self._selected_signal_kind() == "vel"
                 else f"Data source: {self.cmb_data_source.currentText()}"
             )
@@ -8349,8 +8194,8 @@ on top of the result.</p>
   <li><b>dB (Power)</b>: 10·log₁₀(power). A factor-of-2 power change = +3 dB.</li>
   <li><b>DC bin</b> (0 Hz) and <b>Nyquist bin</b> (fs/2 for even NFFT): not doubled when computing one-sided amplitude.</li>
 </ul>
-<p><b>Velocity integration:</b> acceleration is high-pass filtered at 10 Hz (4th-order Butterworth, zero-phase)
-before integration to suppress DC drift, then converted to mm/s.</p>""")
+<p><b>Velocity integration:</b> acceleration is integrated in the frequency domain, high-pass filtered at 10 Hz
+(4th-order Butterworth, zero-phase) to remove drift, and given in mm/s.</p>""")
 
         # ── 5. Best Practices & Warnings ───────────────────────────────
         _section("5 · Best Practices &amp; Warnings", """
@@ -8402,7 +8247,7 @@ before integration to suppress DC drift, then converted to mm/s.</p>""")
             "filter_order": "<b>Filter order</b><br><br>Higher order makes a steeper transition around the cutoff, but can increase ringing and edge artifacts. Because the app uses zero-phase filtering, the effective slope is stronger than a one-pass filter.<br><br><b>Start with:</b> 2–4; increase only when the transition band must be sharper.",
             "cutoffs": "<b>Cutoff 1 / Cutoff 2</b><br><br>Frequency limits in Hz for the Butterworth filter. Single-cutoff filters use Cutoff 1. Band-pass and Band-reject use Cutoff 1 as the lower edge and Cutoff 2 as the upper edge.<br><br><b>Warning:</b> cutoffs at or above Nyquist (fs/2) are invalid and very low cutoffs can require long signals to behave well.",
             "crop": "<b>Crop time window</b><br><br>Restricts analysis to Start–End seconds before plotting/export. This is useful for steady operating regions or a chosen run-up segment.<br><br><b>Too narrow:</b> may leave too few samples for NFFT or produce unstable low-frequency results. Start with a window that contains several FFT buffers.",
-            "signal_type": "<b>Signal type: Acceleration vs Velocity</b><br><br>Acceleration plots measured vibration in g. Velocity integrates acceleration after high-pass conditioning and displays velocity in mm/s.<br><br><b>Use Acceleration</b> for high-frequency bearing/gear content; <b>use Velocity</b> for many machine-vibration severity standards and lower-frequency motion.",
+            "signal_type": "<b>Signal type: Acceleration vs Velocity</b><br><br>Acceleration plots measured vibration in g. Velocity integrates acceleration, removes drift with a high-pass and displays velocity in mm/s.<br><br><b>Use Acceleration</b> for high-frequency bearing/gear content; <b>use Velocity</b> for many machine-vibration severity standards and lower-frequency motion.",
             "export_tdms": "<b>Export cropped TDMS</b><br><br>Saves selected channels after the current crop settings, zero-aligning the time axis and preserving useful metadata where possible.<br><br><b>Check before export:</b> fs, selected channels, crop start/end, and whether Skip first sample is intended.",
             "wf_acc_fs": "<b>Waterfall Acc fs</b><br><br>Sample rate of the acceleration signal. It defines the FFT frequency axis unless you choose to resample acceleration to the RPM timebase.<br><br><b>Start with:</b> the actual accelerometer acquisition rate; wrong values shift all waterfall frequencies and order-filter locations.",
             "wf_rpm_fs": "<b>Waterfall RPM fs</b><br><br>Sample rate of the RPM/tach signal. The app aligns RPM with acceleration before assigning an RPM to each FFT frame.<br><br><b>Start with:</b> the tach acquisition rate. If RPM is sparse/noisy, use linear interpolation and inspect the stats/status text.",
@@ -9134,7 +8979,7 @@ before integration to suppress DC drift, then converted to mm/s.</p>""")
         self.cmb_wf_otf_mode.addItems(["Frequency-domain order mask", "Time-domain adaptive order filter"])
         self.cmb_wf_otf_mode.setToolTip(
             "Frequency-domain order mask: masks FFT waterfall bins only (legacy display isolation).\n"
-            "Time-domain adaptive order filter: blockwise SOS filter before FFT; closer to nCode but still approximate."
+            "Time-domain adaptive order filter: filters the signal itself before the FFT; the band follows the shaft angle."
         )
         self.cmb_wf_otf_mode.setEnabled(False)
 
@@ -9618,7 +9463,6 @@ before integration to suppress DC drift, then converted to mm/s.</p>""")
             "waterfall_otf_bw_unit": self.cmb_wf_otf_bw_unit.currentText(),
             "waterfall_otf_type": self.cmb_wf_otf_type.currentText(),
             "waterfall_otf_filter_order": int(self.wf_otf_filter_order_spin.value()),
-            "waterfall_otf_block_seconds": 0.5,
             "waterfall_otf_show_trace": self.chk_wf_otf_trace.isChecked(),
             "waterfall_acc_name": acc_name,
             "waterfall_rpm_name": rpm_name,
@@ -9676,7 +9520,7 @@ before integration to suppress DC drift, then converted to mm/s.</p>""")
 
         signal_kind = self._selected_signal_kind()
         if signal_kind == "vel" and not _HAVE_SCIPY:
-            self._err("Velocity mode requires SciPy because automatic high-pass filtering is applied before integration.")
+            self._err("Velocity mode requires SciPy because an automatic high-pass filter follows the integration.")
             return
 
         names = self._get_selected_names()
@@ -9713,9 +9557,7 @@ before integration to suppress DC drift, then converted to mm/s.</p>""")
             "scale": self.cmb_scale.currentText(),
             "amp_conv": self.cmb_amp_conv.currentText(),
             "window_kind": self.cmb_window_kind.currentText().lower(),
-            "velocity_integration_method": "Time-domain trapezoidal",
             "velocity_highpass_hz": 10.0,
-            "velocity_detrend": "Remove mean",
 
             # Independent AVG / STFT settings (fall back to globals).
             "avg_override": self.chk_avg_override.isChecked(),

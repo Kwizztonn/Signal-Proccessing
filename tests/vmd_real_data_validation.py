@@ -38,8 +38,6 @@ amplitude of the non-integer orders 0.2 to 0.4 beside it.
 5. Not a pass mark but the rule for the report: VMD "makes a difference" if the
    median error of the displayed amplitude (median of the envelope) is at least
    20 % smaller than that of the program's order filter with the same half width.
-   The same filter with 2 s blocks is printed too: most of its error comes from the
-   0.5 s blocks the program uses.
 
 USAGE
 -----
@@ -63,8 +61,8 @@ if REPO_ROOT not in sys.path:
     sys.path.insert(0, REPO_ROOT)
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
+from dsp_core.order_filter import isolate_order  # noqa: E402
 from dsp_core.vmd_decomposition import SAMPLES_PER_REV, compute_order_vmd, resample_to_orders  # noqa: E402
-from Son_wth_logo_alphav1 import apply_time_domain_order_tracking_filter  # noqa: E402
 from tests.envelope_validation import TestRunner  # noqa: E402
 from tests.real_data_validation import ZENODO_FILE, FloatArray, fetch_zip_member  # noqa: E402
 from tests.vmd_validation import difference_to_vmdpy  # noqa: E402
@@ -105,7 +103,6 @@ class Line(NamedTuple):
     in_mode: float
     vmd_shown: float
     filter_shown: float
-    long_filter_shown: float
 
 
 def rotor_recordings(cache_dir: str) -> Iterator[RotorRecording]:
@@ -165,11 +162,10 @@ def lines_of(recording: RotorRecording) -> tuple[list[Line], bool]:
     for k, mode, analytic, center in zip(orders, result.modes, result.analytic, result.centers):
         reference = order_amplitude(signal, revolutions, k)
         beside = [order_amplitude(signal, revolutions, k + side * d) for side in (-1, 1) for d in np.arange(20, 41, 4) / 100]
-        by_filter = [float(np.median(np.abs(hilbert(apply_time_domain_order_tracking_filter(
-            signal, rpm, FS_HZ, k, HALF_WIDTH_ORDERS, block_seconds=seconds)[0])))) for seconds in (0.5, 2.0)]
+        by_filter = float(np.median(np.abs(hilbert(isolate_order(signal, rpm, FS_HZ, k, HALF_WIDTH_ORDERS)))))
         lines.append(Line(
             recording, k, reference, reference >= VISIBLE * np.median(beside), center,
-            order_amplitude(mode, mode_revolutions, k), float(np.median(np.abs(analytic))), *by_filter))
+            order_amplitude(mode, mode_revolutions, k), float(np.median(np.abs(analytic))), by_filter))
     return lines, result.converged
 
 
@@ -198,17 +194,17 @@ def test_against_vmdpy(runner: TestRunner, recordings: list[RotorRecording]) -> 
 
 def report_difference(lines: list[Line]) -> None:
     print("\n  Displayed amplitude against the pulse-based reference, visible lines (median error)")
-    print(f"  {'order':>5} {'lines':>5} {'VMD':>8} {'order filter':>13} {'2 s blocks':>11}")
+    print(f"  {'order':>5} {'lines':>5} {'VMD':>8} {'order filter':>13}")
     visible = [line for line in lines if line.visible]
     for name, orders in (("1", (1,)), ("2", (2,)), ("3", (3,)), ("all", (1, 2, 3))):
         chosen = [line for line in visible if line.order in orders]
         if not chosen:
             continue
         reference = np.array([line.reference for line in chosen])
-        vmd, order_filter, long_filter = (
+        vmd, order_filter = (
             np.median(np.abs(np.array([getattr(line, field) for line in chosen]) / reference - 1.0))
-            for field in ("vmd_shown", "filter_shown", "long_filter_shown"))
-        print(f"  {name:>5} {len(chosen):>5} {100 * vmd:>6.1f} % {100 * order_filter:>11.1f} % {100 * long_filter:>9.1f} %")
+            for field in ("vmd_shown", "filter_shown"))
+        print(f"  {name:>5} {len(chosen):>5} {100 * vmd:>6.1f} % {100 * order_filter:>11.1f} %")
     print(f"  VMD makes a difference: {'yes' if vmd <= 0.8 * order_filter else 'no'} (rule: at least 20 % smaller)")
 
     print("\n  2X/1X, median over files and channels (reference / VMD)")

@@ -1035,9 +1035,9 @@ def resample_to_angle_domain(t, x, rpm, *, samples_per_rev: int = 1024,
     if np.any(diffs <= 0):
         raise ValueError("resample_to_angle_domain: phase has non-positive increments after integration.")
 
-    K = int(round(n_revs * samples_per_rev))
-    K = max(K, 4)
-    theta_uniform = np.linspace(theta[0], theta[-1], K)
+    # The step is exactly one part of a revolution; stretching the grid to the end of the record would shift the orders.
+    K = int(np.floor(n_revs * samples_per_rev * (1.0 + 1e-12))) + 1
+    theta_uniform = np.minimum(theta[0] + 2.0 * np.pi * np.arange(K) / samples_per_rev, theta[-1])
 
     # x(theta) and t(theta) interpolation
     fx = _interp1d(theta, x_arr, kind=interp_kind, bounds_error=False,

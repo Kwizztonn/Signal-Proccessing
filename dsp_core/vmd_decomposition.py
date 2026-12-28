@@ -177,9 +177,9 @@ def _power(values: NDArray[np.complex128]) -> float:
     return float(np.vdot(values, values).real)
 
 
-def resample_to_orders(signal: ArrayLike, rpm: ArrayLike, fs: float, max_order: float
-                       ) -> tuple[NDArray[np.float64], NDArray[np.float64], NDArray[np.float64]]:
-    """Sample ``signal`` at ``SAMPLES_PER_REV`` equal shaft angles per revolution.
+def resample_to_orders(signal: ArrayLike, rpm: ArrayLike, fs: float, max_order: float,
+                       samples_per_rev: int = SAMPLES_PER_REV) -> tuple[NDArray[np.float64], NDArray[np.float64], NDArray[np.float64]]:
+    """Sample ``signal`` at ``samples_per_rev`` equal shaft angles per revolution.
 
     ``rpm`` holds the shaft speed at every sample.  Orders up to ``max_order``
     keep their amplitude; higher ones are filtered out before they can fold onto
@@ -191,21 +191,21 @@ def resample_to_orders(signal: ArrayLike, rpm: ArrayLike, fs: float, max_order: 
         raise ValueError(f"signal and rpm must have the same length, got {x.size} and {speed.size}")
     if speed.min() <= 0.0:
         raise ValueError(f"rpm must be above zero everywhere, lowest value {speed.min():g}")
-    if not 0.0 < max_order < SAMPLES_PER_REV / 2:
-        raise ValueError(f"max_order must be between 0 and {SAMPLES_PER_REV / 2:g}, got {max_order}")
+    if not 0.0 < max_order < samples_per_rev / 2:
+        raise ValueError(f"max_order must be between 0 and {samples_per_rev / 2:g}, got {max_order}")
     if max_order * speed.max() / 60.0 > fs / 2.0:
         raise ValueError(f"order {max_order:g} at {speed.max():.0f} rpm lies above half the sampling frequency {fs:g} Hz")
     revolutions = speed.mean() / 60.0 * x.size / fs
     if revolutions < MIN_REVOLUTIONS:
         raise ValueError(f"the record needs at least {MIN_REVOLUTIONS:g} revolutions, got {revolutions:.2f}")
     # A grid as fine as the record at its lowest speed, so that nothing folds before the filter.
-    step = int(np.ceil(60.0 * fs / (SAMPLES_PER_REV * speed.min())))
-    if revolutions * SAMPLES_PER_REV * step > MAX_ANGLE_SAMPLES:
+    step = int(np.ceil(60.0 * fs / (samples_per_rev * speed.min())))
+    if revolutions * samples_per_rev * step > MAX_ANGLE_SAMPLES:
         raise ValueError(f"the lowest speed, {speed.min():g} rpm, is too low for an angle grid; crop the slow part")
 
     times = np.arange(x.size) / fs
-    fine = resample_to_angle_domain(times, x, speed, samples_per_rev=SAMPLES_PER_REV * step)
-    width = (SAMPLES_PER_REV - 2.0 * max_order) / (SAMPLES_PER_REV / 2 * step)
+    fine = resample_to_angle_domain(times, x, speed, samples_per_rev=samples_per_rev * step)
+    width = (samples_per_rev - 2.0 * max_order) / (samples_per_rev / 2 * step)
     taps, beta = sp_signal.kaiserord(60.0, min(width, 1.0))  # 60 dB: folded orders read below 0.1 %
     lowpass = sp_signal.firwin(taps | 1, 1.0 / step, window=("kaiser", beta)) if step > 1 else [1.0]
     in_angle = sp_signal.resample_poly(fine["x_angle"], 1, step, window=lowpass)

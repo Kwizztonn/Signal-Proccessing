@@ -23,12 +23,16 @@ python -m coverage erase
   suite tests/plot_resolution_validation.py --no-show; } &
 { suite tests/wavelet_validation.py --no-show; suite wavelet_validation_v2.py
   suite tests/vmd_validation.py --no-show; suite tests/csv_import_validation.py --no-show
-  suite tests/unv_import_validation.py --no-show
+  suite tests/unv_import_validation.py --no-show; suite tests/basic_calculations_validation.py --no-show
+  suite tests/matlab_comparison.py --no-show
   suite rotating_machinery_validation.py; suite Son_wth_logo_alphav1.py --self-test; } &
 wait
 python -m coverage combine -q && python -m coverage report
 ruff check --select F Son_wth_logo_alphav1.py gui_widgets dsp_core file_io tests
 ```
+
+`tests/matlab_comparison.py` needs MATLAB (Signal Processing Toolbox) or GNU Octave (`apt-get install -y octave
+octave-signal`); without them it prints NOT RUN and counts as failed.
 
 Rerun a failing suite alone to read its output. The coverage floor is in `pyproject.toml`: raise it when the
 measured value rises, never lower it.

@@ -36,10 +36,26 @@
 - `tests/plot_resolution_validation.py` (new), in `trdsp-verify` too; speed and band power checks in
   `tests/waterfall_validation.py`.
 - Checked against SciPy and known lines on measured records: averaged spectrum, STFT, waterfall frames, energy, filters
-  and time statistics agree. Known limits, not changed: velocity from the trapezoidal rule reads 3 % low at 0.1 fs, 22 %
-  at 0.25 fs and 59 % at 0.4 fs; the "Time-domain adaptive order filter" loses much of the wanted order at low speed
-  with a narrow band (median 8 % left at 600 rpm and +-0.1 order), because its 0.5 s blocks are shorter than the
-  settling time of the filter; the angle-domain spectrum, which no plot shows, has no filter against aliasing.
+  and time statistics agree.
+- Fixed: velocity was wrong, so **velocity plots and values made before must be made again**. The high-pass came before
+  the integration, which then left a ramp in the result: the RMS of the measured records was 1.05 to 118 times too high.
+  The trapezoidal rule also read 3 % low at 0.1 fs, 22 % at 0.25 fs and 59 % at 0.4 fs. Now every spectral line is
+  divided by 2 pi i f and the 10 Hz high-pass comes last; the settings `velocity_integration_method` and
+  `velocity_detrend`, which no control reached, are gone. The labels of the plots name the new order.
+- Fixed: the "Time-domain adaptive order filter" of the Waterfall lost most of the wanted order at low speed with a
+  narrow band (median 8 % left at 600 rpm and +-0.1 order), because it worked in blocks of 0.5 s. It now follows the
+  shaft angle sample by sample (`dsp_core/order_filter.py`, after Fyfe and Munck 1997) and keeps the order within
+  0.1 %. A speed that is zero, missing or too high for the order is an error. On 64 measured rotor signals its median
+  error falls from 5.6 % to 1.7 %.
+- Fixed: the angle-domain order spectrum, which no plot shows, folded orders above half the samples per revolution onto
+  lower ones. It now uses the resampling of the VMD tab and needs at least 4 revolutions.
+- Fixed: the angle grid of `rotating_machinery_core.py` had 511.995 instead of 512 samples per revolution on a 5 s
+  record, because it was stretched to the end of the record. The order lines of a run-up changed by up to 1.8 %; the
+  modes of the VMD tab with a speed change far less.
+- New `tests/matlab_comparison.py` and `tests/matlab_reference.m`: the calculations against pwelch, spectrogram, butter,
+  filtfilt, hilbert, resample, interp1 and fft on three measured records, in MATLAB or GNU Octave. Checked with Octave
+  8.4, not yet with MATLAB. `tests/basic_calculations_validation.py` (new) checks the four faults above. Both are in
+  `trdsp-verify`.
 - The Waterfall mixes run-up and coast-down when a record holds both. The status lines now say so, with the time at which
   the speed turns; the time window selects one of them. The plot itself is unchanged.
 - `tests/waterfall_validation.py` (new) and the closing check in `tests/gui_validation.py`; `trdsp-verify` runs the new
@@ -47,7 +63,7 @@
 - `tests/unv_import_validation.py` (new) and five UNV cases in `tests/gui_validation.py`; `trdsp-verify` runs the new
   suite and the diagnosis suite, and checks `file_io/`, which also counts for the coverage. `AGENTS.md` ("This repo")
   names the new folder and the one unit that is converted on reading.
-- Coverage floor raised from 68 % to 72 % (measured 72.85 %; `pyproject.toml`, `AGENTS.md`).
+- Coverage floor raised from 68 % to 73 % (measured 74.04 %; `pyproject.toml`, `AGENTS.md`).
 - Fixed (tests): the healthy CWRU records 97-100 are sampled at 48 kHz (Smith and Randall 2015), not at 12 kHz as the
   tests assumed. `tests/real_data_validation.py` reduces them to 12 kHz and checks the sampling rate of each: the
   running-speed harmonics must match the nominal speed and there must be no line at half of it. All four failed that

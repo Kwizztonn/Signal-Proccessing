@@ -39,6 +39,7 @@ from PyQt6.QtWidgets import QApplication, QDialog, QFileDialog, QMessageBox  # n
 
 import Son_wth_logo_alphav1 as trdsp  # noqa: E402
 from tests.envelope_validation import TestRunner  # noqa: E402
+from tests.unv_import_validation import fetch_sample, function_58  # noqa: E402
 
 FS_HZ = 4096.0
 DURATION_S = 8.0
@@ -562,6 +563,243 @@ def test_csv_file(runner: TestRunner, gui: GuiSession):
                  str(errors))
 
 
+def test_unv_file(runner: TestRunner, gui: GuiSession):
+    """tests/unv_import_validation.py covers the reader; this is the way from the file to the screen."""
+    w = gui.window
+    w.fs_spin.setValue(FS_HZ)
+    gui.source = fetch_sample("binary8byte.uff")  # "sine 5 Hz", 1 g peak, 100 Hz, written by pyuff
+    w.open_file()
+    gui.wait()
+    names = [w.list_channels.item(i).text() for i in range(w.list_channels.count())]
+    runner.check("UNV: channel and sampling rate come from the file",
+                 names == ["sine 5 Hz 1 [g]"] and w.fs_spin.value() == 100.0, f"{names} {w.fs_spin.value()} Hz")
+    w.list_channels.item(0).setSelected(True)
+    w.plot()
+    gui.wait()
+    errors = gui.take_errors()
+    series = gui.state("avg")["series"][0]
+    freqs, amp = np.asarray(series["x"], float), np.asarray(series["y"], float)
+    peak = int(np.argmax(amp))
+    df = freqs[1] - freqs[0]
+    # Zero padding makes the grid 0.012 Hz fine, so the nearest line reads the tone; 1 % is for the leakage of the
+    # negative frequency.
+    ok = abs(freqs[peak] - 5.0) <= df and abs(amp[peak] * np.sqrt(2.0) - 1.0) < 0.01
+    runner.check("UNV: tone frequency and RMS", ok and not errors,
+                 f"{freqs[peak]:.2f} Hz (df {df:.2f}), {amp[peak]:.4f} g RMS, errors={errors}")
+
+    gui.source = fetch_sample("dataset58b_with_wrong_CRLF_before-1.uff")  # a car: tacho, 12 accelerations, 5 microphones
+    w.open_file()
+    gui.wait()
+    runner.check("UNV: functions that are not listed are counted on the screen",
+                 w.fs_spin.value() == 25600.0 and w.lbl_stats.text().startswith("1 of 19 "), w.lbl_stats.text())
+    w.cmb_sheet.setCurrentText("51200 Hz")
+    gui.wait()
+    runner.check("UNV: another group brings its own rate",
+                 w.fs_spin.value() == 51200.0 and w.list_channels.count() == 5, f"{w.fs_spin.value()} Hz")
+
+    gui.source = os.path.join(gui.work_dir, "rate.unv")
+    for case, dx, reported in (("ten times above the limit of", "1.00000E-07", True),
+                               ("with more decimals than", "2.40000E-01", True),
+                               ("rounded a little by", "4.99942E-04", False)):
+        with open(gui.source, "wb") as handle:
+            handle.write(function_58(np.zeros(8), dx=dx))
+        w.open_file()
+        gui.wait()
+        errors = gui.take_errors()
+        runner.check(f"UNV: a rate {case} the fs field is {'reported' if reported else 'taken'}",
+                     len(errors) == reported and all("sampling rate" in text for text in errors), str(errors))
+
+
+def test_unv_rate_and_the_other_fields(runner: TestRunner, gui: GuiSession):
+    w = gui.window
+    tdms, unv = os.path.join(gui.work_dir, "synthetic.tdms"), fetch_sample("binary8byte.uff")  # 100 Hz
+
+    def open_file(source: str) -> float:
+        gui.source = source
+        w.open_file()
+        gui.wait()
+        return w.fs_spin.value()
+
+    open_file(unv)
+    tabs = (w.env_fs_spin, w.wav_fs_spin, w.vmd_fs_spin)
+    for spin in tabs:
+        spin.setValue(1000.0)
+    open_file(unv)
+    rates = [spin.value() for spin in tabs]
+    runner.check("UNV: its rate reaches the diagnostic tabs although the fs field already showed it",
+                 rates == [100.0] * 3, str(rates))
+
+    open_file(tdms)
+    w.fs_spin.setValue(FS_HZ)
+    rates = [open_file(source) for source in (tdms, unv, unv, tdms, tdms)]
+    runner.check("A TDMS behind a UNV gets the rate the user had typed",
+                 rates == [FS_HZ, 100.0, 100.0, FS_HZ, FS_HZ], str(rates))
+    open_file(unv)
+    w.fs_spin.setValue(500.0)
+    runner.check("A rate typed over the one of the UNV stays", open_file(tdms) == 500.0, f"{w.fs_spin.value()} Hz")
+
+    for main_rate in (100.0, FS_HZ):  # with 100 Hz the fs field does not change at all
+        w.fs_spin.setValue(main_rate)
+        for spin in tabs:
+            spin.setValue(1000.0)
+        open_file(unv)
+        w.wav_fs_spin.setValue(2000.0)
+        open_file(tdms)
+        rates = [spin.value() for spin in tabs]
+        runner.check(f"Rates typed on the diagnostic tabs come back behind a UNV, fs field at {main_rate:g} Hz",
+                     rates == [1000.0, 2000.0, 1000.0], str(rates))
+
+    for which, spin in (("acc", w.wf_fs_spin), ("rpm", w.wf_rpm_fs_spin)):
+        spin.setValue(FS_HZ)
+        rates = []
+        for gui.source in (unv, tdms):
+            w._open_waterfall_source(which)
+            rates.append(spin.value())
+        runner.check(f"Waterfall, {which} source: the same", rates == [100.0, FS_HZ], str(rates))
+    runner.check("UNV and TDMS files are opened without an error", not gui.errors, str(gui.take_errors()))
+
+
+def test_unv_waterfall(runner: TestRunner, gui: GuiSession):
+    w = gui.window
+    car = gui.source = fetch_sample("dataset58b_with_wrong_CRLF_before-1.uff")
+    w.wf_fs_spin.setValue(FS_HZ)
+    w.wf_rpm_fs_spin.setValue(FS_HZ)
+    w._open_waterfall_source("acc")
+    w._open_waterfall_source("rpm")
+    w.cmb_wf_acc_channel.setCurrentText("Time for 右后轮心:+Z [g]")
+    picked, rates = w.cmb_wf_rpm_channel.currentText(), (w.wf_fs_spin.value(), w.wf_rpm_fs_spin.value())
+    runner.check("UNV: waterfall finds the tacho channel and both rates",
+                 picked == "Time for Tacho1 [rpm]" and rates == (25600.0, 25600.0), f"{picked} {rates}")
+    w.cmb_wf_acc_group.setCurrentText("51200 Hz")
+    rates = (w.wf_fs_spin.value(), w.wf_rpm_fs_spin.value())
+    runner.check("UNV: another group changes the rate of its own source only", rates == (51200.0, 25600.0), str(rates))
+    w.cmb_wf_acc_group.setCurrentText("25600 Hz")
+    w.cmb_wf_acc_channel.setCurrentText("Time for 右后轮心:+Z [g]")
+    w.plot_waterfall()
+    gui.wait()
+    errors = gui.take_errors()
+    rpms = np.asarray(gui.state("waterfall")["rpms"], float)
+    # pyuff reads 60.42 to 60.83 rpm at the ends of this tacho channel, RMS 60.47.
+    runner.check("UNV: waterfall is drawn at the speed of the tacho", not errors and np.all(np.abs(rpms - 60.5) < 1.0),
+                 f"{rpms.min():.2f} to {rpms.max():.2f} rpm, errors={errors}")
+
+    proposed = []
+    QFileDialog.getSaveFileName = staticmethod(lambda *a, **k: (proposed.append(a[2]), ("", ""))[1])
+    state = {**gui.state("waterfall"), "name": 'Pump 1/2: "DE" [mm/s]'}
+    w._plot_states[w._active_plot_key] = state
+    w._export_current_plot()
+    window = trdsp.Waterfall2DStandaloneWindow(state)
+    window._save_image()
+    window.close()
+    runner.check("A unit such as mm/s in the channel name does not split the proposed file name",
+                 proposed == ["Pump 1_2_ _DE_ [mm_s].png", "Pump 1_2_ _DE_ [mm_s]_standalone.png"], str(proposed))
+
+    def open_as(which: str, source: str) -> str:
+        gui.source = source
+        w._open_waterfall_source(which)
+        return w.lbl_wf_status.text()
+
+    other = os.path.join(gui.work_dir, "spectrum.unv")
+    with open(other, "wb") as handle:
+        handle.write(function_58(np.ones(8)) + function_58(np.ones(8), x_type=18, x_unit="Hz"))
+    tdms = os.path.join(gui.work_dir, "synthetic.tdms")
+    notes = [open_as(*step).split("\n") for step in (("acc", car), ("rpm", car), ("rpm", other), ("acc", tdms),
+                                                     ("rpm", tdms))]
+    counts = [[line[:8] for line in lines] for lines in notes]
+    runner.check("UNV: the Waterfall tab shows what each of the two open files leaves out",
+                 counts == [["1 of 19 "], ["1 of 19 "], ["1 of 19 ", "1 of 2 f"], ["1 of 2 f"], [""]]
+                 and "spectrum.unv" in notes[2][1], str(notes))
+    w.lbl_wf_status.setText("Result of the last waterfall")
+    runner.check("Opening files without a note leaves the status line alone",
+                 open_as("acc", tdms) == "Result of the last waterfall", w.lbl_wf_status.text())
+
+
+def test_unv_start_times(runner: TestRunner, gui: GuiSession):
+    """A waterfall and an order-tracked VMD line up both records at their first sample."""
+    w = gui.window
+    path = os.path.join(gui.work_dir, "starts.unv")
+    n = 8192
+    speed = {"name": "Speed", "unit": "rpm", "dx": "1.00000E-02"}  # 100 Hz, so one of its samples lasts 0.01 s
+    with open(path, "wb") as handle:
+        handle.write(function_58(np.sin(np.arange(n) / 3.0), binary=True, name="Acc", x0="2.00000E+00")
+                     + b"".join(function_58(np.full(900, 600.0), x0=x0, **speed)
+                                for x0 in ("2.00000E+00", "2.00900E+00", "2.02000E+00", "0.00000E+00")))
+
+    def errors_of(run, group: str) -> list[str]:
+        w.cmb_wf_rpm_group.setCurrentText(group)
+        run()
+        gui.wait()
+        return gui.take_errors()
+
+    gui.source = path
+    w.open_file()
+    gui.wait()
+    w._open_waterfall_source("acc")
+    w._open_waterfall_source("rpm")
+    w.wf_nfft.setCurrentText("1024")
+    w.cmb_vmd_channel.setCurrentText("Acc [g]")
+    w.cmb_vmd_speed.setCurrentIndex(w.cmb_vmd_speed.findData("channel"))
+    w.vmd_modes_spin.setValue(1)
+    for label, run in (("Waterfall", w.plot_waterfall), ("VMD", w.btn_vmd_compute.click)):
+        for start, apart in ((", starts at 2 s", False), (", starts at 2.009 s", False),
+                             (", starts at 2.02 s", True), ("", True)):
+            errors = errors_of(run, f"100 Hz{start}")
+            runner.check(f"{label}: signal from 2 s, speed '100 Hz{start}' {'is refused' if apart else 'is taken'}",
+                         len(errors) == apart and all("start" in text for text in errors), str(errors))
+
+    gui.source = os.path.join(gui.work_dir, "synthetic.tdms")
+    w._open_waterfall_source("rpm")
+    w.cmb_wf_rpm_channel.setCurrentText("RPM")
+    w.wf_rpm_fs_spin.setValue(FS_HZ)
+    errors = errors_of(w.plot_waterfall, "G")
+    runner.check("Waterfall: a speed file that tells no start time is taken", not errors, str(errors))
+
+
+def test_unv_start_times_of_different_files(runner: TestRunner, gui: GuiSession):
+    """The Waterfall tab asks its own acceleration file, the VMD the file of the main window."""
+    w = gui.window
+    n, dx = 8192, "1.95313E-05"  # 51200 Hz; the six digits make this start 1.0000026 samples
+    signal, speed = np.sin(np.arange(n) / 3.0), np.full(n, 3000.0)
+
+    def write(name: str, *functions: bytes) -> str:
+        path = os.path.join(gui.work_dir, name)
+        with open(path, "wb") as handle:
+            handle.write(b"".join(functions))
+        return path
+
+    gui.source = write("main.unv", function_58(signal, binary=True, name="Acc", dx=dx))
+    w.open_file()
+    gui.wait()
+    gui.source = write("waterfall.unv", function_58(signal, binary=True, name="Acc", dx=dx, x0="5.00000E+00"))
+    w._open_waterfall_source("acc")
+    w.wf_nfft.setCurrentText("1024")
+    w.cmb_vmd_channel.setCurrentText("Acc [g]")
+    w.cmb_vmd_speed.setCurrentIndex(w.cmb_vmd_speed.findData("channel"))
+    w.vmd_modes_spin.setValue(1)
+    for x0, waterfall, vmd in (("5.00000E+00", 0, 1), ("0.00000E+00", 1, 0), (dx, 1, 0)):
+        gui.source = write("speed.unv", function_58(speed, binary=True, name="Speed", unit="rpm", dx=dx, x0=x0))
+        w._open_waterfall_source("rpm")
+        errors = []
+        for run in (w.plot_waterfall, w.btn_vmd_compute.click):
+            run()
+            gui.wait()
+            errors.append(gui.take_errors())
+        runner.check(f"Signals from 0 s (VMD) and 5 s (Waterfall), speed from {float(x0):g} s",
+                     [len(e) for e in errors] == [waterfall, vmd], str(errors))
+
+    gui.source = write("again.unv", function_58(signal, name="A"), function_58(signal, name="B", dx="2.00000E-03"))
+    w.open_file()
+    gui.wait()
+    w._open_waterfall_source("acc")
+    write("again.unv", function_58(signal, name="A"))  # a repeated export
+    w.cmb_sheet.setCurrentText("500 Hz")
+    gui.wait()
+    w.cmb_wf_acc_group.setCurrentText("500 Hz")
+    errors = gui.take_errors()
+    runner.check("A group that the file no longer has is named in the error",
+                 len(errors) == 2 and all("'500 Hz'" in text for text in errors), str(errors))
+
+
 def test_self_test_flag(runner: TestRunner, gui: GuiSession):
     program = os.path.join(REPO_ROOT, trdsp.__name__ + ".py")
     run = subprocess.run([sys.executable, program, "--self-test"], capture_output=True, text=True, timeout=60)
@@ -581,6 +819,8 @@ def main() -> int:
         gui = GuiSession(work_dir)
         for test in (test_load_and_spectrum, test_waterfall_is_drawn, test_dialogs, test_mouse, test_envelope_tab,
                      test_wavelet_tab, test_vmd_tab, test_vmd_reports, test_canvas_guard, test_csv_file,
+                     test_unv_file, test_unv_rate_and_the_other_fields, test_unv_waterfall, test_unv_start_times,
+                     test_unv_start_times_of_different_files,
                      test_self_test_flag):
             print(f"\n{test.__name__}")
             try:

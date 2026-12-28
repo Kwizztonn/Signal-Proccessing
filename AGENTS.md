@@ -196,7 +196,7 @@ this file.
 - Güncel program `Son_wth_logo_alphav1.py`; geliştirme dalı `claude/trdsp-diagnostic-suite-YYwxr`. Kökteki diğer
   sürümler (`TRDSP*.py`, `Son*.py`, `Last*.py`, `Go_Here*.py` ...) eski ve PyQt5'li: değiştirme, içlerinden kod
   alma, kullanıcı istemeden silme.
-- Yerleşim: hesap `dsp_core/` (Qt ve dosya okuma yok), arayüz parçaları `gui_widgets/`, testler `tests/`.
+- Yerleşim: hesap `dsp_core/` (Qt ve dosya okuma yok), dosya okuyucular `file_io/`, arayüz parçaları `gui_widgets/`, testler `tests/`.
   `rotating_machinery_core.py` henüz arayüze bağlı değil. Ana dosya ~9.800 satır; bu, modül boyu kuralının
   belgelenmiş istisnası: bağlantı satırları dışında yeni kod bu klasörlere yazılır. Dosyanın bölünmesi ayrı iş (önce röportaj).
 - Arayüz beğeniliyor: istenmeyen hiçbir görünüm değişikliği yapma. Görünümü değiştirmemesi gereken her değişiklikte
@@ -205,9 +205,11 @@ this file.
   Geçme ölçütü sonuç görülmeden yazılır. Ölçümü bulunmayan durumlar (fazı bilinen kalkış gibi) için `.claude/skills/rotor-simulation/SKILL.md`;
   ROSS'un çatlak, sürtme ve eksen kaçıklığı modelleri referans sayılmaz.
 - Kontroller: `.claude/skills/trdsp-verify/SKILL.md` (bütün testler, dal kapsamı, ekran görüntüsü karşılaştırması).
-  Kapsam tabanı %68 (24 Aralık 2026 ölçümü: %68,26), yalnız yukarı gider.
+  Kapsam tabanı %70 (28 Aralık 2026 ölçümü: %70,82), yalnız yukarı gider.
 - Eksikler: kritik fonksiyon listesi henüz seçilmedi (röportaj), `scripts/check_*.py` yalnız
   `claude/project-rules` dalında, test/kaynak oranı 0,23 (kural > 1), `mypy --strict` ve `lint-imports` kurulmadı.
 - Birimler: kanal verisi kaynaktaki birimiyle taşınır (ivme g, hız mm/s, frekans Hz, devir rpm).
-- UNV2TDMS dönüştürücüsü (`app.py`, `converter.py`, `unv_reader.py`, `selftest.py`) bu dalda yok; `main` dalında ve
-  Kwizztonn/Dosyalar'da aynı dosyalar: bir yerde düzeltilen hata öbüründe de düzeltilmeli.
+  Tek istisna: UNV'deki m/s² okurken g'ye çevrilir.
+- UNV dosyalarını program `file_io/unv_reader.py` ile kendisi açar (`docs/specs/unv-reading.md`). `main` dalındaki ve
+  Kwizztonn/Dosyalar'daki UNV2TDMS'in okuyucusu bunun düzeltilmemiş ilk sürümüdür: bazı ikili dosyalarda kanal atlar.
+  `main`'e yazılmaz.

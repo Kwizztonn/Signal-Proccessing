@@ -1,6 +1,7 @@
 import csv
 import itertools
 import os
+import re
 import sys
 import warnings
 
@@ -110,6 +111,7 @@ except Exception as exc:
 # --- Variational mode decomposition ---
 from dsp_core.vmd_decomposition import SAMPLES_PER_REV, compute_order_vmd, compute_vmd, speed_at
 from gui_widgets.vmd_widget import VmdWidget, build_vmd_figure, vmd_panels
+from file_io.unv_reader import read_channels, read_data
 
 # Plot kinds with their own canvas; every other kind but "waterfall" uses InteractivePlotWidget.
 DEDICATED_CANVAS = {
@@ -1207,6 +1209,8 @@ def detect_file_type(path: str) -> str:
         return "tdms"
     if ext == ".csv":
         return "csv"
+    if ext in [".unv", ".uff"]:
+        return "unv"
     raise RuntimeError("Unsupported file extension.")
 
 
@@ -1229,6 +1233,9 @@ def read_source_container_names(path: str, file_type: str):
 
     if file_type == "csv":
         return ["CSV Data"]
+
+    if file_type == "unv":
+        return list(dict.fromkeys(ch.group for ch in read_channels(path)[0]))
 
     raise RuntimeError("Unknown file type.")
 
@@ -1258,7 +1265,29 @@ def read_source_signal_names(path: str, file_type: str, container_name: str):
             raise RuntimeError("No columns found in the CSV file.")
         return [str(c) for c in cols]
 
+    if file_type == "unv":
+        names = [ch.name for ch in read_channels(path)[0] if ch.group == container_name]
+        if not names:
+            raise RuntimeError(f"There is no group named '{container_name}' in the UNV file.")
+        return names
+
     raise RuntimeError("Unknown file type.")
+
+
+def read_source_info(path: str, file_type: str, container_name: str) -> dict:
+    """What the file itself says about a sheet/group: "fs" in Hz, "start" in s, a "note" for the user; or nothing."""
+    if file_type != "unv":
+        return {}
+    channels, n_not_listed = read_channels(path)
+    note = (f"{n_not_listed} of {len(channels) + n_not_listed} functions in {os.path.basename(path)} are not evenly "
+            "sampled time signals and are not listed.") if n_not_listed else ""
+    channel = next(ch for ch in channels if ch.group == container_name)
+    return {"fs": channel.fs, "start": channel.start_s, "note": note}
+
+
+def file_name_for(name: str) -> str:
+    """`name` without the characters that would split a file name or that Windows refuses."""
+    return re.sub(r'[\\/:*?"<>|]', "_", name)
 
 
 def read_signal_from_source(path: str, file_type: str, container_name: str, signal_name: str) -> np.ndarray:
@@ -1282,6 +1311,12 @@ def read_signal_from_source(path: str, file_type: str, container_name: str, sign
         if signal_name not in df.columns:
             raise KeyError(f"Column not found: {signal_name}")
         return _series_to_numeric_array(df[signal_name])
+
+    if file_type == "unv":
+        for ch in read_channels(path)[0]:
+            if (ch.group, ch.name) == (container_name, signal_name):
+                return read_data(path, ch)
+        raise KeyError(f"Channel not found in group '{container_name}': {signal_name}")
 
     raise RuntimeError("Unknown file type.")
 
@@ -2405,7 +2440,7 @@ class Waterfall2DStandaloneWindow(QDialog):
         path, _ = QFileDialog.getSaveFileName(
             self,
             "Save standalone waterfall image",
-            f"{name}_standalone.png",
+            f"{file_name_for(name)}_standalone.png",
             "PNG (*.png);;PDF (*.pdf);;SVG (*.svg)"
         )
         if path:
@@ -4533,6 +4568,7 @@ class SheetLoadWorker(QObject):
                 "name": self.name,
                 "names": names,
                 "prefer_index": prefer_index,
+                "info": read_source_info(self.file_path, self.file_type, self.name),
             })
         except Exception as e:
             self.error.emit(str(e))
@@ -5819,6 +5855,10 @@ class MainWindow(QMainWindow):
         self.file_type = None
         self.sheet_names = []
 
+        # What the open files say about themselves: "main" tab, and "acc" and "rpm" source of the Waterfall tab.
+        self._source_info: dict[str, dict] = {}
+        self._typed_fs: dict[QDoubleSpinBox, tuple[float, float]] = {}  # rate typed by the user, rate a file put there
+
         self.wf_acc_path = None
         self.wf_acc_type = None
         self.wf_rpm_path = None
@@ -5842,7 +5882,7 @@ class MainWindow(QMainWindow):
         self._waterfall_result_key = None
         self.custom_color_bands = default_custom_color_bands()
 
-        self.btn_open = QPushButton("Open File (.xlsx / .tdms / .csv)")
+        self.btn_open = QPushButton("Open File (.xlsx / .tdms / .csv / .unv)")
         self.lbl_file = QLabel("Selected file: -")
         self.lbl_file.setWordWrap(True)
 
@@ -6948,7 +6988,46 @@ class MainWindow(QMainWindow):
 
     def _on_sheet_load_finished(self, result):
         self._fill_channel_list(result["names"], result.get("prefer_index", 0))
+        info = result["info"]
+        self._apply_source_info("main", info)
+        if info:
+            self.lbl_stats.setText(info["note"])
         self._refresh_enabled_state()
+
+    def _apply_source_info(self, source: str, info: dict):
+        """Put the sampling rate a file carries (UNV) into the fs fields of `source`; the next file without one gets
+        the rates back that the user had typed."""
+        self._source_info[source] = info
+        # The fields of the tabs come last: they follow the main one, but only when its value changes.
+        spins = {"main": (self.fs_spin, self.env_fs_spin, self.wav_fs_spin, self.vmd_fs_spin),
+                 "acc": (self.wf_fs_spin,), "rpm": (self.wf_rpm_fs_spin,)}[source]
+        typed = {}
+        for spin in spins:
+            before, from_file = self._typed_fs.pop(spin, (None, None))
+            typed[spin] = before if spin.value() == from_file else spin.value()
+        for spin in spins:
+            spin.setValue(info.get("fs", typed[spin]))
+        if not info:
+            return
+        self._typed_fs.update({spin: (typed[spin], spin.value()) for spin in spins})
+        fs_spin = spins[0]
+        # The field has limits and two decimals; every frequency would be off by the difference.
+        error = abs(fs_spin.value() / info["fs"] - 1.0)
+        if error > 1e-4:
+            self._err(f"The sampling rate of this file, {info['fs']:g} Hz, does not fit the fs field "
+                      f"({fs_spin.value():g} Hz). All frequencies would be off by {100.0 * error:.2g} %.")
+
+    def _starts_with_rpm(self, source: str, fs: float) -> bool:
+        """False, with a message, if the files say that the signal of `source` and the RPM record start apart."""
+        start, rpm_start = (self._source_info.get(key, {}).get("start") for key in (source, "rpm"))
+        if start is None or rpm_start is None:
+            return True
+        # Six digits in the file: one sample at 51200 Hz is written 1.95313E-05 s, a little more than one.
+        if abs(start - rpm_start) * min(fs, self.wf_rpm_fs_spin.value()) <= 1.0 + 1e-4:
+            return True
+        self._err(f"The signal starts at {start:g} s and the RPM record at {rpm_start:g} s. Both would be lined up at "
+                  "their first sample, so every speed would be wrong. Select records with the same start time.")
+        return False
 
     def _on_sheet_load_error(self, msg: str):
         self._err(f"Failed to load selected sheet/group:\n{msg}")
@@ -7673,7 +7752,7 @@ class MainWindow(QMainWindow):
         path, _ = QFileDialog.getSaveFileName(
             self,
             "Export current plot",
-            f"{state['name']}.png",
+            f"{file_name_for(state['name'])}.png",
             "PNG (*.png);;PDF (*.pdf);;SVG (*.svg)"
         )
         if not path:
@@ -8153,10 +8232,10 @@ class MainWindow(QMainWindow):
         # ── 1. Quick Start ─────────────────────────────────────────────
         _section("1 · Quick Start / How to Use", """
 <ol>
-  <li><b>Open a file</b> — click <i>Open File</i> and select an Excel, TDMS, or CSV file.</li>
+  <li><b>Open a file</b> — click <i>Open File</i> and select an Excel, TDMS, CSV, or UNV file.</li>
   <li><b>Select sheet / group</b> — choose the sheet or TDMS group from the drop-down.</li>
   <li><b>Select channel(s)</b> — pick one or more columns from the channel list.</li>
-  <li><b>Set fs</b> — enter the correct <i>sampling frequency</i> in Hz. This is the most critical parameter.</li>
+  <li><b>Set fs</b> — enter the correct <i>sampling frequency</i> in Hz. This is the most critical parameter. A UNV file fills it in.</li>
   <li><b>Choose signal type</b> — Acceleration or Velocity. This selects the physical signal only.</li>
   <li><b>Configure FFT settings</b> — Buffer Size (NFFT), Overlap, Output, Scale, Amplitude convention.</li>
   <li><b>Click Plot</b> — the Plot View creates Time-domain, Averaged Spectrum, and Spectrogram panels together.</li>
@@ -8711,6 +8790,8 @@ before integration to suppress DC drift, then converted to mm/s.</p>""")
             if not all(source.values()):
                 self._err("Select the RPM file and channel in the Waterfall tab first.")
                 return
+            if not self._starts_with_rpm("main", self.vmd_fs_spin.value()):
+                return
             cfg.update({"vmd_rpm_source": source, "vmd_rpm_fs": self.wf_rpm_fs_spin.value()})
         self.lbl_vmd_status.setText("VMD processing in background...")
         self._start_plot_worker(cfg)
@@ -8856,13 +8937,13 @@ before integration to suppress DC drift, then converted to mm/s.</p>""")
         self._start_plot_worker(cfg)
 
     def _build_waterfall_tab_ui(self):
-        self.btn_wf_acc_open = QPushButton("Open Acc file (.xlsx / .tdms / .csv)")
+        self.btn_wf_acc_open = QPushButton("Open Acc file (.xlsx / .tdms / .csv / .unv)")
         self.lbl_wf_acc_file = QLabel("Acceleration source: -")
         self.lbl_wf_acc_file.setWordWrap(True)
         self.cmb_wf_acc_group = QComboBox()
         self.cmb_wf_acc_channel = QComboBox()
 
-        self.btn_wf_rpm_open = QPushButton("Open RPM file (.xlsx / .tdms / .csv)")
+        self.btn_wf_rpm_open = QPushButton("Open RPM file (.xlsx / .tdms / .csv / .unv)")
         self.lbl_wf_rpm_file = QLabel("RPM source: -")
         self.lbl_wf_rpm_file.setWordWrap(True)
         self.cmb_wf_rpm_group = QComboBox()
@@ -9139,7 +9220,7 @@ before integration to suppress DC drift, then converted to mm/s.</p>""")
         self.chk_wf_open_3d = QCheckBox("Open 3D waterfall in separate window after plotting")
         self.chk_wf_open_3d.setChecked(False)
         self.lbl_wf_info = QLabel(
-    "Use this tab when acceleration and RPM come from the same or different TDMS/Excel/CSV files. "
+    "Use this tab when acceleration and RPM come from the same or different TDMS/Excel/CSV/UNV files. "
     "Recommended default: Resample RPM -> Acc timebase. RPM is usually slow-varying, so Linear interpolation is generally sufficient. "
     "For run-up/coast-down data, prefer RPM label = Window-weighted (Hanning) so each FFT frame gets an RPM consistent with the same Hann window used in the FFT. "
     "FFT frequency axis follows the selected target timebase.")
@@ -9368,7 +9449,8 @@ before integration to suppress DC drift, then converted to mm/s.</p>""")
             self,
             "Open waterfall source file",
             "",
-            "Data Files (*.xlsx *.xls *.tdms *.csv);;Excel Files (*.xlsx *.xls);;TDMS Files (*.tdms);;CSV Files (*.csv)"
+            "Data Files (*.xlsx *.xls *.tdms *.csv *.unv *.uff);;Excel Files (*.xlsx *.xls);;TDMS Files (*.tdms);;"
+            "CSV Files (*.csv);;Universal Files (*.unv *.uff)"
         )
         if not path:
             return
@@ -9423,6 +9505,7 @@ before integration to suppress DC drift, then converted to mm/s.</p>""")
 
         try:
             names = read_source_signal_names(path, file_type, container)
+            info = read_source_info(path, file_type, container)
         except Exception as e:
             self._err(f"Failed to load waterfall channels:\n{e}")
             self._refresh_enabled_state()
@@ -9435,7 +9518,16 @@ before integration to suppress DC drift, then converted to mm/s.</p>""")
         if guess in names:
             combo.setCurrentText(guess)
         combo.blockSignals(False)
+        before = self._waterfall_notes()
+        self._apply_source_info(which, info)
+        notes = self._waterfall_notes()
+        if notes or before:  # without any note the label keeps the result of the last waterfall
+            self.lbl_wf_status.setText(notes)
         self._refresh_enabled_state()
+
+    def _waterfall_notes(self) -> str:
+        notes = (self._source_info.get(source, {}).get("note") for source in ("acc", "rpm"))
+        return "\n".join(dict.fromkeys(note for note in notes if note))
 
     def _guess_rpm_from_names(self, names):
         keys = ["rpm", "tach", "speed", "rev", "rot"]
@@ -9472,6 +9564,8 @@ before integration to suppress DC drift, then converted to mm/s.</p>""")
 
         fs_acc = float(self.wf_fs_spin.value())
         fs_rpm = float(self.wf_rpm_fs_spin.value())
+        if not self._starts_with_rpm("acc", fs_acc):
+            return
         crop = self.chk_wf_crop.isChecked()
         t0 = float(self.wf_t0_spin.value())
         t1 = float(self.wf_t1_spin.value())
@@ -9556,7 +9650,8 @@ before integration to suppress DC drift, then converted to mm/s.</p>""")
             self,
             "Open data file",
             "",
-            "Data Files (*.xlsx *.xls *.tdms *.csv);;Excel Files (*.xlsx *.xls);;TDMS Files (*.tdms);;CSV Files (*.csv)"
+            "Data Files (*.xlsx *.xls *.tdms *.csv *.unv *.uff);;Excel Files (*.xlsx *.xls);;TDMS Files (*.tdms);;"
+            "CSV Files (*.csv);;Universal Files (*.unv *.uff)"
         )
         if not path:
             return

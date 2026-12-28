@@ -39,8 +39,9 @@ include = [
     "rotating_machinery_core.py",
     "dsp_core/*",
     "gui_widgets/*",
+    "file_io/*",
 ]
 
 [tool.coverage.report]
 show_missing = true
-fail_under = 68  # measured 68.26 % on 2026-12-24; raise it, never lower it
+fail_under = 70  # measured 70.82 % on 2026-12-28; raise it, never lower it

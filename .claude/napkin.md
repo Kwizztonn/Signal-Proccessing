@@ -42,4 +42,4 @@
 3. **[2026-12-22] Validate with real signals from papers and published datasets; synthetic signals are a general sanity check and the last resort**
    Do instead: find an open dataset with a documented fault first (Zenodo works from the cloud), assert on it in `tests/real_data_validation.py`, and fix the pass criterion before looking at the results.
 4. **[2026-12-22] Correctness decides which version to build on, not recency; uploads on `main` are unrelated to TRDSP**
-   Do instead: build on `claude/trdsp-diagnostic-suite-YYwxr` with `Son_wth_logo_alphav1.py`. Never propose writing to `main` (2026-12-28): code needed from there (UNV2TDMS) comes into this branch and is fixed here.
+   Do instead: build on `claude/trdsp-diagnostic-suite-YYwxr` with `Son_wth_logo_alphav1.py`. Never propose writing to `main` (2026-12-28): code needed from there comes into this branch and is fixed here. UNV files are opened by TRDSP itself, not by a separate converter: "Benim istediğim daha çok unv okuma kısmının da trdsp içine gelmesi".

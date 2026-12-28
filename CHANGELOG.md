@@ -2,6 +2,20 @@
 
 ## 2026-12-28
 
+- New: `.unv` and `.uff` files (Universal File Format, dataset 58 and 58b) open with the same buttons as TDMS, Excel and
+  CSV files, in the main window and in the Waterfall tab (`file_io/unv_reader.py`, design and results in
+  `docs/specs/unv-reading.md`). The sampling rate comes from the file, channels with different rates are separate groups,
+  the unit stands in the channel name and m/s^2 is converted to g. Functions that are not evenly sampled time signals
+  are not listed but counted on the screen; a damaged or shortened file is an error (exceptions are listed in the
+  document). A file without a rate that is opened afterwards gets the rates back that the user had typed. The Waterfall and the VMD with a speed channel refuse two
+  records whose files give different start times. The reader is the one of UNV2TDMS on `main`, corrected: that one left
+  out channels of some binary files without a message.
+- Fixed: a channel name with `/`, `:` or another character that file names cannot hold no longer splits the file name
+  proposed for a plot; the character becomes `_`.
+- `tests/unv_import_validation.py` (new) and five UNV cases in `tests/gui_validation.py`; `trdsp-verify` runs the new
+  suite and the diagnosis suite, and checks `file_io/`, which also counts for the coverage. `AGENTS.md` ("This repo")
+  names the new folder and the one unit that is converted on reading.
+- Coverage floor raised from 68 % to 70 % (measured 70.82 %; `pyproject.toml`, `AGENTS.md`).
 - Fixed (tests): the healthy CWRU records 97-100 are sampled at 48 kHz (Smith and Randall 2015), not at 12 kHz as the
   tests assumed. `tests/real_data_validation.py` reduces them to 12 kHz and checks the sampling rate of each: the
   running-speed harmonics must match the nominal speed and there must be no line at half of it. All four failed that

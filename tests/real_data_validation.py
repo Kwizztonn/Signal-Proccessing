@@ -147,19 +147,23 @@ class _RemoteFile(io.RawIOBase):
         return len(data)
 
 
-def _fetch_cwru(number: int, cache_dir: str) -> str:
-    """Return the path of one CWRU file; download it if needed and check its md5."""
-    path = os.path.join(cache_dir, f"{number}.mat")
+def fetch_file(url: str, path: str, md5: str) -> str:
+    """Download ``url`` to ``path`` unless it is there; the content must have the given md5."""
     if not os.path.exists(path):
-        url = ZENODO_FILE.format(record=10986655, name=f"{number}.mat")
         with urllib.request.urlopen(url, timeout=TIMEOUT_S) as reply, open(path + ".part", "wb") as out:
             shutil.copyfileobj(reply, out)
         os.replace(path + ".part", path)
     with open(path, "rb") as handle:
         digest = hashlib.md5(handle.read()).hexdigest()
-    if digest != CWRU_RECORDS[number][1]:
-        raise OSError(f"{path}: md5 {digest} differs from the published value; delete the file and run again")
+    if digest != md5:
+        raise OSError(f"{path}: md5 {digest} is not the expected {md5}; delete the file and run again")
     return path
+
+
+def _fetch_cwru(number: int, cache_dir: str) -> str:
+    """Return the path of one CWRU file."""
+    url = ZENODO_FILE.format(record=10986655, name=f"{number}.mat")
+    return fetch_file(url, os.path.join(cache_dir, f"{number}.mat"), CWRU_RECORDS[number][1])
 
 
 def fetch_zip_member(url: str, suffix: str, path: str) -> str:

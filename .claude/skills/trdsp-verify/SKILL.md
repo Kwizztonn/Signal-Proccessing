@@ -1,6 +1,6 @@
 ---
 name: trdsp-verify
-description: Use after any change to the TRDSP program (Son_wth_logo_alphav1.py, gui_widgets/, dsp_core/, rotating_machinery_core.py) and before committing it. Runs every test suite with branch coverage in parallel and proves with screenshots that a refactoring left the interface and the results unchanged.
+description: Use after any change to the TRDSP program (Son_wth_logo_alphav1.py, gui_widgets/, dsp_core/, file_io/, rotating_machinery_core.py) and before committing it. Runs every test suite with branch coverage in parallel and proves with screenshots that a refactoring left the interface and the results unchanged.
 ---
 
 # Verify a TRDSP change
@@ -17,14 +17,15 @@ export QT_QPA_PLATFORM=offscreen MPLBACKEND=Agg
 suite() { python -m coverage run "$@" > "$(mktemp)" 2>&1 && echo "ok   $1" || echo "FAIL $1"; }
 python -m coverage erase
 { suite tests/gui_validation.py --no-show; suite tests/envelope_validation.py --no-show; } &
-suite tests/vmd_real_data_validation.py --no-show &
+{ suite tests/vmd_real_data_validation.py --no-show; suite tests/diagnosis_validation.py --no-show; } &
 { suite tests/real_data_validation.py; suite tests/wavelet_real_data_validation.py; } &
 { suite tests/wavelet_validation.py --no-show; suite wavelet_validation_v2.py
   suite tests/vmd_validation.py --no-show; suite tests/csv_import_validation.py --no-show
+  suite tests/unv_import_validation.py --no-show
   suite rotating_machinery_validation.py; suite Son_wth_logo_alphav1.py --self-test; } &
 wait
 python -m coverage combine -q && python -m coverage report
-ruff check --select F Son_wth_logo_alphav1.py gui_widgets dsp_core tests
+ruff check --select F Son_wth_logo_alphav1.py gui_widgets dsp_core file_io tests
 ```
 
 Rerun a failing suite alone to read its output. The coverage floor is in `pyproject.toml`: raise it when the

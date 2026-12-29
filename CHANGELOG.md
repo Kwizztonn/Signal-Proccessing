@@ -26,6 +26,7 @@
   - New: version number, 0.2.0, in the title bar and the log (`__version__` of the main file; `pyproject.toml` reads it). Test: `test_version_is_shown`.
   - Change: `pyproject.toml` pins the versions the suites passed with; they need Python 3.12 or newer. The coverage floor rises from 75 to 76 %.
   - New: `tests/run_all.sh` runs every suite; GitHub runs it on each push (`.github/workflows/tests.yml`). `AGENTS.md`: new ratio, floor and check.
+  - Fix: the downloads of the test recordings wait when Zenodo answers "too many requests" and read the archives in 4 MB instead of 1 MB pieces. The first run on GitHub failed there.
 - Reading files, phase 1 of `docs/specs/roadmap.md` ("no wrong number without a warning"):
   - Fix: TDMS files are drawn with the sampling rate they carry (`wf_increment`), no longer with the 10 000 Hz of the field. A file without a rate
     says so. Channels of one group with different rates or start times are listed as separate groups ("G, 51200 Hz").

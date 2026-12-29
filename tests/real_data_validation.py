@@ -55,6 +55,8 @@ import io
 import os
 import shutil
 import sys
+import time
+import urllib.error
 import urllib.request
 import zipfile
 from collections.abc import Callable, Iterable, Iterator
@@ -114,6 +116,18 @@ Recording = tuple[str, str, FloatArray, float, dict[str, float], float]  # last:
 SpectrumMethod = Callable[[FloatArray, float], tuple[FloatArray, FloatArray]]  # (x, fs) -> (freqs, spectrum)
 
 
+def _open(request: str | urllib.request.Request):
+    """Open a URL; when the server answers "too many requests", wait as long as it asks and try again."""
+    for _ in range(10):
+        try:
+            return urllib.request.urlopen(request, timeout=TIMEOUT_S)
+        except urllib.error.HTTPError as error:
+            if error.code != 429:
+                raise
+            time.sleep(float(error.headers.get("Retry-After", 60)) + 1)
+    raise OSError(f"{getattr(request, 'full_url', request)}: still too many requests after 10 waits")
+
+
 class _RemoteFile(io.RawIOBase):
     """Seekable HTTP file, so single members of the 1.6 GB Torino zip can be read."""
 
@@ -123,8 +137,7 @@ class _RemoteFile(io.RawIOBase):
             self._size = int(reply.headers["Content-Range"].split("/")[1])
 
     def _get(self, first: int, last: int):
-        request = urllib.request.Request(self._url, headers={"Range": f"bytes={first}-{last}"})
-        return urllib.request.urlopen(request, timeout=TIMEOUT_S)
+        return _open(urllib.request.Request(self._url, headers={"Range": f"bytes={first}-{last}"}))
 
     def readable(self) -> bool:
         return True
@@ -152,7 +165,7 @@ class _RemoteFile(io.RawIOBase):
 def fetch_file(url: str, path: str, md5: str) -> str:
     """Download ``url`` to ``path`` unless it is there; the content must have the given md5."""
     if not os.path.exists(path):
-        with urllib.request.urlopen(url, timeout=TIMEOUT_S) as reply, open(path + ".part", "wb") as out:
+        with _open(url) as reply, open(path + ".part", "wb") as out:
             shutil.copyfileobj(reply, out)
         os.replace(path + ".part", path)
     with open(path, "rb") as handle:
@@ -171,7 +184,7 @@ def _fetch_cwru(number: int, cache_dir: str) -> str:
 def fetch_zip_member(url: str, suffix: str, path: str) -> str:
     """Download the member of a remote zip that ends in ``suffix`` to ``path``; zipfile checks the CRC."""
     if not os.path.exists(path):
-        with zipfile.ZipFile(io.BufferedReader(_RemoteFile(url), 1 << 20)) as archive:
+        with zipfile.ZipFile(io.BufferedReader(_RemoteFile(url), 1 << 22)) as archive:
             member = next(m for m in archive.namelist() if m.endswith(suffix))
             with archive.open(member) as source, open(path + ".part", "wb") as out:
                 shutil.copyfileobj(source, out)

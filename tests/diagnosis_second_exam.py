@@ -21,9 +21,11 @@ DATA (keys of docs/references.bib; raw files are never committed)
 
 HOW THE RESULTS ARE COUNTED
 ---------------------------
-- A record that is missing, cannot be read or is refused by the rules has no result.  It is printed and counts against
-  every criterion: as a false alarm (14, 19), as not found (15, 17, 18) and as the wrong race Found (16).
-- MaFaulDa: neighbouring speeds are 2 % and more apart, so ``diagnose(healthy=...)`` does not reach them.  Every record
+- A record that cannot be read or is refused by the rules has no result.  It is printed and counts against every
+  criterion: as a false alarm (14, 19), as not found (15, 17, 18) and as the wrong race Found (16).
+- An archive that is missing or that tar cannot unpack says nothing about the rules: the data set is NOT RUN.  All
+  Paderborn archives are unpacked once without keeping anything before the first record is judged.
+- MaFaulDa: the healthy speeds are 1 % to 9 % apart, so ``diagnose(healthy=...)`` hardly reaches them.  Every record
   is measured at its own tachometer speed and judged by the same functions as in ``diagnose``, against the 6 healthy
   records of the nearest speeds.  No bearing is entered: BPFO and BPFI of this rig lie on 3x and 5x and would keep them
   open.  One channel with Check is enough; undecided means no Check and at least one channel with No verdict.
@@ -43,6 +45,7 @@ import re
 import shutil
 import subprocess
 import sys
+import tarfile
 import tempfile
 import zipfile
 from collections.abc import Callable, Mapping, Sequence
@@ -63,7 +66,8 @@ from dsp_core.diagnostic_rules import (_ORDER_ROWS, Diagnosis, Finding, _checked
                                        _measure_healthy, _order_finding, diagnose)
 from dsp_core.order_lines import ORDERS, Line, amplitude_spectrum, shaft_line  # noqa: E402
 from tests.diagnosis_real_data_validation import (INNER, MAFAULDA_FS_HZ, MAFAULDA_HZ, ORDER_ROWS, OUTER,  # noqa: E402
-                                                  NotRun, gives, majority, run_suite, tachometer_hz)
+                                                  NotRun, gives, majority, run_suite, tachometer_hz,
+                                                  test_exit_code)
 from tests.diagnosis_validation import BASE, machine, race_rates, raised  # noqa: E402
 from tests.envelope_validation import TestRunner  # noqa: E402
 from tests.real_data_validation import FloatArray, fetch_file  # noqa: E402
@@ -108,6 +112,7 @@ TAR = shutil.which("bsdtar") or "tar"  # reads .rar; the tar of Windows is bsdta
 MAFAULDA_URL = "https://www02.smt.ufrj.br/~offshore/mfs/database/mafaulda/full.zip"
 MAFAULDA_SAMPLES = 250000  # 4.9 s
 MAFAULDA_REFERENCES = 6
+MAX_TACH_ERROR = 0.02  # ``shaft_line`` searches 2 % around a speed: the one in the name would miss the 1x line
 UNBALANCE = ("imbalance/20g", "imbalance/25g", "imbalance/30g", "imbalance/35g")
 MISALIGNMENT = ("horizontal-misalignment/2.0mm", "vertical-misalignment/1.90mm")
 REPORTED = ("imbalance/6g", "imbalance/10g", "imbalance/15g", "horizontal-misalignment/0.5mm",
@@ -137,17 +142,27 @@ def judge_file(folder: str, member: str) -> Diagnosis:
                     rpm_measured=True)
 
 
+def archive_members(code: str) -> list[str]:
+    """Return the names of the 80 records of a bearing: 20 of each condition."""
+    return [f"{code}/{condition}_{code}_{i}.mat" for condition in PADERBORN_CONDITIONS
+            for i in range(1, PADERBORN_REPEATS + 1)]
+
+
+def unpack(options: Sequence[str], path: str) -> list[str]:
+    """Unpack the 80 records of an archive and return their names; NotRun with the message of tar if one fails."""
+    members = archive_members(os.path.splitext(os.path.basename(path))[0])
+    # Only the expected names are unpacked, so nothing can land outside the folder.
+    done = subprocess.run([TAR, "-xf", path, *options, *members], stdout=subprocess.DEVNULL, stderr=subprocess.PIPE,
+                          text=True, check=False)
+    if done.returncode:  # the md5 is right, so this is a fault of tar or the disk and says nothing about the rules
+        raise NotRun(f"{path}: {TAR} ended with {done.returncode}: {done.stderr.strip()}")
+    return members
+
+
 def judge_archive(path: str) -> list[Diagnosis | None]:
-    """Return the diagnoses of the 80 records of one bearing: 20 of each condition, in the order of the names."""
-    code = os.path.splitext(os.path.basename(path))[0]
-    members = [f"{code}/{condition}_{code}_{i}.mat" for condition in PADERBORN_CONDITIONS
-               for i in range(1, PADERBORN_REPEATS + 1)]
+    """Return the diagnoses of the 80 records of one bearing, in the order of ``archive_members``."""
     with tempfile.TemporaryDirectory() as folder:
-        # Only the expected names are extracted, so nothing can land outside the folder.
-        done = subprocess.run([TAR, "-xf", path, "-C", folder, *members], capture_output=True, text=True, check=False)
-        if done.returncode:
-            print(f"    {path}: {done.stderr.strip()}")
-        return [attempt(judge_file, folder, member) for member in members]
+        return [attempt(judge_file, folder, member) for member in unpack(["-C", folder], path)]
 
 
 def bearing_line(code: str, records: Sequence[Diagnosis | None]) -> str:
@@ -164,21 +179,24 @@ def bearing_line(code: str, records: Sequence[Diagnosis | None]) -> str:
 def count_paderborn(runner: TestRunner, found: Mapping[str, Sequence[Diagnosis | None]]) -> None:
     """Apply criteria 14-16 to the diagnoses of every bearing."""
     false: list[bool] = []
-    right, wrong = [], []
+    right, wrong, damaged = [], [], []
     for code, records in found.items():
         truth = PADERBORN[code][0]
         outer, inner = ([gives(d, race, "Found") for d in records] for race in (OUTER, INNER))
         if truth == "healthy":
             false += [d is None or o or i for d, o, i in zip(records, outer, inner)]
         else:
+            damaged += records
             own, other = (outer, inner) if truth == "outer" else (inner, outer)
             right.append(majority(own))
             wrong.append(majority(d is None or o for d, o in zip(records, other)))
-    runner.check("14: healthy records with a race Found, at most 24", sum(false) <= 24, f"{sum(false)} of {len(false)}")
+    lost = sum(records.count(None) for code, records in found.items() if PADERBORN[code][0] == "healthy")
+    runner.check("14: healthy records with a race Found, at most 24", sum(false) <= 24,
+                 f"{sum(false)} of {len(false)}, {lost} without a result")
     runner.check("15: damaged race Found in more than half of the records, at least 11 bearings", sum(right) >= 11,
-                 f"{sum(right)} of {len(right)}")
+                 f"{sum(right)} of {len(right)}, {damaged.count(None)} without a result")
     runner.check("16: other race Found in more than half of the records, at most 2 bearings", sum(wrong) <= 2,
-                 f"{sum(wrong)} of {len(wrong)}")
+                 f"{sum(wrong)} of {len(wrong)}, {damaged.count(None)} without a result")
 
 
 def test_paderborn(runner: TestRunner, cache_dir: str) -> None:
@@ -190,6 +208,7 @@ def test_paderborn(runner: TestRunner, cache_dir: str) -> None:
         raise NotRun(f"bsdtar is needed to read the .rar archives, {TAR} is another program")
     with ThreadPoolExecutor(2) as pool:  # nothing is downloaded: the files are there, only their md5 is compared
         list(pool.map(fetch_file, [PADERBORN_URL] * len(paths), paths.values(), [md5 for _, md5 in PADERBORN.values()]))
+        list(pool.map(partial(unpack, ["-O"]), paths.values()))  # keeps nothing: all must be readable first
     found = {}
     with ProcessPoolExecutor(2) as pool:  # an extracted archive takes 700 MB on the disk
         for code, records in zip(paths, pool.map(judge_archive, paths.values())):
@@ -269,6 +288,8 @@ def judge_record(path: str, healthy: Mapping[str, HealthyRecord], member: str) -
     hz, channels = read_record(path, member)
     references = nearest(healthy, hz, member)
     named_hz = float(os.path.splitext(os.path.basename(member))[0])
+    if abs(hz / named_hz - 1) > MAX_TACH_ERROR:
+        print(f"    {member}: tachometer {hz:.2f} Hz, file name {named_hz:g} Hz")
     return Judged(hz / named_hz - 1, [judge_channel(x, hz, {name: healthy[name].channels[i] for name in references})
                                       for i, x in enumerate(channels)])
 
@@ -336,7 +357,7 @@ def test_helpers(runner: TestRunner) -> None:
     """Counting, reading and judging with known answers; needs none of the recordings."""
     print("\nThe exam itself on made data")
     for test in (test_paderborn_counts, test_made_archive, test_archive_checks, test_members, test_nearest,
-                 test_mafaulda_counts, test_same_as_diagnose, test_made_zip):
+                 test_mafaulda_counts, test_same_as_diagnose, test_made_zip, test_exit_code):
         test(runner)
 
 
@@ -379,26 +400,26 @@ def test_paderborn_counts(runner: TestRunner) -> None:
 
     refused = dict.fromkeys(damaged)
     cases = [  # name, records that differ from "nothing found", criterion, passes, count
-        ("24 healthy records with Found", spread(24, outer), "14", True, "24 of 480"),
-        ("25 healthy records with Found", spread(25, inner), "14", False, "25 of 480"),
-        ("both races of one record count once", spread(24, both), "14", True, "24 of 480"),
-        ("25 healthy records without a result", spread(25, None), "14", False, "25 of 480"),
-        ("11 bearings with 41 records", bearings(11, own, 41), "15", True, "11 of 22"),
-        ("11 bearings with 40 records", bearings(11, own, 40), "15", False, "0 of 22"),
-        ("10 bearings with 41 records", bearings(10, own, 41), "15", False, "10 of 22"),
-        ("the wrong race is not a hit", bearings(22, other, 80), "15", False, "0 of 22"),
-        ("no result is not a hit", bearings(22, refused, 80), "15", False, "0 of 22"),
-        ("wrong race in 2 bearings", bearings(2, other, 41), "16", True, "2 of 22"),
-        ("wrong race in 3 bearings", bearings(3, other, 41), "16", False, "3 of 22"),
-        ("wrong race in 40 records", bearings(3, other, 40), "16", True, "0 of 22"),
-        ("the right race is no false alarm", bearings(22, own, 80), "16", True, "0 of 22"),
-        ("41 records without a result count as the wrong race", bearings(3, refused, 41), "16", False, "3 of 22")]
+        ("24 healthy records with Found", spread(24, outer), "14", True, "24 of 480, 0 without a result"),
+        ("25 healthy records with Found", spread(25, inner), "14", False, "25 of 480, 0 without a result"),
+        ("both races of one record count once", spread(24, both), "14", True, "24 of 480, 0 without a result"),
+        ("25 healthy records without a result", spread(25, None), "14", False, "25 of 480, 25 without a result"),
+        ("only healthy records are counted", bearings(22, refused, 80), "14", True, "0 of 480, 0 without a result"),
+        ("11 bearings with 41 records", bearings(11, own, 41), "15", True, "11 of 22, 0 without a result"),
+        ("11 bearings with 40 records", bearings(11, own, 40), "15", False, "0 of 22, 0 without a result"),
+        ("10 bearings with 41 records", bearings(10, own, 41), "15", False, "10 of 22, 0 without a result"),
+        ("the wrong race is not a hit", bearings(22, other, 80), "15", False, "0 of 22, 0 without a result"),
+        ("no result is not a hit", bearings(22, refused, 80), "15", False, "0 of 22, 1760 without a result"),
+        ("wrong race in 2 bearings", bearings(2, other, 41), "16", True, "2 of 22, 0 without a result"),
+        ("wrong race in 3 bearings", bearings(3, other, 41), "16", False, "3 of 22, 0 without a result"),
+        ("wrong race in 40 records", bearings(3, other, 40), "16", True, "0 of 22, 0 without a result"),
+        ("the right race is no false alarm", bearings(22, own, 80), "16", True, "0 of 22, 0 without a result"),
+        ("no result is the wrong race", bearings(3, refused, 41), "16", False, "3 of 22, 123 without a result")]
     for name, records, criterion, expected, count in cases:
         made = TestRunner()
         quiet(count_paderborn, made, dict.fromkeys(PADERBORN, [none] * 80) | records)
         result = [(ok, detail) for check, ok, detail in made.results if check.startswith(f"{criterion}:")]
         runner.check(f"{criterion}, {name}", len(made.results) == 3 and result == [(expected, count)], f"{result}")
-
     records = [outer] * 21 + [None] * 2 + [none] * 57
     records[20] = made_race("Found", speed_found=False)
     line = bearing_line("KA01", records)
@@ -418,15 +439,31 @@ def save_record(folder: str, name: str, x: FloatArray, rpm: float, key: str | No
     return path
 
 
+def fill_archive(folder: str, code: str) -> None:
+    """Write the 80 records of a bearing as empty files, which cannot be loaded."""
+    os.mkdir(os.path.join(folder, code))
+    for name in archive_members(code):
+        open(os.path.join(folder, name), "wb").close()
+
+
+def pack(folder: str, code: str) -> str:
+    """Pack the records of a bearing and a file that tar refuses to extract; return the path of the archive."""
+    path = os.path.join(folder, f"{code}.rar")
+    with tarfile.open(path, "w") as archive:
+        archive.add(os.path.join(folder, code), code)
+        archive.addfile(tarfile.TarInfo("../outside.mat"))
+    return path
+
+
 def test_made_archive(runner: TestRunner) -> None:
-    """An archive with three good records of 80: noise that swells at BPFO or BPFI, 1 % slip, without a 1x line."""
+    """80 records, three of them good: noise that swells at BPFO or BPFI, 1 % slip, without a 1x line."""
     t, rng = np.arange(round(4 * PADERBORN_FS_HZ)) / PADERBORN_FS_HZ, np.random.default_rng(0)
     signals = {f"{race} at {rpm}": rng.standard_normal(t.size)
                * (1 + sum(0.6 * np.cos(2 * np.pi * k * 0.99 * order * rpm / 60 * t) for k in (1, 2, 3)))
                for rpm in (1500.0, 900.0)
                for race, order in zip(("outer", "inner"), race_rates(PADERBORN_BEARING))}
     with tempfile.TemporaryDirectory() as folder:
-        os.mkdir(os.path.join(folder, "KX01"))
+        fill_archive(folder, "KX01")
         save_record(folder, "KX01/N15_M07_F10_KX01_1", signals["outer at 1500.0"], 1500.0, "N15_M07_F10_KX01_1")
         save_record(folder, "KX01/N15_M07_F10_KX01_2", signals["inner at 1500.0"], 1500.0, "N15_M07_F10_KX01_2")
         save_record(folder, "KX01/N09_M07_F10_KX01_20", signals["outer at 900.0"], 900.0, "N09_M07_F10_KX01_20")
@@ -434,9 +471,17 @@ def test_made_archive(runner: TestRunner) -> None:
         with open(os.path.join(folder, "KX01", "N15_M07_F04_KX01_3.mat"), "wb") as handle:
             handle.write(b"no MATLAB file")
         save_record(folder, "KX01/N15_M07_F04_KX01_4", signals["outer at 1500.0"][:1000], 1500.0, "N15_M07_F04_KX01_4")
-        path = os.path.join(folder, "KX01.rar")
-        subprocess.run([TAR, "-cf", path, "-C", folder, "KX01"], check=True)
+        path = pack(folder, "KX01")
         records, printed = quiet(judge_archive, path)
+        os.truncate(path, os.path.getsize(path) // 2)
+        damaged, _ = quiet(judge_archive, path)
+        os.remove(os.path.join(folder, "KX01", "N15_M07_F04_KX01_20.mat"))
+        missing, _ = quiet(judge_archive, pack(folder, "KX01"))
+    for name, result in (("damaged", damaged), ("without a record", missing)):
+        runner.check(f"archive {name}: raises the message of tar, no record is judged", type(result) is NotRun
+                     and re.search(r"KX01\.rar: .*tar: ", str(result)) is not None, f"{result}".replace(folder, ""))
+    if isinstance(records, NotRun):
+        return
     found = {i: (gives(d, OUTER, "Found"), gives(d, INNER, "Found")) for i, d in enumerate(records) if d}
     runner.check("archive: the good records, each at its place", len(records) == 80
                  and found == {0: (True, False), 1: (False, True), 39: (True, False)}, f"{found}")
@@ -444,32 +489,47 @@ def test_made_archive(runner: TestRunner) -> None:
                  and [round(d.rpm, 6) for d in records if d] == [1500.0, 1500.0, 900.0])
     lines = {number: next((line for line in printed.splitlines()
                            if f"N15_M07_F04_KX01_{number}.mat: no result" in line), "") for number in (1, 3, 4, 5)}
-    runner.check("archive: the message of tar is printed", f"{path}: " in printed)
     runner.check("archive: each lost record is printed with its reason", printed.count("no result") == 77
-                 and all(word in lines[n] for n, word in ((1, "KeyError"), (4, "revolutions"), (5, "FileNotFound")))
+                 and all(word in lines[n] for n, word in ((1, "KeyError"), (4, "revolutions"), (5, "MatReadError")))
                  and bool(lines[3]), f"{list(lines.values())}")
 
 
 def test_archive_checks(runner: TestRunner) -> None:
-    """One archive missing, both there but one with other contents, and a tar that cannot read them."""
-    good = hashlib.md5(b"good").hexdigest()
-    with (tempfile.TemporaryDirectory() as folder,
-          mock.patch.dict(globals(), PADERBORN={"KX01": ("outer", good), "KX02": ("inner", good)},
-                          judge_archive=lambda path: [made_race()] * 80, ProcessPoolExecutor=ThreadPoolExecutor)):
-        os.mkdir(os.path.join(folder, "paderborn"))
-        for contents, expected, words in (((b"good", None), NotRun, ("KX02.rar", PADERBORN_URL)),
-                                          ((b"good", b"bad"), OSError, ("KX02.rar", "md5")),
-                                          ((b"good", b"good"), type(None), ())):
-            for code, content in zip(PADERBORN, contents):
+    """Whatever is wrong with an archive or with tar stops the exam before a record is judged."""
+    judged: list[str] = []
+
+    def judge(path: str) -> list[Diagnosis]:
+        judged.append(path)
+        return [made_race()] * 80
+
+    with tempfile.TemporaryDirectory() as folder:
+        contents = {}
+        for code in ("KX01", "KX02"):
+            fill_archive(folder, code)
+            with open(pack(folder, code), "rb") as handle:
+                contents[code] = handle.read()
+        paths = [os.path.join(folder, "paderborn", f"{code}.rar") for code in contents]
+        os.mkdir(os.path.dirname(paths[0]))
+        good, cut = contents["KX02"], contents["KX02"][:5000]
+        for name, second, md5_of, tar, expected, words in (
+                ("second missing", None, good, TAR, NotRun, ("KX02.rar", PADERBORN_URL)),
+                ("second with another md5", cut, good, TAR, OSError, ("KX02.rar", "md5")),
+                ("second damaged", cut, cut, TAR, NotRun, ("KX02.rar: ", "tar: ")),
+                ("no bsdtar", good, good, sys.executable, NotRun, ("bsdtar",)),
+                ("both good", good, good, TAR, type(None), ())):
+            for path, content in zip(paths, (contents["KX01"], second)):
                 if content:
-                    with open(os.path.join(folder, "paderborn", f"{code}.rar"), "wb") as handle:
+                    with open(path, "wb") as handle:
                         handle.write(content)
-            result, _ = quiet(test_paderborn, TestRunner(), folder)
-            runner.check(f"archives {contents}: {expected.__name__}", type(result) is expected
-                         and all(word in str(result) for word in words), f"{result}".replace(folder, ""))
-        with mock.patch.dict(globals(), TAR=sys.executable):
-            result, _ = quiet(test_paderborn, TestRunner(), folder)
-        runner.check("no bsdtar", type(result) is NotRun and "bsdtar" in str(result), f"{result}")
+            bearings = {"KX01": ("outer", hashlib.md5(contents["KX01"]).hexdigest()),
+                        "KX02": ("inner", hashlib.md5(md5_of).hexdigest())}
+            judged.clear()
+            with mock.patch.dict(globals(), PADERBORN=bearings, TAR=tar, judge_archive=judge,
+                                 ProcessPoolExecutor=ThreadPoolExecutor):
+                result, _ = quiet(test_paderborn, TestRunner(), folder)
+            runner.check(f"archives, {name}: {expected.__name__}", type(result) is expected
+                         and all(word in str(result) for word in words)
+                         and sorted(judged) == (paths if result is None else []), f"{result}".replace(folder, ""))
     result, _ = quiet(test_mafaulda, TestRunner(), tempfile.gettempdir())
     runner.check("no MaFaulDa archive", type(result) is NotRun and MAFAULDA_URL in str(result), f"{result}")
 
@@ -605,7 +665,8 @@ def test_made_zip(runner: TestRunner) -> None:
                    for i, hz in enumerate(range(27, 35))}
         good = made_csv(28.4, 21)
         tested = {"imbalance/20g": {"28.4": made_csv(28.4, 20, [4]), "34": good},  # its name leads to the raised one
-                  "vertical-misalignment/1.90mm": {"28.4": made_csv(28.4, 22, [6], order=2)},
+                  "vertical-misalignment/1.90mm": {"28.4": made_csv(28.4, 22, [6], order=2), "28.9": good,
+                                                   "29.1": good},
                   "imbalance/35g": {"1": good[:good.index("\n", len(good) // 2)], "2": "a,b,c\n" * MAFAULDA_SAMPLES,
                                     "3": made_csv(28.4, 23, all_channels, dead=3), "4": made_csv(28.4, 24, dead=0)},
                   "normal": {"34": healthy["normal/34.csv"]}}
@@ -634,6 +695,11 @@ def test_made_zip(runner: TestRunner) -> None:
                  f"{found['normal'][0].channels}")
     runner.check("zip: a missing, cut, garbled, partly dead or speedless record has no result",
                  missing is None and found["imbalance/35g"] == [None] * 5)
+    # Only these two are more than 2 % off: 28.4 / 34 and 28.4 / 29.1; 28.4 / 28.9 is not.
+    far = sorted(re.findall(r"(\S+): tachometer (\S+) Hz, file name (\S+) Hz", printed))
+    runner.check("zip: a tachometer far from the file name is printed", far == [
+                 ("imbalance/20g/34.csv", "28.40", "34"), ("vertical-misalignment/1.90mm/29.1.csv", "28.40", "29.1")],
+                 f"{far}")
     runner.check("zip: each of them is printed", all(f"imbalance/35g/{name}.csv: no result" in printed
                  for name in ("1", "2", "3", "4", "missing")) and "8 of 9 healthy records" in printed)
 

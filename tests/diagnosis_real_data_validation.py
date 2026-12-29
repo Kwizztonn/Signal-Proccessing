@@ -819,14 +819,19 @@ def test_nothing_judged(runner: TestRunner) -> None:
 
 
 def test_exit_code(runner: TestRunner) -> None:
-    """Missing recordings must not look like a pass."""
+    """Missing recordings must not look like a pass, and a failed self-check keeps the recordings closed."""
     def missing(*_: object) -> None:
         raise NotRun("made")
 
-    for name, test, expected in (("everything ran", lambda *_: None, 0), ("recordings missing", missing, 1)):
+    for name, helper_ok, side_effect, expected, calls in (("everything ran", True, None, 0, 1),
+                                                          ("recordings missing", True, missing, 1, 1),
+                                                          ("self-check failed", False, None, 1, 0)):
+        test = mock.Mock(__name__="made", side_effect=side_effect)
         with contextlib.redirect_stdout(io.StringIO()):
-            code = run_suite("made", {"made": (test,)}, lambda _: None, ["--cache-dir", tempfile.gettempdir()])
-        runner.check(f"exit code, {name}", code == expected, f"{code}")
+            code = run_suite("made", {"made": (test,)}, lambda made, ok=helper_ok: made.check("made", ok),
+                             ["--cache-dir", tempfile.gettempdir()])
+        runner.check(f"exit code, {name}", (code, test.call_count) == (expected, calls),
+                     f"{code}, {test.call_count} data sets opened")
 
 
 Tests = Mapping[str, tuple[Callable[[TestRunner, str], None], ...]]
@@ -850,6 +855,9 @@ def run_suite(description: str, tests: Tests, helpers: Callable[[TestRunner], No
 
     runner, not_run = TestRunner(), []
     helpers(runner)
+    if not all(ok for _, ok, _ in runner.results):
+        chosen = []
+        print("\n  STOPPED: a self-check failed, no recording is opened")
     for name in chosen:
         for test in tests[name]:
             try:

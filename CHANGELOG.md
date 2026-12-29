@@ -15,6 +15,8 @@
   - A periodic signal without noise (computed, not measured) gives no bearing score. Whitened, its rounding errors looked like a bearing defect.
 - New: `tests/diagnosis_second_exam.py`, the acceptance checks of these rules (criteria 14-19) on recordings that were not used before: Paderborn
   bearings and the unseen part of MaFaulDa. Written before their signals were analysed; not run on them yet. Source `Lessmeier2016`.
+  An archive that `bsdtar` cannot unpack stops the exam and is not counted as lost records; all archives are tried before the first is judged.
+- In both diagnosis suites a failed self-check now ends the run (exit code 1) before a recording is opened.
 - `tests/diagnosis_real_data_validation.py` is now only a regression check, because the new rules were chosen with its recordings. Pass marks are
   unchanged. Changed or removed there:
   - Criteria 3 (damaged race), 5, 11 and 12, which the first exam missed too, are printed as `KNOWN MISS` with their count and no longer fail the

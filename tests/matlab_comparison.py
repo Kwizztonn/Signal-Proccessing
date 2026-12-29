@@ -112,7 +112,7 @@ def compare(runner: TestRunner, name: str, x: np.ndarray, fs: float, rpm: float,
         check(f"{what} (hilbert)", found["envelope"], ref[key], limits[0], edge if used else 0)
         lines = ref[key + "_spectrum"]
         check(f"spectrum of the {what} (hilbert, fft)", found["spectrum"][1:lines.size + 1], lines, limits[1])
-    check("velocity (fft, butter, filtfilt)", worker._get_processed_signal(x), ref["velocity"], 1e-6, 2 * edge)
+    check("velocity (fft, butter, filtfilt)", worker._get_processed_signal(x, name), ref["velocity"], 1e-6, 2 * edge)
     order_band = isolate_order(x, np.full(x.size, rpm), fs, ORDER, HALF_WIDTH)
     check("order band at constant speed (hilbert, butter, filtfilt)", order_band, ref["order_band"], 1e-3, 2 * edge)
 

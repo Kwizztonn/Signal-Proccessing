@@ -21,6 +21,7 @@ import sys
 import tempfile
 import threading
 import time
+from collections.abc import Callable
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
@@ -33,6 +34,7 @@ if REPO_ROOT not in sys.path:
 
 import pyqtgraph as pg  # noqa: E402
 from nptdms import ChannelObject, TdmsWriter  # noqa: E402
+from matplotlib.backends.backend_agg import FigureCanvasAgg  # noqa: E402
 from PyQt6.QtCore import QPointF, Qt, QTimer  # noqa: E402
 from PyQt6.QtTest import QTest  # noqa: E402
 from PyQt6.QtWidgets import QApplication, QDialog, QFileDialog, QMessageBox  # noqa: E402
@@ -240,11 +242,157 @@ def test_missing_samples(runner: TestRunner, gui: GuiSession):
     gui.wait()
 
 
+def test_settings_without_effect(runner: TestRunner, gui: GuiSession):
+    """A setting that cannot do what it says is named in the title of the plot, so also in the exported figure."""
+    w = gui.window
+
+    def titles(run: Callable[[], None]) -> list[str]:
+        w._plot_states.clear()
+        run()
+        gui.wait()
+        errors = gui.take_errors()
+        return [str(errors)] if errors else [st["title"] for st in w._plot_states.values()]
+
+    def check(name: str, run: Callable[[], None], expected: str | None) -> None:
+        shown = titles(run)
+        runner.check(name, bool(shown) and all((expected in t) if expected else "WARNING" not in t for t in shown),
+                     shown[0][-160:] if shown else "no plot")
+
+    w.list_channels.clearSelection()
+    w.list_channels.findItems("Acc_tone", Qt.MatchFlag.MatchExactly)[0].setSelected(True)
+    check("Spectrum, no filter, whole record", w.plot, None)
+    w.chk_filter.setChecked(True)
+    check("Spectrum, filter on, data 'Unfiltered'", w.plot, "WARNING: the Butterworth filter is on, but the data source is Unfiltered")
+    w.cmb_data_source.setCurrentText("Filtered")
+    check("Spectrum, filter on, data 'Filtered'", w.plot, None)
+    w.cmb_data_source.setCurrentText("Unfiltered")
+    w.chk_filter.setChecked(False)
+    w.chk_crop.setChecked(True)
+    w.t0_spin.setValue(5.0)
+    w.t1_spin.setValue(500.0)
+    check("Spectrum, time window longer than the record", w.plot, "WARNING: the time window goes to 500 s, 'Acc_tone' ends at 8 s")
+    w.t1_spin.setValue(8.0)
+    check("Spectrum, time window up to the end of the record", w.plot, None)
+    w.chk_crop.setChecked(False)
+    w.chk_env_crop.setChecked(True)
+    w.env_t1_spin.setValue(500.0)
+    w.cmb_env_channel.setCurrentText("Acc_tone")
+    check("Envelope, time window longer than the record", w.btn_env_compute.click, "goes to 500 s, 'Acc_tone' ends at 8 s")
+    w.chk_env_crop.setChecked(False)
+
+    check("Waterfall, no filter", w.plot_waterfall, None)
+    w.chk_wf_filter.setChecked(True)
+    w.cmb_wf_filter_target.setCurrentText("None")
+    check("Waterfall, filter on, target 'None'", w.plot_waterfall, "WARNING: the Butterworth filter is on, but its target is None")
+    w.cmb_wf_filter_target.setCurrentText("Acceleration")
+    check("Waterfall, filter on, target 'Acceleration'", w.plot_waterfall, None)
+    w.cmb_wf_filter_target.setCurrentText("None")
+    w.chk_wf_filter.setChecked(False)
+    rate = w.wf_rpm_fs_spin.value()
+    w.wf_rpm_fs_spin.setValue(1.5 * rate)
+    check("Waterfall, records of different length", w.plot_waterfall, "WARNING: RPM record lasts 5.333 s, vibration 8 s")
+    w.wf_rpm_fs_spin.setValue(rate)
+
+    original = trdsp.apply_order_tracking_filter
+    trdsp.apply_order_tracking_filter = lambda *a, **k: 1 / 0
+    mode = w.cmb_wf_otf_mode.currentText()
+    w.chk_wf_otf.setChecked(True)
+    w.cmb_wf_otf_mode.setCurrentText("Frequency-domain order mask")
+    check("Waterfall, order filter fails: an error, not an unfiltered plot", w.plot_waterfall, "division by zero")
+    trdsp.apply_order_tracking_filter = original
+    w.cmb_wf_otf_mode.setCurrentText(mode)
+    w.chk_wf_otf.setChecked(False)
+
+
+def exported_figures(gui: GuiSession, run: Callable[[], None]) -> list[tuple[str, bool]]:
+    """Title of every figure that ``run`` saves, and whether the title fits into the figure."""
+    saved, original = [], trdsp.Figure.savefig
+
+    def savefig(figure, *args, **kwargs):
+        original(figure, *args, **kwargs)
+        FigureCanvasAgg(figure).draw()  # the text was last measured for the resolution of the file
+        box = figure._suptitle.get_window_extent()
+        top = max(ax.get_window_extent().y1 for ax in figure.axes)
+        saved.append((figure.get_suptitle(), box.x0 >= 0 and box.x1 <= figure.bbox.x1 and top <= box.y0
+                      and box.y1 <= figure.bbox.y1))
+
+    trdsp.Figure.savefig = savefig
+    QFileDialog.getSaveFileName = staticmethod(lambda *a, **k: (os.path.join(gui.work_dir, "figure.png"), ""))
+    try:
+        run()
+    finally:
+        trdsp.Figure.savefig = original
+    return saved
+
+
+def test_export_button_of_a_tab(runner: TestRunner, gui: GuiSession):
+    """'Export Figure' of a tab saves the figure of that tab, whatever is selected elsewhere."""
+    w = gui.window
+    w._clear_envelope_result()
+    w._clear_wavelet_result()
+    w.cmb_wav_channel.setCurrentText("Acc_tone")
+    w.btn_wav_compute.click()
+    gui.wait()
+    w.plot_waterfall()
+    gui.wait()
+    saved = exported_figures(gui, w.btn_env_export.click)
+    errors = gui.take_errors()
+    runner.check("Envelope tab without a result saves nothing", not saved, f"{saved} {errors}")
+    w.cmb_env_channel.setCurrentText("Acc_bearing")
+    w.btn_env_compute.click()
+    gui.wait()
+    w.plot_waterfall()
+    gui.wait()
+    saved = exported_figures(gui, w.btn_env_export.click)
+    runner.check("Envelope tab saves the envelope while a waterfall is selected",
+                 len(saved) == 1 and "Envelope" in saved[0][0] and saved[0][1] and not gui.take_errors(), str(saved))
+    w._set_active_canvas(w._waterfall_view_widget.canvas, w._waterfall_view_widget.plot_key)
+    saved = exported_figures(gui, w._export_current_plot)
+    runner.check("The long title of a waterfall fits into the exported figure",
+                 len(saved) == 1 and "Waterfall" in saved[0][0] and saved[0][1], str(saved))
+
+
+def test_bearing_lines_follow_the_speed(runner: TestRunner, gui: GuiSession):
+    """Bearing lines of an earlier speed or geometry must not be drawn as if they belonged to the typed one."""
+    w = gui.window
+    w.cmb_env_channel.setCurrentText("Acc_bearing")
+
+    def lines() -> dict:
+        w.btn_env_compute.click()
+        gui.wait()
+        return gui.state("envelope_spectrum").get("bearing_freqs") or {}
+
+    w.env_rpm_spin.setValue(1797.0)
+    w.btn_env_bearing.click()
+    first = lines()
+    w.env_rpm_spin.setValue(1200.0)
+    text, second = w.lbl_env_bearing.text(), lines()
+    runner.check("Speed changed: the old lines and numbers are gone", bool(first) and not second and "BPFO=" not in text,
+                 f"{text} {second}")
+    w.btn_env_bearing.click()
+    third = lines()
+    # The fault frequencies are proportional to the speed.
+    runner.check("Calculated again: the lines of the new speed",
+                 bool(third) and all(abs(third[k] / first[k] - 1200.0 / 1797.0) < 1e-9 for k in first), str(third))
+    w.env_ball_d_spin.setValue(60.0)
+    w.btn_env_bearing.click()
+    told = gui.take_errors()
+    runner.check("Impossible bearing: an error and no lines", len(told) == 1 and not lines(), str(told))
+    w.env_ball_d_spin.setValue(10.0)
+    w.env_rpm_spin.setValue(0.0)
+    gui.take_errors()
+
+
 def test_names_of_saved_files(runner: TestRunner, gui: GuiSession):
     """A name typed without its extension must not replace a file silently: the system dialog looks for the typed name."""
     w = gui.window
     kept = {ext: os.path.join(gui.work_dir, f"kept{ext}") for ext in (".png", ".pdf", ".tdms")}
     typed = os.path.join(gui.work_dir, "kept")
+    w.list_channels.clearSelection()
+    w.list_channels.findItems("Acc_tone", Qt.MatchFlag.MatchExactly)[0].setSelected(True)
+    for run in (w.plot_waterfall, w.plot):
+        run()
+        gui.wait()
     dialog = trdsp.ExportCroppedTdmsDialog(["Acc"], w)
     standalone = trdsp.Waterfall2DStandaloneWindow(gui.state("waterfall"))
     w._active_plot_key = gui.state("avg")["key"]
@@ -964,7 +1112,8 @@ def main() -> int:
         gui = GuiSession(work_dir)
         for test in (test_load_and_spectrum, test_waterfall_is_drawn, test_dialogs, test_mouse, test_envelope_tab,
                      test_wavelet_tab, test_vmd_tab, test_vmd_reports, test_rate_and_unit_from_tdms, test_missing_samples,
-                     test_names_of_saved_files, test_canvas_guard, test_csv_file,
+                     test_names_of_saved_files, test_settings_without_effect, test_export_button_of_a_tab,
+                     test_bearing_lines_follow_the_speed, test_canvas_guard, test_csv_file,
                      test_unv_file, test_unv_rate_and_the_other_fields, test_unv_waterfall, test_unv_start_times,
                      test_unv_start_times_of_different_files, test_close_during_a_calculation,
                      test_self_test_flag):

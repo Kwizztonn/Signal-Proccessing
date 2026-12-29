@@ -2259,7 +2259,7 @@ class Waterfall2DStandaloneWindow(QDialog):
 
         ax.set_xlabel(self.state.get("xlabel", "Frequency (Hz)"))
         ax.set_ylabel(self.state.get("ylabel", "RPM"))
-        ax.set_title(self.state.get("title", "Waterfall"))
+        self.fig.suptitle(self.state.get("title", "Waterfall"), wrap=True)
 
         # Apply viewport zoom if specified
         if self.view_range is not None:
@@ -2360,7 +2360,7 @@ class Waterfall3DWindow(QDialog):
         ax.set_xlabel("Frequency (Hz)", labelpad=12)
         ax.set_ylabel("RPM", labelpad=12)
         ax.set_zlabel(self.state.get("colorbar_label", "Amplitude"), labelpad=10)
-        ax.set_title(self.state.get("title", "3D Waterfall"), pad=16)
+        self.fig.suptitle(self.state.get("title", "3D Waterfall"), wrap=True)
 
         ax.set_xlim(float(freqs_ds[0]), float(freqs_ds[-1]))
         ax.set_ylim(float(rpms_ds[0]), float(rpms_ds[-1]))
@@ -2595,6 +2595,8 @@ class WaterfallPlotWidget(QWidget):
         self.lower_item.showGrid(x=True, y=True, alpha=0.25)
         self.lower_item.setLabel("bottom", "RPM")
         self.lower_item.setLabel("left", "Amplitude")
+        # This plot is too low for a label with pyqtgraph's "(x0.001)": it was cut and 0.6 g read as 600.
+        self.lower_item.getAxis("left").enableAutoSIPrefix(False)
         self.lower.setMenuEnabled(False)
 
         self.upper_hover_label = QLabel(self.upper.viewport())
@@ -3329,10 +3331,6 @@ class WaterfallPlotWidget(QWidget):
 
         for c in self._cursors:
             tr = self._extract_order_trace(c.order)
-            m = np.isfinite(tr) & np.isfinite(self.rpms)
-            if np.count_nonzero(m) < 2:
-                continue
-
             rpms_axis = self.rpms_trace if self.rpms_trace.size else self.rpms
             m = np.isfinite(tr) & np.isfinite(rpms_axis)
             if np.count_nonzero(m) < 2:
@@ -3627,22 +3625,18 @@ class WaterfallPlotWidget(QWidget):
         mode = self.state.get("order_extract_mode", "Interpolated")
         bw = float(self.state.get("order_bw", 0.0) or 0.0)
         unit = self.state.get("order_bw_unit", "Hz")
-        base_label = self.state.get("colorbar_label", "Amplitude")
-        if mode == "Peak in band" and bw > 0:
-            lower_label = f"Peak in ±{bw:g} {unit} band — {base_label}"
-        elif mode == "RMS band power" and bw > 0:
-            lower_label = f"RMS band power ±{bw:g} {unit} — {base_label}"
+        if mode in ("Peak in band", "RMS band power") and bw > 0:
+            rpm_label = f"RPM ({mode.lower().replace('rms', 'RMS')}, ±{bw:g} {unit})"
         else:
-            lower_label = f"Interpolated order trace — {base_label}"
+            rpm_label = "RPM (interpolated order trace)"
 
-        rpm_label = "RPM"
         rpms = self.rpms_trace if self.rpms_trace.size else self.rpms
         if self.freqs_analysis.size > 1 and rpms.size:
             # The line of a steady speed is 4 frequency bins wide with a Hann window: closer orders add up.
             overlap_rpm = 4.0 * 60.0 * float(np.median(np.diff(self.freqs_analysis)))
             if float(np.nanmin(rpms)) < overlap_rpm:
                 rpm_label += f" (below {overlap_rpm:.0f} rpm neighbouring orders overlap: raise NFFT)"
-        return rpm_label, lower_label
+        return rpm_label, self.state.get("colorbar_label", "Amplitude")
 
     def _extract_order_trace(self, order_value: float):
         """Extract order trace using configured interpolation/peak/RMS-band mode.
@@ -4413,11 +4407,19 @@ class PlotWorker(QObject):
     def __init__(self, cfg: dict):
         super().__init__()
         self.cfg = cfg
+        self.warnings: list[str] = []  # what the plots do not show as the settings say; run() puts them in the titles
 
     @pyqtSlot()
     def run(self):
         try:
-            self.finished.emit(self._build_plot_states())
+            states = self._build_plot_states()
+            if self.warnings:
+                note = "WARNING: " + "; ".join(dict.fromkeys(self.warnings))
+                for state in states:
+                    state["title"] += f" | {note}"
+                    if state["kind"] == "waterfall":
+                        state["stats_text"] = f"{note}\n{state['stats_text']}"
+            self.finished.emit(states)
         except Exception as e:
             self.error.emit(str(e))
 
@@ -4436,7 +4438,7 @@ class PlotWorker(QObject):
     def _make_time_axis(self, n: int, fs: float, start_offset_s: float = 0.0):
         return start_offset_s + (np.arange(n, dtype=np.float64) / fs)
 
-    def _slice_by_time_window(self, y: np.ndarray, fs: float, t0: float, t1: float):
+    def _slice_by_time_window(self, y: np.ndarray, fs: float, t0: float, t1: float, name: str):
         n = int(y.size)
         i0 = int(np.floor(t0 * fs))
         i1 = int(np.ceil(t1 * fs))
@@ -4447,6 +4449,8 @@ class PlotWorker(QObject):
             raise ValueError("Start time exceeds signal length.")
         if i1 <= i0:
             raise ValueError("End time must be greater than start time.")
+        if t1 > (n + 1) / fs:  # one sample is no difference: "Skip first sample" takes one
+            self.warnings.append(f"the time window goes to {t1:g} s, '{name}' ends at {n / fs:.4g} s")
 
         return y[i0:i1]
 
@@ -4462,11 +4466,16 @@ class PlotWorker(QObject):
             y = y[1:]
 
         if crop:
-            y = self._slice_by_time_window(y, fs, t0, t1)
+            y = self._slice_by_time_window(y, fs, t0, t1, name)
 
         if not gaps_allowed:
             self._check_no_gaps(y, fs, name, t0 if crop else 0.0)
         return y
+
+    def _warn_if_lengths_differ(self, rpm_s: float, vibration_s: float) -> None:
+        """A wrong RPM sampling frequency stretches the speed without any other sign."""
+        if abs(rpm_s - vibration_s) > 0.01 * vibration_s:
+            self.warnings.append(f"RPM record lasts {rpm_s:.4g} s, vibration {vibration_s:.4g} s")
 
     @staticmethod
     def _without_padding(y: np.ndarray) -> np.ndarray:
@@ -4917,6 +4926,11 @@ class PlotWorker(QObject):
         acc = self._prep_signal_with_fs(acc_raw, fs_acc, acc_name)
         rpm = self._prep_signal_with_fs(rpm_raw, fs_rpm, rpm_name, gaps_allowed=True)  # clean_rpm_signal fills them
 
+        self._warn_if_lengths_differ(self._without_padding(np.asarray(rpm_raw, dtype=np.float64)).size / fs_rpm,
+                                     self._without_padding(np.asarray(acc_raw, dtype=np.float64)).size / fs_acc)
+        if self.cfg["filter_enabled"] and filt_target == "None":
+            self.warnings.append("the Butterworth filter is on, but its target is None: nothing is filtered")
+
         acc = self._maybe_apply_filter_target(acc, "acc", fs_value=fs_acc)
         rpm = self._maybe_apply_filter_target(rpm, "rpm", fs_value=fs_rpm)
 
@@ -4935,6 +4949,12 @@ class PlotWorker(QObject):
             acc, rpm, wf_fs, nfft, overlap_pct, out_type, scale,
             num_spectra, num_buffers, rpm_label_method=rpm_label_method
         )
+
+        turn = speed_turning_index(wf_map["raw_frame_rpms_time"])
+        if turn is not None:
+            turn_s = wf_map["raw_frame_times_s"][turn] + (float(self.cfg["t0"]) if self.cfg["crop"] else 0.0)
+            self.warnings.append(f"the speed turns at {turn_s:.1f} s, so run-up and coast-down are mixed in this plot "
+                                 "(plot one of them with the time window)")
 
         # ── Order filter / mask ──────────────────────────
         # Mutates wf_map in place so the downstream frequency-domain or
@@ -5054,13 +5074,6 @@ class PlotWorker(QObject):
         else:
             short = f"{acc_name} | Waterfall"
 
-        warning = ""
-        turn = speed_turning_index(wf_map["raw_frame_rpms_time"])
-        if turn is not None:
-            turn_s = wf_map["raw_frame_times_s"][turn] + (float(self.cfg["t0"]) if self.cfg["crop"] else 0.0)
-            warning = (f"WARNING: the speed turns at {turn_s:.1f} s, so run-up and coast-down are mixed in this plot. "
-                       "Use the time window (crop) to plot one of them.\n")
-
         return {
             "key": key,
             "kind": "waterfall",
@@ -5099,7 +5112,7 @@ class PlotWorker(QObject):
             "analysis_spectrum_count": wf_map.get("analysis_spectrum_count"),
             "buffers_per_spectrum": wf_map.get("buffers_per_spectrum"),
             "analysis_interpolated": wf_map.get("analysis_interpolated"),
-            "stats_text": warning + (
+            "stats_text": (
                 f"Waterfall built from Acc={acc_name} ({acc_file_base}/{acc_group}, fs={fs_acc:g} Hz) and "
                 f"RPM={rpm_name} ({rpm_file_base}/{rpm_group}, fs={fs_rpm:g} Hz) | "
                 f"{resample_mode} | Interp={interp_mode} | RPM label={rpm_label_method} | FFT fs={wf_fs:g} Hz | "
@@ -5119,73 +5132,68 @@ class PlotWorker(QObject):
         if (not bool(self.cfg.get("waterfall_otf_enabled", False))) or mode.startswith("Time-domain"):
             return None
 
-        try:
-            target = float(self.cfg.get("waterfall_otf_order", 1.0))
-            half_bw = float(self.cfg.get("waterfall_otf_bw", 0.25))
-            bw_unit = str(self.cfg.get("waterfall_otf_bw_unit", "Order"))
-            ftype = str(self.cfg.get("waterfall_otf_type", "Band-pass"))
-            forder = int(self.cfg.get("waterfall_otf_filter_order", 4))
+        target = float(self.cfg.get("waterfall_otf_order", 1.0))
+        half_bw = float(self.cfg.get("waterfall_otf_bw", 0.25))
+        bw_unit = str(self.cfg.get("waterfall_otf_bw_unit", "Order"))
+        ftype = str(self.cfg.get("waterfall_otf_type", "Band-pass"))
+        forder = int(self.cfg.get("waterfall_otf_filter_order", 4))
 
-            freqs = np.asarray(wf_map.get("freqs", []), dtype=np.float64)
-            frame_rpms = np.asarray(wf_map.get("frame_rpms", []), dtype=np.float64)
-            frame_spec = np.asarray(wf_map.get("frame_spectra_linear", []), dtype=np.float64)
+        freqs = np.asarray(wf_map.get("freqs", []), dtype=np.float64)
+        frame_rpms = np.asarray(wf_map.get("frame_rpms", []), dtype=np.float64)
+        frame_spec = np.asarray(wf_map.get("frame_spectra_linear", []), dtype=np.float64)
 
-            if freqs.size == 0 or frame_rpms.size == 0 or frame_spec.size == 0:
-                return None
-
-            filtered_frames, trace = apply_order_tracking_filter(
-                freqs, frame_rpms, frame_spec,
-                target_order=target,
-                half_bw=half_bw,
-                bw_unit=bw_unit,
-                filter_type=ftype,
-                filter_order=forder,
-                output_type=output_type,
-            )
-            wf_map["frame_spectra_linear"] = filtered_frames
-
-            # Rebuild S_analysis / S_display by re-interpolating the filtered
-            # frames onto the existing RPM grids so the downstream display
-            # matches the new content.
-            rpms_analysis = np.asarray(wf_map.get("rpms_analysis", []), dtype=np.float64)
-            rpms_display = np.asarray(wf_map.get("rpms_display", []), dtype=np.float64)
-
-            def _interp_to(target_rpms):
-                if target_rpms.size == 0 or filtered_frames.size == 0:
-                    return np.zeros((target_rpms.size, freqs.size), dtype=np.float64)
-                out = np.empty((target_rpms.size, freqs.size), dtype=np.float64)
-                src = frame_rpms
-                # Sort source RPMs for np.interp
-                order = np.argsort(src)
-                src_sorted = src[order]
-                spec_sorted = filtered_frames[order]
-                for j in range(freqs.size):
-                    out[:, j] = np.interp(target_rpms, src_sorted, spec_sorted[:, j],
-                                          left=spec_sorted[0, j], right=spec_sorted[-1, j])
-                return np.maximum(out, 0.0)
-
-            S_an_linear = _interp_to(rpms_analysis)
-            S_dp_linear = _interp_to(rpms_display) if rpms_display.size else S_an_linear
-
-            wf_map["S_analysis"] = self._convert_waterfall_scale(S_an_linear, output_type, scale)
-            wf_map["S_display"] = self._convert_waterfall_scale(S_dp_linear, output_type, scale)
-
-            return {
-                "enabled": True,
-                "mode": "Frequency-domain order mask",
-                "target_order": target,
-                "half_bw": half_bw,
-                "bw_unit": bw_unit,
-                "filter_type": ftype,
-                "filter_order": forder,
-                "trace_rpms": frame_rpms.copy(),
-                "trace_amp": trace,
-                "show_trace": bool(self.cfg.get("waterfall_otf_show_trace", True)),
-            }
-        except Exception as e:
-            if DEBUG:
-                print(f"[TRDSP] Order tracking filter failed: {e}")
+        if freqs.size == 0 or frame_rpms.size == 0 or frame_spec.size == 0:
             return None
+
+        filtered_frames, trace = apply_order_tracking_filter(
+            freqs, frame_rpms, frame_spec,
+            target_order=target,
+            half_bw=half_bw,
+            bw_unit=bw_unit,
+            filter_type=ftype,
+            filter_order=forder,
+            output_type=output_type,
+        )
+        wf_map["frame_spectra_linear"] = filtered_frames
+
+        # Rebuild S_analysis / S_display by re-interpolating the filtered
+        # frames onto the existing RPM grids so the downstream display
+        # matches the new content.
+        rpms_analysis = np.asarray(wf_map.get("rpms_analysis", []), dtype=np.float64)
+        rpms_display = np.asarray(wf_map.get("rpms_display", []), dtype=np.float64)
+
+        def _interp_to(target_rpms):
+            if target_rpms.size == 0 or filtered_frames.size == 0:
+                return np.zeros((target_rpms.size, freqs.size), dtype=np.float64)
+            out = np.empty((target_rpms.size, freqs.size), dtype=np.float64)
+            src = frame_rpms
+            # Sort source RPMs for np.interp
+            order = np.argsort(src)
+            src_sorted = src[order]
+            spec_sorted = filtered_frames[order]
+            for j in range(freqs.size):
+                out[:, j] = np.interp(target_rpms, src_sorted, spec_sorted[:, j],
+                                      left=spec_sorted[0, j], right=spec_sorted[-1, j])
+            return np.maximum(out, 0.0)
+
+        S_an_linear = _interp_to(rpms_analysis)
+        S_dp_linear = _interp_to(rpms_display) if rpms_display.size else S_an_linear
+
+        wf_map["S_analysis"] = self._convert_waterfall_scale(S_an_linear, output_type, scale)
+        wf_map["S_display"] = self._convert_waterfall_scale(S_dp_linear, output_type, scale)
+
+        return {
+            "enabled": True,
+            "mode": "Frequency-domain order mask",
+            "target_order": target,
+            "half_bw": half_bw,
+            "bw_unit": bw_unit,
+            "filter_type": ftype,
+            "filter_order": forder,
+            "trace_rpms": frame_rpms.copy(),
+            "trace_amp": trace,
+            "show_trace": bool(self.cfg.get("waterfall_otf_show_trace", True)),
+        }
 
     def _maybe_compute_cot(self, acc: np.ndarray, rpm_aligned: np.ndarray, fs: float):
         """Compute COT from the full aligned RPM signal; returns result dict or None."""
@@ -5403,7 +5411,7 @@ class PlotWorker(QObject):
         y = self._without_padding(np.asarray(self._load_selected_signals()[name], dtype=np.float64))
         t0, record_s = 0.0, y.size / fs
         if self.cfg["crop"]:
-            y = self._slice_by_time_window(y, fs, float(self.cfg["t0"]), float(self.cfg["t1"]))
+            y = self._slice_by_time_window(y, fs, float(self.cfg["t0"]), float(self.cfg["t1"]), name)
             t0 = np.floor(float(self.cfg["t0"]) * fs) / fs
         self._check_no_gaps(y, fs, name, t0)
         return y, t0, record_s
@@ -5418,7 +5426,6 @@ class PlotWorker(QObject):
         y, t0, record_s = self._load_diagnostic_signal()
         factor, unit_lbl = get_amp_conv_factor_label(self.cfg["amp_conv"], self.cfg["signal_kind"])
 
-        warnings = []
         if source == "none":
             speed_text = "no speed"
             result = compute_vmd(y, fs, n_modes, alpha)
@@ -5432,22 +5439,19 @@ class PlotWorker(QObject):
                 speed_text = f"speed: {src['name']}"
                 record = read_signal_from_source(src["file_path"], src["file_type"], src["group_or_sheet"], src["name"])
                 rpm = speed_at(t0 + np.arange(y.size) / fs, record, fs_rpm)
-                # A wrong RPM sampling frequency stretches the speed without any other sign.
-                if abs(record.size / fs_rpm / record_s - 1.0) > 0.01:
-                    warnings.append(f"RPM record lasts {record.size / fs_rpm:.4g} s, vibration {record_s:.4g} s")
+                self._warn_if_lengths_differ(record.size / fs_rpm, record_s)
             result, times, speed = compute_order_vmd(y, rpm, fs, n_modes, alpha)
             panels = vmd_panels(result, t0 + times, SAMPLES_PER_REV, factor, speed)
-            warnings += [f"{k}× mode moved to {center:.2f}×" for k, center in enumerate(result.centers, 1)
-                         if abs(center - k) > 0.25]
+            self.warnings += [f"{k}× mode moved to {center:.2f}×" for k, center in enumerate(result.centers, 1)
+                              if abs(center - k) > 0.25]
         if not result.converged:
-            warnings.append(f"not converged after {result.iterations} iterations")
+            self.warnings.append(f"not converged after {result.iterations} iterations")
         return {
             "key": f"vmd_modes|{group_or_sheet}|{name}",
             "kind": "vmd_modes",
             "name": name,
             "short_title": f"VMD: {name}",
-            "title": " | ".join([file_base, group_or_sheet, "VMD", name, speed_text, f"K = {n_modes}, α = {alpha:g}"]
-                                + ["WARNING: " + "; ".join(warnings)] * bool(warnings)),
+            "title": " | ".join([file_base, group_or_sheet, "VMD", name, speed_text, f"K = {n_modes}, α = {alpha:g}"]),
             "xlabel": "Time [s]",
             "ylabel": "Mode, each at its own scale",
             "unit": "g",
@@ -5536,6 +5540,9 @@ class PlotWorker(QObject):
 
         if mode == "VMD":
             return [self._build_vmd_state()]
+
+        if self.cfg["filter_enabled"] and not use_filtered and signal_kind != "vel":
+            self.warnings.append("the Butterworth filter is on, but the data source is Unfiltered: nothing is filtered")
 
         raw_signals = self._load_selected_signals()
         states = []
@@ -6384,19 +6391,19 @@ class MainWindow(QMainWindow):
             self.btn_env_compute.setEnabled(env_ready)
             self.btn_env_kurtogram.setEnabled(env_ready)
             self.btn_env_clear.setEnabled(not busy)
-            self.btn_env_export.setEnabled((self._active_plot_key in self._plot_states) and not busy)
+            self.btn_env_export.setEnabled(self._result_key("envelope_spectrum", "kurtogram") is not None and not busy)
             self.cmb_env_channel.setEnabled(self.cmb_env_channel.count() > 0 and not busy)
 
         if hasattr(self, "btn_wav_compute"):
             self.btn_wav_compute.setEnabled(export_ready)
             self.btn_wav_clear.setEnabled(not busy)
-            self.btn_wav_export.setEnabled((self._active_plot_key in self._plot_states) and not busy)
+            self.btn_wav_export.setEnabled(self._result_key("wavelet_scalogram") is not None and not busy)
             self.cmb_wav_channel.setEnabled(self.cmb_wav_channel.count() > 0 and not busy)
 
         if hasattr(self, "btn_vmd_compute"):
             self.btn_vmd_compute.setEnabled(export_ready)
             self.btn_vmd_clear.setEnabled(not busy)
-            self.btn_vmd_export.setEnabled((self._active_plot_key in self._plot_states) and not busy)
+            self.btn_vmd_export.setEnabled(self._result_key("vmd_modes") is not None and not busy)
             self.cmb_vmd_channel.setEnabled(self.cmb_vmd_channel.count() > 0 and not busy)
 
         if hasattr(self, "btn_wf_plot"):
@@ -7193,6 +7200,7 @@ class MainWindow(QMainWindow):
             self._select_fallback_active_canvas()
 
         self._sync_spectrogram_controls()
+        self._refresh_enabled_state()
 
     def _draw_state_on_canvas(self, canvas, state: dict, preserve_limits=False):
         kind = str(state.get("kind", "")).lower()
@@ -7568,6 +7576,23 @@ class MainWindow(QMainWindow):
             preserve_active_annotations=True,
         )
 
+    def _result_key(self, *kinds: str) -> str | None:
+        return next((key for key, st in self._plot_states.items() if st.get("kind") in kinds), None)
+
+    def _export_result(self, *kinds: str) -> None:
+        """Export the result of one tab, also when another plot is the selected one."""
+        key = self._result_key(*kinds)
+        if key is None:
+            self._err("This tab has no result to export.")
+            return
+        if key != self._active_plot_key:
+            shown = self._detail_widgets.get(key) or self._large_tab_widgets.get(key)
+            if shown is None:
+                self._show_inline_detail(key)
+            else:
+                self._set_active_canvas(shown.canvas, key)
+        self._export_current_plot()
+
     def _export_current_plot(self):
         if self._active_plot_key not in self._plot_states:
             self._err("There is no active plot to export.")
@@ -7627,7 +7652,7 @@ class MainWindow(QMainWindow):
                     ax.set_yticks(range(K.shape[0]), [f"{v:.1f}" for v in state["levels"]])
                     ax.set_xlabel("Frequency [Hz]")
                     ax.set_ylabel("Kurtogram level")
-                    ax.set_title(state["title"])
+                    fig.suptitle(state["title"], wrap=True)
                     env_x = np.asarray(state.get("envelope_freqs", []), dtype=np.float64)
                     env_y = np.asarray(state.get("envelope_spectrum", []), dtype=np.float64)
                 else:
@@ -7642,7 +7667,7 @@ class MainWindow(QMainWindow):
                 ax_env.set_ylabel(state.get("ylabel", "Envelope amplitude [peak]"))
                 ax_env.grid(True, alpha=0.3)
                 if state["kind"] != "kurtogram":
-                    ax_env.set_title(state["title"])
+                    fig.suptitle(state["title"], wrap=True)
                 bearing = state.get("bearing_freqs") or {}
                 for label, freq in bearing.items():
                     if label == "shaft_hz":
@@ -7694,7 +7719,7 @@ class MainWindow(QMainWindow):
                 cbar.set_label(state.get("colorbar_label", ""))
                 ax0.set_xlabel(xlabel)
                 ax0.set_ylabel(ylabel)
-                ax0.set_title(state["title"])
+                fig.suptitle(state["title"], wrap=True)
 
                 # ── Capture current zoom viewport from PyQtGraph ──
                 if self._active_canvas is not None and hasattr(self._active_canvas, "upper_item"):
@@ -7783,7 +7808,7 @@ class MainWindow(QMainWindow):
                 ax.grid(False)
 
             _draw_export_annotations(ax, annotations)
-            ax.set_title(state["title"])
+            fig.suptitle(state["title"], wrap=True)
 
             # ── Capture current zoom viewport from PyQtGraph ──
             if self._active_canvas is not None:
@@ -8286,7 +8311,7 @@ on top of the result.</p>
         self.btn_wfv_zoom_in.clicked.connect(lambda: self._zoom_active(0.8))
         self.btn_wfv_zoom_out.clicked.connect(lambda: self._zoom_active(1.25))
         self.btn_wfv_reset_view.clicked.connect(self._reset_active_view)
-        self.btn_wfv_export.clicked.connect(self._export_current_plot)
+        self.btn_wfv_export.clicked.connect(lambda: self._export_result("waterfall"))
         self.btn_wfv_open_3d.clicked.connect(self._open_active_waterfall_3d)
         self.btn_wfv_open_2d.clicked.connect(self._open_active_waterfall_2d)
         self.btn_waterfall_advanced_settings.clicked.connect(self._open_waterfall_advanced_settings)
@@ -8436,8 +8461,10 @@ on top of the result.</p>
         self.btn_env_compute.clicked.connect(lambda: self._start_envelope_diagnostic("envelope_spectrum"))
         self.btn_env_kurtogram.clicked.connect(lambda: self._start_envelope_diagnostic("kurtogram"))
         self.btn_env_clear.clicked.connect(self._clear_envelope_result)
-        self.btn_env_export.clicked.connect(self._export_current_plot)
+        self.btn_env_export.clicked.connect(lambda: self._export_result("envelope_spectrum", "kurtogram"))
         self.btn_env_bearing.clicked.connect(self._calculate_env_bearing_freqs)
+        for spin in (self.env_rpm_spin, self.env_balls_spin, self.env_ball_d_spin, self.env_pitch_d_spin, self.env_angle_spin):
+            spin.valueChanged.connect(self._forget_env_bearing_freqs)
 
     def _build_wavelet_tab_ui(self):
         """Build the controls of the wavelet diagnostics (CWT scalogram, DWT bands, DWT denoising)."""
@@ -8494,7 +8521,7 @@ on top of the result.</p>
 
         self.btn_wav_compute.clicked.connect(self._start_wavelet_diagnostic)
         self.btn_wav_clear.clicked.connect(self._clear_wavelet_result)
-        self.btn_wav_export.clicked.connect(self._export_current_plot)
+        self.btn_wav_export.clicked.connect(lambda: self._export_result("wavelet_scalogram"))
 
     def _build_vmd_tab_ui(self):
         """Build the controls of the variational mode decomposition."""
@@ -8547,7 +8574,7 @@ on top of the result.</p>
         self.cmb_vmd_speed.currentIndexChanged.connect(self._on_vmd_speed_changed)
         self.btn_vmd_compute.clicked.connect(self._start_vmd_diagnostic)
         self.btn_vmd_clear.clicked.connect(self._clear_vmd_result)
-        self.btn_vmd_export.clicked.connect(self._export_current_plot)
+        self.btn_vmd_export.clicked.connect(lambda: self._export_result("vmd_modes"))
         self._on_vmd_speed_changed()
 
     def _on_vmd_speed_changed(self):
@@ -8629,6 +8656,12 @@ on top of the result.</p>
             self._close_plot_by_key(key)
         if hasattr(self, "lbl_env_status"):
             self.lbl_env_status.setText("Envelope/Kurtogram result cleared.")
+
+    def _forget_env_bearing_freqs(self):
+        """The calculated lines belong to the values they were calculated from."""
+        if self._env_bearing_freqs is not None:
+            self._env_bearing_freqs = None
+            self.lbl_env_bearing.setText("Bearing frequencies: the values changed, calculate again to draw the lines")
 
     def _calculate_env_bearing_freqs(self):
         if extract_bearing_fault_frequencies is None:

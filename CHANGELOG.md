@@ -20,6 +20,19 @@
     speed and 42 % low at 500 rpm/s (2x). On the measured run-up of doi:10.5281/zenodo.23187169 the 1x peak is now 4.5 % low (before: 22 %) against
     the keyphasor. The band is never narrower than the line itself, the RPM axis says below which speed neighbouring orders overlap, and the
     exported figure has the same labels as the screen. Test: `test_order_trace_of_a_run_up`.
+  - Fix: settings that did nothing, or only half of what they say, are named as "WARNING" in the title of the plot and so in the exported figure: a
+    Butterworth filter without a target or with the data source "Unfiltered", a time window beyond the end of a channel, an RPM record of another
+    length than the vibration, a speed that turns (now also in the order domain). A filter that cannot be applied is an error, no longer the
+    unfiltered plot. Test: `test_settings_without_effect`.
+  - Fix: the long title of an exported figure and of the separate 2D and 3D windows was cut at both sides; it is wrapped now.
+  - Fix: the amplitude axis of the order traces could show 600 for 0.6 g, with the factor cut off. The way of reading the band moved from the
+    amplitude label to the RPM label.
+  - Fix: "Export Figure" of the Envelope, Wavelet and VMD tabs and the export of the Waterfall View saved the plot that was selected last,
+    wherever it was. Each saves its own result now. Test: `test_export_button_of_a_tab`.
+  - Fix: the bearing lines of the Envelope tab stayed at the old speed when the speed or the geometry was changed. Now they are dropped, with a
+    note to calculate again. Test: `test_bearing_lines_follow_the_speed`.
+  - Fix: the read-out of the order traces died after a speed zoom on a long record. Test: `test_order_trace_after_a_speed_zoom`.
+  - Coverage floor raised from 73 % to 75 % (`pyproject.toml`, `AGENTS.md`).
   - The CSV and Excel functions of the main file moved to `file_io/table_reader.py`; new `file_io/tdms_reader.py` and `file_io/units.py`.
 - Fix: after zooming into a waterfall map, a strip at its edge could stay white until the next zoom. The map asked pyqtgraph for the visible range
   and got the one from before the zoom, because `setImage` and `setRect` do not clear that cached value. Came with the higher map resolution of

@@ -201,6 +201,8 @@ def test_order_trace_of_a_run_up(runner: TestRunner, gui: gui_tests.GuiSession):
         label = view.lower_item.getAxis("bottom").labelText
         runner.check(f"Order trace from {low:g} rpm: overlapping orders are named only where they are",
                      ("below 293 rpm" in label) == (low < 293.0), label)
+        runner.check(f"Order trace from {low:g} rpm: the amplitude axis is not scaled by a power of ten",
+                     not view.lower_item.getAxis("left").autoSIPrefix)
         for order in (1.0, 2.0) if low > 293.0 else ():
             trace = view._extract_order_trace(order)
             trace = trace[np.isfinite(trace)]
@@ -209,6 +211,24 @@ def test_order_trace_of_a_run_up(runner: TestRunner, gui: gui_tests.GuiSession):
             runner.check(f"Order trace, {low:g} to {high:g} rpm at {rate:g} rpm/s, {order:g}x", trace.size > 20 and off <= 0.02,
                          f"{trace.size} speeds, off by up to {100 * off:.1f} %")
         view.close()
+
+
+def test_order_trace_after_a_speed_zoom(runner: TestRunner, gui: gui_tests.GuiSession):
+    """The read-out of the order traces works while the map above shows only part of the speeds."""
+    fs = 5000.0
+    t = np.arange(int(80 * fs)) / fs  # long enough for a trace with more speeds than the 1200 rows of the zoomed map
+    st = waterfall(gui, np.sin(2 * np.pi * (10.0 * t + t * t / 4.0)), 600.0 + 30.0 * t, fs, fs, nfft=4096, spectra=250, overlap=75.0)
+    view = trdsp.WaterfallPlotWidget()
+    view.resize(900, 700)
+    view.set_state(st)
+    view.add_cursor(1.0)
+    before = view._nearest_order_trace_info(1800.0)
+    view.upper_item.getViewBox().setYRange(1500.0, 2100.0, padding=0.0)
+    view._rebuild_visible_waterfall()
+    after = view._nearest_order_trace_info(1800.0)
+    runner.check("Order read-out is the same after a speed zoom", before is not None and after == before
+                 and view.rpms.size != view.rpms_trace.size, f"{before} {after} {view.rpms.size} {view.rpms_trace.size}")
+    view.close()
 
 
 def test_averaging(runner: TestRunner, gui: gui_tests.GuiSession):
@@ -343,7 +363,9 @@ def test_mixed_directions(runner: TestRunner, gui: gui_tests.GuiSession):
     gain = np.r_[np.full(int(20 * fs), 1.0), np.full(int(20 * fs), 0.2)]
     acc = gain * np.sin(2 * np.pi * np.cumsum(rpm / 60.0) / fs)
     w = gui.window
-    text = waterfall(gui, acc, rpm, fs, fs)["stats_text"]
+    st = waterfall(gui, acc, rpm, fs, fs)
+    text = st["stats_text"]
+    runner.check("The title says it too, so an exported figure does", "WARNING: the speed turns at" in st["title"], st["title"][-120:])
     shown = text in w.lbl_wf_status.text() and text in w.lbl_waterfall_view_meta.text()
     first = text.split("\n")[0]
     turn = float(first.split(" at ")[1].split(" s")[0]) if " at " in first else np.nan
@@ -371,7 +393,7 @@ def main() -> int:
     runner = TestRunner()
     with tempfile.TemporaryDirectory() as work_dir:
         gui = gui_tests.GuiSession(work_dir)
-        for test in (test_resample_band_limited, test_no_false_lines, test_measured_record, test_order_trace_in_db, test_order_trace_of_a_run_up,
+        for test in (test_resample_band_limited, test_no_false_lines, test_measured_record, test_order_trace_in_db, test_order_trace_of_a_run_up, test_order_trace_after_a_speed_zoom,
                      test_band_power, test_averaging, test_speed_turning_index, test_speed_cleaning, test_mixed_directions):
             print(f"\n{test.__name__}")
             try:

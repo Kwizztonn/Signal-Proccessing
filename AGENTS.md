@@ -205,7 +205,7 @@ this file.
   Geçme ölçütü sonuç görülmeden yazılır. Ölçümü bulunmayan durumlar (fazı bilinen kalkış gibi) için `.claude/skills/rotor-simulation/SKILL.md`;
   ROSS'un çatlak, sürtme ve eksen kaçıklığı modelleri referans sayılmaz.
 - Kontroller: `.claude/skills/trdsp-verify/SKILL.md` (bütün testler, dal kapsamı, ekran görüntüsü karşılaştırması).
-  Kapsam tabanı %73 (28 Aralık 2026 ölçümü: %74,04), yalnız yukarı gider.
+  Kapsam tabanı %75 (29 Aralık 2026 ölçümü: %76,41), yalnız yukarı gider.
 - Eksikler: kritik fonksiyon listesi henüz seçilmedi (röportaj), `scripts/check_*.py` yalnız
   `claude/project-rules` dalında, test/kaynak oranı 0,23 (kural > 1), `mypy --strict` ve `lint-imports` kurulmadı.
 - Birimler: kanal verisi kaynaktaki birimiyle taşınır (ivme g, hız mm/s, frekans Hz, devir rpm).

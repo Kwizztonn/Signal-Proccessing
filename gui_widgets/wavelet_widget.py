@@ -126,7 +126,7 @@ def build_wavelet_figure(state: dict, style: dict, view_range=None) -> Figure:
                            vmax=style["vmax"])
     ax.set_yscale("log")
     fig.colorbar(mesh, ax=ax, label=state["colorbar_label"])
-    fig.suptitle(state["title"])
+    fig.suptitle(state["title"], wrap=True)
     ax.set(xlabel=state["xlabel"], ylabel=state["ylabel"])
     if view_range is not None:
         ax.set_xlim(view_range[0])

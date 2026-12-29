@@ -195,7 +195,8 @@ Aşağıdakiler tasarımın boşluklarıydı. Sınav kayıtlarına bakılmadı; 
 
 ## Bilinen sınırlar
 
-Görülmüş kayıtlarda (`tests/real_data_validation.py`): 14 iç bilezik sinyalinin 13'ünde iç bilezik yüksek puanlı çıktı, 1'inde (Torino) hiçbir
+`tests/real_data_validation.py`'nin kayıtları önbeyazlatılmış spektrumla ayrıca puanlandı (betiğin kendisi yalnız kurtogram ve tam bant
+sonuçlarını yazar): 14 iç bilezik sinyalinin 13'ünde iç bilezik yüksek puanlı çıktı, 1'inde (Torino) hiçbir
 bilezik sınırı geçmedi; 4 dış bilezik kaydının hepsi doğru. Bu 18 sinyalin 3'ünde öbür bilezik de sınırı geçiyor; bu yüzden ekranda ikincisi
 `Check` yazar. Geniş kümeler "Görülmüş kayıtlarda ne veriyor" bölümünde.
 
@@ -213,14 +214,16 @@ Yapay sinyalde ölçülen ve kural eklenmeyen durumlar (yeni puanla, 2026-12-29)
 - İki turda bir vuran sürtme zarfta (k+½)× çizgileri bırakır. Üç katından biri bunlara denk gelen rulmanlarda (3,17×, 3,83×, 4,17×, 5,83×; 20'şer
   deneme, darbe gürültünün 3 ve 20 katı) hiçbir deneme sınırı geçmedi; eski puanda 80 denemenin 6'sı geçiyordu.
 - Önbeyazlatma tam periyotlu her şeyi bastırır, kaymasız rulman darbesini de: darbe aralığı hiç oynamayan yapay sinyalde puan 0,2-0,3, %0,2 oynamada
-  1,1-1,2. Gerçek rulman kayar; kaymasız üretilmiş bir sinyalle sınama yanıltır.
+  1,1-1,2. Gerçek rulman kayar; kaymasız üretilmiş bir sinyalle sınama yanıltır. Hiç gürültüsü olmayan periyodik (hesaplanmış) sinyalde rulman
+  satırları `No verdict` olur: "its spectrum is zero or missing around a multiple".
 - Karşılaştırılan sürenin içinde yavaşça değişen devir sınanan kaydın çizgilerini yayar, tepeler alçalır ve ekranda uyarı çıkmaz. Bütün
   mertebeler 3 kat artmışken 60 s'de %0,3 değişim (1800 rpm'de 5 rpm): 1× satırı `Check`, 2×-6× satırı `No sign`; 60 s'de %0,2: iki satır da
   `Check`, ama 3×-6× artmamış görünür. 10 s'lik kayıtta %0,5'te iki satır da `Check` kalır.
 - Yaklaşık 300 rpm'in altında ilk 10 s'de 50 turdan az vardır; 1× orada seçilemezse gerçek rulman arızası `Found` yerine `Check` olur;
   devir ölçülmüşse `Found` kalır (240 rpm'de denendi).
 - Girilen devrin ±%2'sinde mil çizgisinden güçlü bir başka çizgi varsa 1× o sanılır; ekranda yalnız ikinci çizgi uyarısı çıkar.
-  Devir ölçülmüşse rulman satırları bundan etkilenmez, mertebeler etkilenir.
+  Devir ölçülmüşse rulman satırları bundan etkilenmez; mertebeler o zaman da bu yanlış devirde ölçülüp karşılaştırılır, bu yüzden öyle bir
+  mertebeye düşen rulman çizgisi "shared with" diye işaretlenmez.
 - Sağlam kayıtta bir mertebe aralığının en büyüğü başka kaynağın çizgisiyse sınır ona göre kurulur; o mertebenin çizgisi yabancı çizgiyi
   geçip sınırın altında kaldıysa `No sign` yazar.
 - Başka kaynağın çizgisinin hemen yanında (0,02-0,03 mertebe) ve onun %2,7'sinden zayıf olan mertebe, sağlam kayıtta olduğundan yüksek

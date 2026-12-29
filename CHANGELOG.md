@@ -9,8 +9,10 @@
   - The bearing score comes from the squared envelope spectrum of the whitened signal (`whitened_envelope_spectrum`), no longer from the kurtogram
     band; its limit is 0.75, was 0.80. The Kurtogram tab is unchanged. The 4096 samples the kurtogram needed are no longer required.
   - `diagnose(..., rpm_measured=True)`: a speed from a sensor counts as confirmed for the bearing rows and is used there as it is.
-  - Tests that expected the old rows, limit or sample count now expect the new ones. Test signals whose bearing lines were strictly periodic
+  - Tests that expected the old rows, limit or sample count now expect the new ones. Test signals of a bearing defect that were strictly periodic
     use modulated noise, because whitening removes strictly periodic lines. `kurtogram_band_spectrum` moved to `tests/real_data_validation.py`.
+    The new limit also moves the "not judged" border of the kurtogram and full-band scores printed there: one printed value changed.
+  - A periodic signal without noise (computed, not measured) gives no bearing score. Whitened, its rounding errors looked like a bearing defect.
 
 ## 2026-12-28
 

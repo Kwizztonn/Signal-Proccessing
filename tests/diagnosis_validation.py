@@ -54,7 +54,8 @@ RACES = ("Bearing, outer race", "Bearing, inner race")
 BALLS_9 = {"n_balls": 9, "d_ball": 7.94, "d_pitch": 39.04, "contact_angle": 0.0}  # mm, degrees
 ON_HARMONICS = {"n_balls": 8, "d_ball": 10.0, "d_pitch": 40.0, "contact_angle": 0.0}  # BPFO 3.00x, BPFI 5.00x
 B6309 = {"n_balls": 8, "d_ball": 17.462, "d_pitch": 72.5, "contact_angle": 0.0}  # BPFO 3.04x, BPFI 4.96x
-UNCONFIRMED = "No clear 1× line: speed not confirmed"
+UNCONFIRMED = "No clear 1× line: speed not confirmed"  # bearing rows
+NO_LINE = "No clear 1× line in the tested signal"  # order rows
 
 
 def spectrum_with(lines_hz: list[float], height: float) -> np.ndarray:
@@ -125,8 +126,11 @@ def test_whitened_envelope_spectrum(runner: TestRunner) -> None:
             runner.check(f"{n} samples: {name}", error <= tolerance, f"largest error {error:.1e}")
     with warnings.catch_warnings():
         warnings.simplefilter("error")
-        spectrum = whitened_envelope_spectrum(np.tile([1.0, 0.0, -1.0, 0.0], 250), 1000.0)[1]
-    runner.check("one sine: every other line is exactly 0", bool(np.all(np.isfinite(spectrum))), f"{spectrum[:3]}")
+        sine = whitened_envelope_spectrum(np.tile([1.0, 0.0, -1.0, 0.0], 250), 1000.0)[1]
+        # Equal pairs of samples: the line at half the rate is exactly 0, the others are not.
+        pairs = whitened_envelope_spectrum(np.repeat(np.random.default_rng(0).standard_normal(500), 2), 1000.0)[1]
+    runner.check("one sine: a zero spectrum", sine.size == 501 and not sine.any(), f"{sine[:3]}")
+    runner.check("one line of exactly 0", bool(np.all(np.isfinite(pairs))) and pairs.any(), f"{pairs[:3]}")
 
     fs, fault_hz = 12000.0, 107.0
     t, rng = np.arange(int(4 * fs)) / fs, np.random.default_rng(1)
@@ -398,7 +402,7 @@ def test_unconfirmed_speed(runner: TestRunner) -> None:
     healthy = family()
     d = diagnose(machine({**raised(3.0, *BASE), 0.5: 0.2}), 3000.0, 1860.0, healthy=healthy)
     runner.check("speed 3 % off", "No sign" not in results(d) and False not in (*d.raised, d.half_order_line)
-                 and all(UNCONFIRMED in evidence(d, fault) for fault in ORDER_ROWS), f"{results(d)}, raised {d.raised}")
+                 and all(NO_LINE in evidence(d, fault) for fault in ORDER_ROWS), f"{results(d)}, raised {d.raised}")
     d = diagnose(modulated(0.2, 0.0), 12000.0, 1860.0, bearing=BALLS_9)
     runner.check("speed 3 % off: races", set(results(d, RACES)) <= {"Check", "No verdict"}, f"{results(d, RACES)}")
     d = diagnose(modulated(0.2, 0.0, shaft=0.0), 12000.0, 1800.0, bearing=BALLS_9)
@@ -411,7 +415,7 @@ def test_unconfirmed_speed(runner: TestRunner) -> None:
     without = {k: a for k, a in BASE.items() if k != 1}
     d = diagnose(machine(without), 3000.0, 1800.0, healthy=healthy)
     runner.check("tested record without 1×", results(d) == ["No verdict"] * 2 and d.raised == (None,) * 6
-                 and d.half_order_line is None and all(UNCONFIRMED in evidence(d, f) for f in ORDER_ROWS),
+                 and d.half_order_line is None and all(NO_LINE in evidence(d, f) for f in ORDER_ROWS),
                  f"{results(d)}, raised {d.raised}")
     d = diagnose(machine({**without, 0.5: 0.2}), 3000.0, 1800.0)
     runner.check("a ½× line is shown without 1×", d.half_order_line is True
@@ -430,7 +434,7 @@ def test_unconfirmed_speed(runner: TestRunner) -> None:
                  and results(d) == ["No verdict", "Check"] and evidence(d, "Rub") == OPEN_TEXT
                  and d.half_order_line is None, f"raised {d.raised}; {evidence(d, HIGHER)}")
     d = diagnose(machine(without), 3000.0, 1800.0, healthy={"1: a": machine(without, seed=1), "2: b": machine(without)})
-    reasons = f". {UNCONFIRMED}. No clear 1× line in 1: a, 2: b. Needs 3 or more healthy recordings"
+    reasons = f". {NO_LINE}. No clear 1× line in 1: a, 2: b. Needs 3 or more healthy recordings"
     runner.check("reasons in order", evidence(d, FIRST).endswith(reasons), evidence(d, FIRST))
 
 
@@ -445,7 +449,7 @@ def test_measured_speed(runner: TestRunner) -> None:
                      and d.warnings == (entered.replace("entered", "measured") if measured else entered,),
                      f"{evidence(d, RACES[0])}; {d.warnings}")
         runner.check(f"no 1×, defect {depth}, measured {measured}: order rows", results(d) == ["No verdict"] * 2
-                     and all(UNCONFIRMED in evidence(d, fault) for fault in ORDER_ROWS), evidence(d, FIRST))
+                     and all(NO_LINE in evidence(d, fault) for fault in ORDER_ROWS), evidence(d, FIRST))
     x = modulated(0.2, 0.0) + 3.0 * np.cos(2 * np.pi * 30.3 * np.arange(120000) / 12000.0)
     d = diagnose(x, 12000.0, 1800.0, bearing=BALLS_9, rpm_measured=True)
     # 0.5 rpm is 0.08 fs/N, far above the error of the interpolation; 1 %: the Hann loss and the noise.
@@ -473,7 +477,7 @@ def test_speed_of_each_part(runner: TestRunner) -> None:
     without = machine({k: a for k, a in BASE.items() if k != 1})
     d = diagnose(np.r_[without, machine(BASE, revs=1000)], 3000.0, 1800.0, healthy=healthy)
     runner.check("no 1× in the common part", d.speed_found and d.raised == (None,) * 6 and d.half_order_line is False
-                 and results(d) == ["No verdict"] * 2 and evidence(d, HIGHER).endswith(". " + UNCONFIRMED),
+                 and results(d) == ["No verdict"] * 2 and evidence(d, HIGHER).endswith(". " + NO_LINE),
                  f"raised {d.raised}; {evidence(d, HIGHER)}")
     x = np.r_[machine(BASE), machine({0.95: 100.0}, revs=1000)]
     d = diagnose(x, 3000.0, 1800.0, healthy=healthy)
@@ -699,15 +703,16 @@ def test_races(runner: TestRunner) -> None:
                  and "inner race cannot be judged" in evidence(d, RACES[0]), evidence(d, RACES[0]))
     d = diagnose(np.r_[modulated(0.0, 0.0), modulated(0.2, 0.0)], 12000.0, 1800.0, bearing=BALLS_9)
     runner.check("only the first 10 s are scored", results(d, RACES)[0] == "No sign", evidence(d, RACES[0]))
-    found = []
+    single, burst = [], []
     phase = 1001.41 / 60 * np.arange(180000) / 6000.0  # 30 s; the nearest grid frequency is 0.01 Hz off
     since = (phase % 1.0) / (1001.41 / 60)  # time since the last turn [s]
     for seed in range(5):  # 5 seeds: whether such a record passes the limit depends on its noise
-        noise = np.random.default_rng(seed).standard_normal(phase.size)
-        x = np.cos(2 * np.pi * phase) + (0.1 + np.exp(-600.0 * since)) * noise
-        d = diagnose(x, 6000.0, 1001.41, bearing=B6309)
-        found += [evidence(d, race) for race, result in zip(RACES, results(d, RACES)) if result == "Found"]
-    runner.check("healthy 6309 with a burst of noise in every turn, 30 s", not found, f"Found: {found}")
+        noise, impact = np.random.default_rng(seed).standard_normal(phase.size), np.exp(-600.0 * since)
+        for rows, x in ((single, impact * np.sin(2 * np.pi * 2000.0 * since) + 0.05 * noise),
+                        (burst, (0.1 + impact) * noise)):
+            rows += results(diagnose(x + np.cos(2 * np.pi * phase), 6000.0, 1001.41, bearing=B6309), RACES)
+    runner.check("healthy 6309 with one impact per turn, 30 s", "Found" not in single, f"{single}")
+    runner.check("healthy 6309 with a burst of noise in every turn, 30 s", "Found" not in burst, f"{burst}")
 
     # BPFI - 0.5 % is exactly ``order`` x: the lines of the inner race cannot be told from shaft harmonics.
     for depths, balls, order, expected in (((0.1, 0.2), 7, 5, "Check"), ((0.2, 0.1), 11, 7, "Found")):
@@ -718,6 +723,31 @@ def test_races(runner: TestRunner) -> None:
                      and evidence(d, RACES[1]).endswith(HIDDEN)
                      and ("inner race defect (higher score)" in evidence(d, RACES[0])) == (expected == "Check"),
                      f"{evidence(d, RACES[0])}; {evidence(d, RACES[1])}")
+
+
+def test_noise_free(runner: TestRunner) -> None:
+    print("\nPeriodic signals without noise, no bearing defect")
+    t = np.arange(240000) / 12000.0
+
+    def cosines(hz: float, *orders: int) -> np.ndarray:
+        return sum(np.cos(2 * np.pi * k * hz * t) / k for k in orders)
+
+    # Not 32767: 32767 cos 60 deg is a tie, the rounding of ``t`` then decides and makes a little noise.
+    cases = [("30 Hz, 16 bits", 30.0, np.round(32768 * cosines(30.0, 1)) / 32768),
+             ("25 Hz, 16 bits", 25.0, np.round(32768 * cosines(25.0, 1)) / 32768),
+             ("29.5 Hz, 16 bits", 29.5, np.round(32768 * cosines(29.5, 1)) / 32768),
+             ("30 Hz with 1×-6×, 16 bits", 30.0, np.round(8192 * cosines(30.0, *BASE)) / 8192),
+             ("30 Hz repeated exactly", 30.0, np.tile(cosines(30.0, 1)[:400], 600))]
+    missing = "its spectrum is zero or missing around a multiple"
+    for name, hz, x in cases:
+        d = diagnose(x, 12000.0, 60 * hz, bearing=BALLS_9)
+        runner.check(name, d.speed_found and results(d, RACES) == ["No verdict"] * 2
+                     and all(evidence(d, race).endswith(missing) for race in RACES), evidence(d, RACES[0]))
+    # The median line is 0.005 of the noise here: 5e-11 and 5e-13 of the highest line, on both sides of ``ROUNDING``.
+    for level, expected in ((1e-8, "No sign"), (1e-10, "No verdict")):
+        x = cosines(30.0, 1) + level * np.random.default_rng(0).standard_normal(t.size)
+        d = diagnose(x, 12000.0, 1800.0, bearing=BALLS_9)
+        runner.check(f"a cosine with noise of {level:g}", results(d, RACES) == [expected] * 2, evidence(d, RACES[0]))
 
 
 def test_race_rules(runner: TestRunner) -> None:
@@ -907,7 +937,8 @@ def main(argv: list[str] | None = None) -> int:
     for test in (test_healthy_limit, test_speed, test_raised, test_rows, test_row_rule, test_texts,
                  test_unconfirmed_speed, test_measured_speed, test_speed_of_each_part, test_half_order,
                  test_above_half_rate, test_collisions, test_own_line, test_healthy_records_differ, test_races,
-                 test_race_rules, test_no_score, test_warnings, test_speed_warnings, test_errors, test_scaling):
+                 test_noise_free, test_race_rules, test_no_score, test_warnings, test_speed_warnings, test_errors,
+                 test_scaling):
         test(runner)
     return 0 if runner.summary() else 1
 

@@ -211,7 +211,7 @@ def _compare_orders(records: Sequence[tuple[str, _Array]], fs: float, common: in
 
 def _open_points(line: Line | None, healthy: Mapping[str, Line | None]) -> list[str]:
     """Return why an order row may stay open; ``line`` is the 1x line of the tested record."""
-    reasons = [] if line else [_UNCONFIRMED]
+    reasons = [] if line else ["No clear 1× line in the tested signal"]
     if unclear := ", ".join(name for name, own in healthy.items() if own is None):
         reasons.append(f"No clear 1× line in {unclear}")
     if len(healthy) < MIN_HEALTHY:

@@ -36,6 +36,7 @@ __all__ = [
 SLIP = 0.015  # fraction of the fault frequency: rolling elements slip, real lines sit up to ~1-2 % off
 BEARING_LIMIT = 0.75  # log10 ratio: highest healthy score of the tuning records, 0.731, rounded up to 0.05
 SCORE_SECONDS = 10.0  # s: the score grows with the record length, so the limit holds only up to this
+ROUNDING = 1e-12  # median line / highest line: below 1e-16 without noise, above 1e-4 in recordings
 HALF_WIDTH = 0.01  # fraction of the shaft speed: half width skipped beside shaft harmonics, at least 2 frequency steps
 
 
@@ -53,16 +54,21 @@ def whitened_envelope_spectrum(x: NDArray[np.float64], fs: float) -> tuple[NDArr
 
     Returns
     -------
-    Frequencies [Hz] and amplitudes (no unit, they do not depend on the scale of ``x``).
+    Frequencies [Hz] and amplitudes (no unit, they do not depend on the scale of ``x``); all 0 if ``x`` is periodic
+    without noise.
     """
     spectrum = fft.rfft(x - x.mean())
     magnitude = np.abs(spectrum)
+    freqs = np.arange(x.size // 2 + 1) * fs / x.size
+    # Whitening would lift lines of pure rounding error to full height, and they score like a bearing defect.
+    if np.median(magnitude) <= ROUNDING * magnitude.max():
+        return freqs, np.zeros(freqs.size)
     white = np.divide(spectrum, magnitude, out=np.zeros_like(spectrum), where=magnitude > 0)
     white[0] = 0  # rounding noise of the removed mean
     if x.size % 2 == 0:
         white[-1] = 0  # the line at half the rate has no phase
     envelope = np.abs(fft.ifft(white, x.size)) ** 2  # without negative frequencies the signal is analytic
-    return np.arange(x.size // 2 + 1) * fs / x.size, np.abs(fft.rfft(envelope - envelope.mean()))
+    return freqs, np.abs(fft.rfft(envelope - envelope.mean()))
 
 
 def line_score(freqs: NDArray[np.float64], spectrum: NDArray[np.float64], fault_hz: float,

@@ -240,6 +240,40 @@ def test_missing_samples(runner: TestRunner, gui: GuiSession):
     gui.wait()
 
 
+def test_names_of_saved_files(runner: TestRunner, gui: GuiSession):
+    """A name typed without its extension must not replace a file silently: the system dialog looks for the typed name."""
+    w = gui.window
+    kept = {ext: os.path.join(gui.work_dir, f"kept{ext}") for ext in (".png", ".pdf", ".tdms")}
+    typed = os.path.join(gui.work_dir, "kept")
+    dialog = trdsp.ExportCroppedTdmsDialog(["Acc"], w)
+    standalone = trdsp.Waterfall2DStandaloneWindow(gui.state("waterfall"))
+    w._active_plot_key = gui.state("avg")["key"]
+
+    routes = ((w._export_current_plot, ".png"), (w._export_current_plot, ".pdf"), (standalone._save_image, ".png"),
+              (dialog._browse_output, ".tdms"))
+    chosen = {".png": "PNG (*.png)", ".pdf": "PDF (*.pdf)", ".tdms": "TDMS Files (*.tdms)"}
+    question, asked = QMessageBox.question, []
+    for run, ext in routes:
+        QFileDialog.getSaveFileName = staticmethod(lambda *a, _ext=ext, **k: (typed, chosen[_ext]))
+        for answer in (QMessageBox.StandardButton.No, QMessageBox.StandardButton.Yes):
+            with open(kept[ext], "wb") as handle:
+                handle.write(b"old")
+            asked.clear()
+            dialog.edit_output.setText("")
+            QMessageBox.question = staticmethod(lambda *a, _answer=answer, **k: (asked.append(a[2]), _answer)[1])
+            run()
+            # The crop dialog only hands the name over.
+            replaced = dialog.edit_output.text() == kept[ext] if ext == ".tdms" else os.path.getsize(kept[ext]) > 3
+            errors = gui.take_errors()
+            agreed = answer == QMessageBox.StandardButton.Yes
+            runner.check(f"{run.__name__}: '{ext}' is added and an old file asked about once, answer {answer.name}",
+                         len(asked) == 1 and kept[ext] in asked[0] and replaced == agreed and not errors,
+                         f"asked {asked}, replaced: {replaced}, errors={errors}")
+    QMessageBox.question = question
+    standalone.close()
+    dialog.close()
+
+
 def test_waterfall_is_drawn(runner: TestRunner, gui: GuiSession):
     w = gui.window
     w._open_waterfall_source("acc")
@@ -929,7 +963,8 @@ def main() -> int:
     with tempfile.TemporaryDirectory() as work_dir:
         gui = GuiSession(work_dir)
         for test in (test_load_and_spectrum, test_waterfall_is_drawn, test_dialogs, test_mouse, test_envelope_tab,
-                     test_wavelet_tab, test_vmd_tab, test_vmd_reports, test_rate_and_unit_from_tdms, test_missing_samples, test_canvas_guard, test_csv_file,
+                     test_wavelet_tab, test_vmd_tab, test_vmd_reports, test_rate_and_unit_from_tdms, test_missing_samples,
+                     test_names_of_saved_files, test_canvas_guard, test_csv_file,
                      test_unv_file, test_unv_rate_and_the_other_fields, test_unv_waterfall, test_unv_start_times,
                      test_unv_start_times_of_different_files, test_close_during_a_calculation,
                      test_self_test_flag):

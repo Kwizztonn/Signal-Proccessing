@@ -1127,6 +1127,20 @@ def file_name_for(name: str) -> str:
     return re.sub(r'[\\/:*?"<>|]', "_", name)
 
 
+def ask_save_path(parent, title: str, proposed: str, filters: str) -> str:
+    """Ask where to save and return the name with its extension, or "" if cancelled."""
+    path, chosen = QFileDialog.getSaveFileName(parent, title, proposed, filters)
+    extensions = re.findall(r"\*(\.\w+)", filters)
+    if not path or path.lower().endswith(tuple(extensions)):
+        return path
+    path += (re.findall(r"\*(\.\w+)", chosen) or extensions)[0]
+    # The system dialog asked only about the name as it was typed.
+    if os.path.exists(path) and QMessageBox.question(
+            parent, title, f"{path} already exists. Replace it?") != QMessageBox.StandardButton.Yes:
+        return ""
+    return path
+
+
 def read_signal_from_source(path: str, file_type: str, container_name: str, signal_name: str) -> np.ndarray:
     if file_type == "excel":
         return read_column(path, container_name, signal_name)
@@ -1916,13 +1930,8 @@ class ExportCroppedTdmsDialog(QDialog):
         )
 
     def _browse_output(self):
-        path, _ = QFileDialog.getSaveFileName(
-            self, "Save cropped TDMS file", "cropped_export.tdms",
-            "TDMS Files (*.tdms);;All Files (*)"
-        )
+        path = ask_save_path(self, "Save cropped TDMS file", "cropped_export.tdms", "TDMS Files (*.tdms);;All Files (*)")
         if path:
-            if not path.lower().endswith(".tdms"):
-                path += ".tdms"
             self.edit_output.setText(path)
 
     def _accept(self):
@@ -2266,7 +2275,7 @@ class Waterfall2DStandaloneWindow(QDialog):
 
     def _save_image(self):
         name = self.state.get("name", "waterfall")
-        path, _ = QFileDialog.getSaveFileName(
+        path = ask_save_path(
             self,
             "Save standalone waterfall image",
             f"{file_name_for(name)}_standalone.png",
@@ -7552,7 +7561,7 @@ class MainWindow(QMainWindow):
             return
 
         state = self._plot_states[self._active_plot_key]
-        path, _ = QFileDialog.getSaveFileName(
+        path = ask_save_path(
             self,
             "Export current plot",
             f"{file_name_for(state['name'])}.png",

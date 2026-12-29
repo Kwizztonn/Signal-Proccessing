@@ -14,6 +14,8 @@
   - Fix: missing samples were drawn as zeros in the spectrum, STFT, Waterfall and Envelope; now they are an error that gives the time of the first
     one, as in the Wavelet and VMD tabs. The end of a shorter table column is no gap. Gaps of the speed record are still filled.
   - Fix: the cropped TDMS export applied the scaling of a scaled integer channel twice, and wrote gaps as zeros.
+  - Fix: a file name typed without its extension replaced an existing image or TDMS file without a question, and a plot saved as PDF or SVG that
+    way became a PNG. Test: `test_names_of_saved_files`.
   - The CSV and Excel functions of the main file moved to `file_io/table_reader.py`; new `file_io/tdms_reader.py` and `file_io/units.py`.
 - Fix: after zooming into a waterfall map, a strip at its edge could stay white until the next zoom. The map asked pyqtgraph for the visible range
   and got the one from before the zoom, because `setImage` and `setRect` do not clear that cached value. Came with the higher map resolution of

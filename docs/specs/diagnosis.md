@@ -501,7 +501,7 @@ veridir, yeni bir kuralın kanıtı olamaz.
 
 Yukarıdaki kapatma kuralına göre 15 tutmadığı için iki bilezik satırı `No verdict` olur. Bu, koda henüz uygulanmadı; program teşhis kurallarını henüz kullanmıyor.
 
-## Üçüncü kural (TASLAK, 2026-12-29, onay bekliyor)
+## Üçüncü kural (onay 2026-12-29)
 
 **Karar (Burak, 2026-12-29).** Program bir arıza gördüğünde söyler; görmediğinde "sorun yok" demez, kullanıcıya neyi kontrol edeceğini söyler. Ölçüt 15
 tutmamış sayılmaya devam eder. Sınavdan önce yazılan "15 tutmazsa iki bilezik kapanır" kuralı bu kararla gevşetildi: 14 ve 16 tuttuğu, yani `Found`
@@ -534,7 +534,7 @@ gürültüde 1-3,5 dB daha az duyarlıdır.
 
 Görülmüş kayıtlarda (29 yöntem denendi, en iyisi seçildi: **bu bir kanıt değildir**, görülmemiş kayıtta daha düşük çıkması beklenir):
 
-| | Bugünkü (kare, 0,75) | Taslak (log, 0,70) |
+| | İkinci kural (kare, 0,75) | Üçüncü kural (log, 0,70) |
 |---|---|---|
 | Paderborn, kayıtlarının yarısından çoğunda bulunan rulman | 4 / 22 | 12 / 22 |
 | Paderborn, doğru bilezik (kayıt) | 354 / 1760 | 863 / 1760 |
@@ -562,10 +562,10 @@ büyüdü. Her rulmanın sağlam (`H_n_0`), başlangıç (`_1`) ve ilerlemiş (`
 21. İlerlemiş bilezik arızalı 10 rulman: en az 5'inde doğru bilezik `Found`.
 22. Aynı 10 rulman: en çok 1'inde yanlış bilezik `Found`.
 23. İlerlemiş bilye ve kafes arızalı 10 rulman: en çok 2'sinde bir bilezik `Found`.
-24. Yalnız rapor: başlangıç kayıtları; aynı kayıtlarda bugünkü puan (kare, 0,75).
+24. Yalnız rapor: başlangıç kayıtları; aynı kayıtlarda ikinci kuralın puanı (kare, 0,75).
 
 Okunamayan kayıt ölçütün aleyhine sayılır. 20, 22 veya 23 tutmazsa bilezik satırları `Found` demez, en çok `Check` der. 21 tutmazsa satır açık kalır ve kaçırma
-oranı yardımda yazar. Log puanı 21'de bugünkünden az rulman bulursa bugünkü puana dönülür. 0 yanlış alarm bile 20 rulmanda gerçek oranın %14'e kadar
+oranı yardımda yazar. Log puanı 21'de ikinci kuralınkinden az rulman bulursa ikinci kuralın puanına dönülür. 0 yanlış alarm bile 20 rulmanda gerçek oranın %14'e kadar
 olabileceği anlamına gelir (%95 güven).
 
 ## Adımlar

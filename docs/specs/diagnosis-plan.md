@@ -14,7 +14,7 @@
 
 ## Global Constraints
 
-- Sabitler, her biri birimi ve nedeniyle: `bearing_score.py`: `SLIP = 0.015`, `BEARING_LIMIT = 0.75`, `SCORE_SECONDS = 10.0`,
+- Sabitler, her biri birimi ve nedeniyle: `bearing_score.py`: `SLIP = 0.015`, `BEARING_LIMIT = 0.70` (Task 9'dan önce 0,75), `SCORE_SECONDS = 10.0`,
   `HALF_WIDTH = 0.01`. `order_lines.py`: `ORDERS = (1, 2, 3, 4, 5, 6)`, `LINE_RATIO = 5.0`, `NEIGHBOUR = 0.05`, `HALF_ORDER_REVOLUTIONS = 150`,
   `ORDER_WIDTH = 0.01`, `SAME_LINE = 0.002`. `diagnostic_rules.py`: `RAISED_RATIO = 2.0`, `MAX_LIMIT_RATIO = 3.0`, `CONFIDENCE = 0.99`, `MIN_HEALTHY = 3`,
   `MIN_REVOLUTIONS = 50`, `MAX_SAMPLES = 2**23`.
@@ -26,7 +26,7 @@
 - Üç modülün hiçbiri 400 satırı, bir fonksiyon 50 satırı geçmez; satır ve dal kapsamı %100. `fail_under` düşmez (şimdi 73).
 - Testler `TestRunner` ile, `--no-show` bayrağıyla, ekransız koşar. Her sayısal toleransın yanında nedeni yazar.
 - Öbür sekmelerin görünümü ve sonuçları değişmez.
-- **Yeni sınavın kayıtları** (Task 7'de adları var) Task 8'den önce hiçbir kodla açılmaz.
+- **Üçüncü sınavın kayıtları** (UORED-VAFCLS) Task 11'den önce hiçbir kodla analiz edilmez. Paderborn ve MaFaulDa artık görülmüş veridir.
 - Her commit iletisi oturumun iki satırlık imzasıyla biter. Yalnız `claude/trdsp-diagnostic-suite-YYwxr` dalına itilir, PR açılmaz.
 
 ## Review Focus
@@ -518,6 +518,78 @@ return np.arange(x.size // 2 + 1) * fs / x.size, np.abs(fft.rfft(envelope - enve
 - [ ] **Step 2: Bir kez koştur** (Paderborn, MaFaulDa). Çıktı saklanır. Kural, sınır ve ölçüt bundan sonra değişmez.
 - [ ] **Step 3:** Sonuçlar tutmayanlarla birlikte spec'e, "İkinci kural"ın altına "Yeni sınavın sonuçları" başlığıyla yazılır; ölçütlerin altındaki kapatma kuralı uygulanır (önce testi). Commit, push,
   **sonuçlar Burak'a gösterilir; Task 4 onun onayıyla başlar.**
+
+## Üçüncü kural (Task 9-11)
+
+Burak 2026-12-29'da onayladı (`docs/specs/diagnosis.md`, "Üçüncü kural"). **Sıra: Task 9, 10, 11, sonra 4 ve 5.** Task 1-8'in metni o günkü kuralı anlatır; çeliştiği yerde bu bölüm geçerlidir.
+
+**Bu planda verilen kararlar:**
+
+- Sınırın altında kalan bilezik, devir doğrulanmış olsa da `No verdict` verir. `No sign` yalnız iki mertebe satırında kalır.
+- "No defect line seen" yalnız çizgiye bakılabildiyse yazılır. Bakılamadıysa (mil katı, fs/2 ...) bugünkü neden yazılır, ardından yalnız kontrol cümlesi gelir.
+- Bilye satırı `Not reliable enough to judge` demeye devam eder, ardından kontrol cümlesi gelir. `No bearing data entered` satırları değişmez: yapılacak iş, veriyi girmektir.
+- ½× çizgisi varsa cümlesi Looseness ve Rub satırının başında kalır; `Needs phase or orbit` yerine o satırın kontrol cümlesi gelir.
+- Logaritmadan önce zarfa, ortalamasının 1e-6'sı eklenir: tam 0 olan örnekte logaritma sonlu kalır. Görülmüş kayıtlarda 1e-12 ile aynı sayıda kaydı bulur.
+
+### Task 9: Üçüncü kural, kod, birim testleri ve gerileme
+
+**Files:** Modify: `dsp_core/bearing_score.py`, `dsp_core/diagnostic_rules.py`, `tests/diagnosis_validation.py`, `tests/diagnosis_real_data_validation.py`, `tests/diagnosis_second_exam.py`,
+`docs/references.bib`, `docs/specs/diagnosis.md`, `CHANGELOG.md`
+
+**Interfaces — Produces** (imzalar değişmez):
+
+```python
+# dsp_core/bearing_score.py
+BEARING_LIMIT = 0.70  # log10 ratio: highest healthy score of the tuning records, 0.690, rounded up to 0.05
+LOG_FLOOR = 1e-6      # fraction of the mean squared envelope: keeps the logarithm finite where the envelope is 0
+def whitened_envelope_spectrum(x, fs) -> tuple[NDArray, NDArray]   # now of the logarithm of the squared envelope
+```
+
+- [ ] **Step 1: Testleri yeni kurala göre yaz, eski kodda tutmadıklarını gör.** Her test durur; yalnız eski sınıra, kare zarfa ve bileziklerin `No sign`'ına bağlı beklenti değişir. Raporda değişen testler tek tek yazılır.
+
+| Test | Beklenen |
+|---|---|
+| `whitened_envelope_spectrum`, uzunluk 1000 ve 1001 | terim terim toplanan tanım: `log(squared + 1e-6·ortalama)`'nın ortalaması çıkarılmış dönüşümü; 1000 katında ve ortalaması kaydırılmışında aynı |
+| tek sinüs / tam 0 olan tek çizgi | sıfır spektrum / sonlu, uyarı yok (eskisi gibi) |
+| gürültüde 50 tur, 100 tohum | hiçbir puan 0,70'i geçmez |
+| arızalı bilezik + birkaç rasgele, çok sert tek darbe | puan 0,70'in üstünde; aynı kayıtta kare zarfın puanı daha düşük (logaritmanın nedeni; kare zarf testin içinde hesaplanır) |
+| sağlam rulman, 1× yok, `rpm_measured` False / True | ikisi de `No verdict`; False'ta `No clear 1× line: speed not confirmed` sonda |
+| verilen puanlarla satırlar (`test_race_rules`) | sınır 0,70; tam 0,70 `No verdict` |
+
+  Kanıt metinleri birebir:
+  - sınırın altındaki bilezik: `BPFO 107.5 Hz: score 0.31, limit 0.70. No defect line seen; this does not clear the bearing. Check: noise, bearing temperature, the trend against earlier recordings`
+  - bakılamayan bilezik: `BPFO 107.5 Hz: a multiple lies on a shaft harmonic. Check: noise, bearing temperature, the trend against earlier recordings`
+  - bilye: `2×BSF 141.4 Hz: score 0.35. Not reliable enough to judge. Check: noise, bearing temperature, the trend against earlier recordings`
+  - Looseness: `Check: bolts and foot; amplitude and phase on both sides of each joint`; ½× varsa başında `Line at 0.500×, 9 times its surroundings; healthy machines show it too. ` (sayı ölçülen)
+  - Rub: `Check: 1× phase over time at constant speed, run-up against run-down, orbit`; ½× varsa aynı baş cümle
+  - Crack: `Check: 1× and 2× amplitude and phase over weeks at the same speed and load, run-down against an earlier run-down`
+- [ ] **Step 2: Kod.** `whitened_envelope_spectrum`'da yalnız son iki satır değişir; gürültüsüz periyodik sinyalin sıfır spektrumu durur. `line_score` değişmez. Modül başlığı, docstring'ler ve `Finding.result`
+  açıklaması yeni kurala göre düzelir. Kaynaklar: `[Borghesani2017]` doi:10.1016/j.ymssp.2016.12.033 ve `[Borghesani2016]` doi:10.1016/j.ymssp.2015.08.014 (künyeleri doğrulandı, okunmadı; öyle yazılır),
+  `[Antoni2019]` doi:10.1016/j.ymssp.2018.05.012 (okundu); `docs/references.bib`'e eklenir. Kontrol cümlelerinin kaynağı: [ISO13373-3] Çizelge A.1 adım 4-5, [BentlyHatch2002] s. 464-469, 524-530.
+- [ ] **Step 3: `tests/diagnosis_real_data_validation.py`** (`--cache-dir`). Eşikler değişmez. Beklenen: `test_bearing_limit` en yüksek 0,683, sınır 0,70; ölçüt 1 tutar; ölçüt 2 iç bilezik 17/34 (sınır en az 12).
+  Pompa sayıları yeniden yazılır. Beklenmeyen sonuç raporda yazılır, sessizce işaretlenmez.
+- [ ] **Step 4: `tests/diagnosis_second_exam.py`** artık görülmüş verinin gerileme denetimidir. Dosyanın başı: sınav 2026-12-29'da ikinci kuralla bir kez koşturuldu, sonucu spec'tedir, 15 orada tutmadı; bu dosyanın
+  bugünkü sayıları kanıt değildir, çünkü üçüncü kural bu kayıtlara bakılarak seçildi. Eşikler değişmez. Beklenen: 14: 0/480, 15: 12/22 rulman (863/1760 kayıt), 16: 0/22; MaFaulDa sayıları aynı (188/188, 56/99, 1/18, 0/18).
+  Yapay denetimlerdeki bileziklerin `No sign`'ı `No verdict` olur.
+- [ ] **Step 5: Bilinen sınırlar** (spec, "Bilinen sınırlar"): rulman puanına bağlı yapay sinyal sayıları (tek örneklik sıçrama, turda bir darbe, 10 s içinde devir kayması, iki turda bir sürtme) yeni puanla yeniden ölçülür
+  (betik scratchpad'de, ~1 dk); eski sayılar yenileriyle değişir.
+- [ ] **Step 6: Belgeler.** Spec "Ekranda ne görünür" ve "Kurallar" yeni kurala göre; ilk iki sınavın sonuçları, "İkinci kural" bölümü ve ölçütler durur. CHANGELOG girdisi (`## 2026-12-29`).
+- [ ] **Step 7: Denetim.** `diagnosis_validation.py` geçer; `ruff` temiz; üç teşhis modülünde satır ve dal %100; `diagnostic_rules.py` 400 satırı geçmez. Elle mutasyon (logaritma, taban, sınır, `No verdict`, her kontrol cümlesinin
+  doğru satırda olması); yaşayan her mutasyon ya teste ya gerekçeye bağlanır. Commit: `Score bearings on the log envelope and say what to check`.
+
+### Task 10: Üçüncü sınavın testi
+
+**Files:** Create: `tests/diagnosis_third_exam.py`. Modify: `docs/references.bib`, `CHANGELOG.md`
+
+Burak'ın indireceği 60 `.mat` dosyası gelince başlar; `<cache-dir>/uored/` altına konur. Dosyalardan sınavdan önce yalnız değişken adları ve boyutları okunur, sinyale bakılmaz; sütunların sırası ve birimi
+veri makalesinden (doi:10.1016/j.dib.2023.109327) alınır. Ölçütler 20-24 spec'teki gibi, ölçülmüş devirle (`rpm_measured=True`); sayımın kenarları, eksik ve bozuk dosya yapay verili denetimlerle sınanır.
+Bu taskın ayrıntılı adımları dosyaların yapısı görülünce yazılır.
+
+### Task 11: Üçüncü sınav
+
+- [ ] **Step 1:** Task 9 ve 10'un denetimi temiz, commit'ler itilmiş, 60 dosyanın yayımlanan özeti tutuyor.
+- [ ] **Step 2: Bir kez koştur.** Çıktı saklanır; kural, sınır ve ölçüt bundan sonra değişmez.
+- [ ] **Step 3:** Sonuçlar spec'e yazılır, ölçütlerin altındaki kural uygulanır (önce testi), Burak'a gösterilir.
 
 ### Task 4: Tablo ve ana programa bağlantı
 

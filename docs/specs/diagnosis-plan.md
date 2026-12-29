@@ -14,19 +14,19 @@
 
 ## Global Constraints
 
-- Sabitler, her biri birimi ve nedeniyle: `bearing_score.py`: `SLIP = 0.015`, `BEARING_LIMIT = 0.80`, `SCORE_SECONDS = 10.0`, `N_LEVELS = 5`,
+- Sabitler, her biri birimi ve nedeniyle: `bearing_score.py`: `SLIP = 0.015`, `BEARING_LIMIT = 0.75`, `SCORE_SECONDS = 10.0`,
   `HALF_WIDTH = 0.01`. `order_lines.py`: `ORDERS = (1, 2, 3, 4, 5, 6)`, `LINE_RATIO = 5.0`, `NEIGHBOUR = 0.05`, `HALF_ORDER_REVOLUTIONS = 150`,
   `ORDER_WIDTH = 0.01`, `SAME_LINE = 0.002`. `diagnostic_rules.py`: `RAISED_RATIO = 2.0`, `MAX_LIMIT_RATIO = 3.0`, `CONFIDENCE = 0.99`, `MIN_HEALTHY = 3`,
-  `MIN_REVOLUTIONS = 50`, `MIN_SCORE_SAMPLES = 128 * 2**N_LEVELS`, `MAX_SAMPLES = 2**23`.
+  `MIN_REVOLUTIONS = 50`, `MAX_SAMPLES = 2**23`.
 - Tur sayısı = kayıt süresi × girilen devir / 60.
 - `Found` yalnız rulman bileziklerinde. Aranamayan bir iz hiçbir zaman `No sign` olmaz.
 - Kod, yorum, ekran metni, test ve commit iletisi İngilizce. Her docstring birim ve kaynak yazar; kaynak anahtarı `docs/references.bib`'te.
-- Hazır yardımcılar kullanılır: `compute_fast_kurtogram`, `compute_envelope_spectrum`, `extract_bearing_fault_frequencies`,
+- Hazır yardımcılar kullanılır: `extract_bearing_fault_frequencies`,
   `get_window_and_corrections`, `single_sided_spectrum`, `get_amp_conv_factor_label`, `_err`. Yeni pencere, genlik tanımı veya hata yolu yok.
-- Üç modülün hiçbiri 400 satırı, bir fonksiyon 50 satırı geçmez; satır ve dal kapsamı %100. `fail_under` düşmez (şimdi 68).
+- Üç modülün hiçbiri 400 satırı, bir fonksiyon 50 satırı geçmez; satır ve dal kapsamı %100. `fail_under` düşmez (şimdi 73).
 - Testler `TestRunner` ile, `--no-show` bayrağıyla, ekransız koşar. Her sayısal toleransın yanında nedeni yazar.
 - Öbür sekmelerin görünümü ve sonuçları değişmez.
-- **Sınav kayıtları** (Task 3'te adları var) Task 3, Step 4'ten önce hiçbir kodla analiz edilmez.
+- **Yeni sınavın kayıtları** (Task 7'de adları var) Task 8'den önce hiçbir kodla açılmaz.
 - Her commit iletisi oturumun iki satırlık imzasıyla biter. Yalnız `claude/trdsp-diagnostic-suite-YYwxr` dalına itilir, PR açılmaz.
 
 ## Review Focus
@@ -375,10 +375,149 @@ Hann ana lobu ±0,1 mertebeyi doldurur ve 1× sınaması hiç geçemez.
   Sonra adlar geri alınır, suite sınav koşulmadan commit edilir: `Add the acceptance checks of the diagnosis rules`.
 - [ ] **Step 4: Sınavı bir kez koştur.** Pompa seti indirildi ve 2,0 kat onaylandı; `RAISED_RATIO` bundan sonra değişmez. Çıktı spec'e "Sonuçlar" başlığıyla, tutmayanlarla birlikte
   yazılır. Kural, sınır veya ölçüt değiştirilmez.
-- [ ] **Step 5: Tutmayan varsa** ilgili satır `No verdict`'e çevrilir (önce testi) ve spec'e yazılır; 4, 9, 11 veya 12 tutmazsa hangi satırın kapanacağı Burak'a sorulur. Ölçüt
+- [ ] **Step 5 (Task 7'de yapılır): Tutmayan varsa** ilgili satır `No verdict`'e çevrilir (önce testi) ve spec'e yazılır; 4, 9, 11 veya 12 tutmazsa hangi satırın kapanacağı Burak'a sorulur. Ölçüt
   silinmez, eşiği değişmez: dosyanın başına `MISSED: <sayı>` yazılır ve `runner.check` yerine `KNOWN MISS: <sayı>, limit <x>` basılır (`vmd_real_data_validation.py`,
   2. ölçüt gibi). Kapanan satırın `Found` veya `Check`'ini sayan bütün ölçütler, tutmuş olanlar da, artık yeniden hesaplanmaz: sınavda ölçülen sayı sabit metin
   olarak basılır, çünkü satır kapalıyken sayı hep 0 çıkar. Commit, push, **sonuçlar Burak'a gösterilir ve onay beklenir.**
+
+## İkinci kural (Task 6-8)
+
+Burak tasarımı 2026-12-29'da onayladı (`docs/specs/diagnosis.md`, "İkinci kural"). **Sıra: Task 6, 7, 8, sonuçlar Burak'a gösterilir, sonra 4 ve 5.** Task 3 Step 5'in
+işi Task 7'dedir. Task 1-3'ün metni o günkü kuralı anlatır; çeliştiği yerde bu bölüm geçerlidir.
+
+**Bu planda verilen kararlar:**
+
+- `diagnose(..., rpm_measured=False)`: `True` ise rulman satırları verilen devri kullanır (bulunan 1× çizgisini değil; MaFaulDa'nın 31 kaydının 4'ünde o çizgi yanlıştı) ve devir
+  doğrulanmış sayılır. Mertebe satırları yine 1× çizgisi arar.
+- 2×-6× satırı: `Check` = 2× arttı veya 3×-6×'in en az ikisi arttı. `No sign` = açık kalan mertebeler de artmış olsa koşul sağlanamıyor. Kalanı `No verdict`.
+- ½× çizgisi varsa yalnız Looseness ve Rub satırına yazılır. Yoksa hiçbir şey yazılmaz.
+- En az örnek sayısı kuralı kalkar (kurtogramındı). Yalnız gürültüyle 50-300 tur ve 1-25 kHz'de en yüksek puan 0,51 çıktı; 50 tur sınırı durur.
+- Paderborn'da okunamayan veya `diagnose`'un geri çevirdiği kayıt ölçütün aleyhine sayılır: sağlam rulmanda yanlış alarm, arızalıda "bulunamadı". MaFaulDa'da da böyle.
+- Brito gerilemesinde 9. ve 10. ölçütün 30 dosyalık yolu ve süreklilik denetimi 420 dosyalık sayımla değişir; ilk sınavın sonuçları spec'te kalır.
+
+### Task 6: İkinci kural, kod ve birim testleri
+
+**Files:** Modify: `dsp_core/bearing_score.py`, `dsp_core/diagnostic_rules.py`, `tests/diagnosis_validation.py`, `tests/real_data_validation.py`,
+`tests/diagnosis_real_data_validation.py` (yalnız `import` ve `test_bearing_limit`; kalanı Task 7), `docs/specs/diagnosis.md`, `CHANGELOG.md`
+
+**Interfaces — Produces:**
+
+```python
+# dsp_core/bearing_score.py
+BEARING_LIMIT = 0.75  # log10 ratio: highest healthy score of the tuning records, 0.731, rounded up to 0.05
+def whitened_envelope_spectrum(x, fs) -> tuple[NDArray, NDArray]   # Hz; no unit
+# dsp_core/diagnostic_rules.py
+def diagnose(x, fs, rpm, bearing=None, healthy=None, factor=1.0, unit="", rpm_measured=False) -> Diagnosis
+_ORDER_ROWS                       # two rows, .fault "1× vibration" and "2×-6× vibration"
+def _order_finding(row, raised, texts, reasons) -> Finding
+def _measure_healthy(x, fs, entered_hz, tested_hz) -> tuple[Line | None, list[float | None]]   # unchanged
+def _judge_orders(freqs, spectrum, line, shaft_hz, healthy, step_hz, shared_lines, factor, unit) -> _Comparison
+    # healthy: name -> what _measure_healthy returns; the judging half of today's _compare_orders, which now only measures and calls it
+# tests/real_data_validation.py
+N_LEVELS, kurtogram_band_spectrum  # moved here unchanged: the tests of the Kurtogram tab still use them
+```
+
+`Diagnosis.findings` yine 8 satır: outer race, inner race, ball, `1× vibration`, `2×-6× vibration`, `Looseness`, `Rub`, `Crack`. Öbür alanlar değişmez.
+
+- [ ] **Step 1: Testleri yeni kurala göre yaz, eski kodda tutmadıklarını gör.** `tests/diagnosis_validation.py`'deki her test durur; eski satır adına, 0,80'e veya kurtograma bağlı
+  beklenti yenisiyle değişir, konusu kalmayan (örnek sayısı, ½× ile Looseness/Rub `Check`) yerine yeni davranışın testi gelir. Raporda silinen ve değişen testler tek tek yazılır. Yeni testler:
+
+| Test | Beklenen |
+|---|---|
+| `whitened_envelope_spectrum`, uzunluk 1000 ve 1001 | frekanslar `k·fs/n`, `n//2 + 1` değer; sonuç `x`'in 1000 katı ve ortalaması kaydırılmışında aynı (bağıl 1e-9) |
+| aynı, mil çizgisi rulman darbesinden 100 kat güçlü | puan 0,75'in üstünde; aynı sinyalde `compute_envelope_spectrum` (bütün bant) sınırı geçemiyor |
+| aynı, spektrumunda tam 0 olan çizgiler (tam periyotlu tek sinüs; çift uzunlukta) | sonuç sonlu, uyarı yok |
+| yalnız gürültü, 50 tur, 1 kHz, 100 tohum | hiçbir puan 0,75'i geçmez |
+| arızalı bilezik, sinyalde 1× yok, `rpm_measured` False / True | `Check` ve `No clear 1× line: speed not confirmed` / `Found`, o cümle yok |
+| sağlam rulman, 1× yok, False / True | `No verdict` / `No sign` |
+| `rpm_measured` True, verilen devrin %1 yanında daha güçlü yabancı çizgi | rulman frekansları verilen devirden; `Found` durur; mertebeler bulunan çizgiden |
+| `rpm_measured` True, 1× yok | uyarı `no clear 1× line within 2 % of 1800 rpm; the measured speed is used` |
+| yalnız 1× 3 kat | `1× vibration` `Check`, `2×-6× vibration` `No sign` |
+| 2× 3 kat / 3× ve 5× 3 kat / yalnız 4× 3 kat | ikinci satır `Check` / `Check` / `No sign` |
+| 2× arttı değil, 3× açık, 4× arttı / 3× ve 4× açık / yalnız 3× açık | `No verdict` / `No verdict` / `No sign` |
+| 2× açık, kalanı artmamış; 2× açık, 3× ve 4× arttı | `No verdict`; `Check` |
+| sağlam kayıt yok | iki satır `No verdict`, `Needs healthy recordings` |
+| ½× çizgisi var / yok | Looseness ve Rub `No verdict`; `Line at 0.500×, 9 times its surroundings; healthy machines show it too. Needs phase or orbit` (sayı ölçülen) / `Cannot be told apart from one sensor's spectrum; needs phase or orbit`. Crack iki durumda da ikincisi |
+
+- [ ] **Step 2: `whitened_envelope_spectrum`.** `x`'in ortalaması çıkarılır, tam uzunlukta (sıfır doldurma yok) dönüşümü alınır, her çizgi kendi büyüklüğüne bölünür (büyüklüğü 0 olan çizgi 0
+  kalır), 0 Hz ve çift uzunlukta fs/2 sıfırlanır; yalnız pozitif frekanslardan geri dönülür, büyüklüğünün karesinden ortalaması çıkarılır, onun genlik spektrumu verilir:
+
+```python
+spectrum = fft.rfft(x - x.mean())
+magnitude = np.abs(spectrum)
+white = np.divide(spectrum, magnitude, out=np.zeros_like(spectrum), where=magnitude > 0)
+white[0] = 0
+if x.size % 2 == 0:
+    white[-1] = 0
+envelope = np.abs(fft.ifft(white, x.size)) ** 2
+return np.arange(x.size // 2 + 1) * fs / x.size, np.abs(fft.rfft(envelope - envelope.mean()))
+```
+
+  Kaynak docstring'de: [SmithRandall2015] Method 2; öneren [Borghesani2013a] (makale okunmadı, öyle yazılır). `line_score` değişmez; yalnız sınır 0,75 olur.
+- [ ] **Step 3: Kurallar.** Bir mertebenin ağırlığı 1× ve 2× için 2, 3×-6× için 1'dir; satır, artmış mertebelerin ağırlığı 2'yi bulunca `Check`, artmamış olmayanlarınki 2'yi bulmayınca
+  `No sign`, arada `No verdict` olur (iki satır için tek fonksiyon). Kanıt: satırın bütün mertebe metinleri `; ` ile, sonra `Check`'te
+  `Possible causes: ...`, `No sign`'da varsa not, `No verdict`'te nedenler. Metinler:
+  - 1×: `unbalance, looseness, misalignment, bow, rub, crack, coupling fault, loose rotating part, weak foundation, load, resonance, electrical (motor or mains), nearby machine`.
+  - 2×-6×: `misalignment, looseness, unbalance, rub, bearing defect, crack, bow, coupling fault, pipe strain or soft foot, blade pass, gear error, load, resonance, electrical (motor or mains), another shaft`;
+    `No sign` notu: `Misalignment may raise only 1×, or show in the axial direction`.
+  Kullanılmayan alanlar, sabitler ve metinler (`MIN_SCORE_SAMPLES`, `half_also`, `prefix` ...) silinir. Nedenlerin kaynağı: [ISO13373-3] Tablo B.1, [Matsushita2019], [BentlyHatch2002], [Muszynska1995];
+  modül docstring'i yeni kurala göre düzeltilir.
+- [ ] **Step 4: `test_bearing_limit`** (CWRU, Torino) yeni spektrumla koşar: en yüksek sağlam puan 0,731, yukarı yuvarlanınca 0,75. `tests/real_data_validation.py` (`--cache-dir` ile) sayıları değişmeden geçer.
+- [ ] **Step 5: Bilinen sınırlar yeni puanla yeniden ölçülür** (betik scratchpad'de, yapay sinyal): spec'in "Bilinen sınırlar"ındaki tek örneklik sıçrama, turda bir darbe (6309, 30 s, 1× ve 4 katı, 100 makine),
+  10 s içinde %0,08-0,33 devir kayması, iki turda bir sürtme. Eski sayılar yenileriyle değişir; konusu kalmayan (Gevşeklik, Sürtme, Balanssızlık satırları) yeni satır adlarıyla yazılır.
+- [ ] **Step 6: Belgeler.** Spec: "Ekranda ne görünür" örneği ve "Kurallar" yeni kurala göre; "İkinci kural" bölümünün "Neden", "Yaklaşımlar", sonuç tabloları ve ölçütleri durur. CHANGELOG girdisi.
+- [ ] **Step 7: Denetim.** `diagnosis_validation.py` ve `real_data_validation.py` geçer; `ruff` temiz; üç teşhis modülünde satır ve dal %100; `diagnostic_rules.py` 400 satırı geçmez. Elle mutasyon
+  (yeni ve değişen satırlar: ağırlıklar, eşik, `rpm_measured`'ın üç etkisi, sıfırlanan iki çizgi, karesi) — yaşayan her mutasyon ya teste ya da gerekçeye bağlanır.
+  Commit: `Name the sign, not the fault, and score bearings on the whitened signal`.
+
+### Task 7: Gerileme denetimi ve yeni sınavın testi
+
+**Files:** Modify: `tests/diagnosis_real_data_validation.py`, `docs/references.bib` (`Lessmeier2016`, doi:10.36001/phme.2016.v3i1.1577), `docs/specs/diagnosis.md` (ilgili sayılar), `CHANGELOG.md`. Create: `tests/diagnosis_second_exam.py`
+
+**Bu taskta hiçbir kod şunları açmaz:** Paderborn'un `K*`, `KA*`, `KI*` arşivleri; MaFaulDa'nın `normal` dışındaki klasörleri ve `normal` içinde `MAFAULDA_HZ`'de olmayan 18 kayıt. Adları listelemek serbest.
+
+- [ ] **Step 1: Eski suite.** Eşikler değişmez. Tutan ölçüt `runner.check` olarak kalır; tutmayan, `KNOWN MISS: <sayı>, limit <x>` diye o koşunun sayısıyla basılır ve dosyanın başında nedeniyle listelenir.
+  Beklenen: 1 ve 2 tutar; 5 (40/60), 11 (27/31) ve 12 (13/186) tutmaz; 3 girilen devirle ölçülür. Beklenmeyen bir sonuç raporda yazılır, sessizce işaretlenmez.
+  - 3'ün yanına, yalnız raporlanan ikinci sayım: `rpm_measured=True` ile doğru ve yanlış bilezik (deneme koşusunda 14 ve 3 / 17).
+  - 4'ün Looseness yarısı ve 10'un Looseness satırı hesaplanmaz, çünkü satır hep `No verdict`: ilk sınavın sayısı sabit metin olarak basılır (`first rules, 2026-12-28; row closed`).
+  - 6 ve 8 yeni iki satırla raporlanır; satırları kapanan sayımlar kalkar.
+- [ ] **Step 2: Brito, 420 dosya.** Bir deneyin 420 dosyası, ada göre sıralı, 30'arlık 14 parça; her parça ve sensör için `piece_amplitudes`. Sınanan her parça, öbür sağlam deneylerin her birinin 14 parçasının
+  geometrik ortalamasıyla (deney başına bir değer) yargılanır. Dört sensörden biri `Check` verirse parça sayılır. Sonuç birebir gerileme sayısıdır:
+
+| Durum (70 parça) | 1× vibration | 2×-6× vibration |
+|---|---|---|
+| Healthy | 8 | 5 |
+| Unbalance | 70 | 0 |
+| Looseness | 70 | 48 |
+| Misalignment | 0 | 43 |
+
+  `join_errors`, `is_continuous`, `causes`, kesintisiz yol ve testleri silinir; arşiv denetimi 420 dosya ister. Dosyalar deney deney okunur (hepsi birden belleğe sığmaz), en çok 3 işçi.
+- [ ] **Step 3: `tests/diagnosis_second_exam.py`.** Ölçütler 14-19, spec'teki eşiklerle; `--no-show`, `--cache-dir`, `--only paderborn,mafaulda`; eksik arşiv `NOT RUN` ve çıkış kodu 1 (eski suite'teki `NotRun` ve ana döngü
+  yeniden kullanılır). Dosyanın başında ölçütlerin sinyaller açılmadan yazıldığı yazar.
+  - **Paderborn.** `<cache-dir>/paderborn/<ad>.rar`; 28 ad ve md5 Zenodo 15845309 kaydından. Healthy: K001-K006; outer: KA01, KA03, KA04, KA05, KA06, KA07, KA09, KA15, KA16, KA22, KA30; inner: KI01, KI03, KI04, KI05,
+    KI07, KI08, KI14, KI16, KI17, KI18, KI21. İndirme yok (4,7 GB): eksikse `NotRun` bağlantıyı yazar. Rulman başına `bsdtar -xf` (yoksa `tar`; Windows'unki bsdtar'dır) ile geçici klasöre açılır, okununca silinir; en çok 2 işçi.
+    7z bu arşivlerde çöküyor ve yarım dosya bırakıyor. Dosyalar: `<ad>/<koşul>_<ad>_<1-20>.mat`, koşullar N15_M07_F10, N09_M07_F10, N15_M01_F10, N15_M07_F04. Okuma: `scipy.io.loadmat(f, squeeze_me=True, struct_as_record=False)`,
+    dosya adıyla aynı anahtar, `.Y` içinde `Name == "vibration_1"` (64 kHz, yaklaşık 4 s) ve `Name == "speed"` (rpm).
+    Kayıt başına `diagnose(vibration, 64000, speed.mean(), bearing=6203, rpm_measured=True)`; 6203: 8 bilye, 6,75 mm, 28,55 mm, 0° (3,054× ve 4,946×).
+    14: outer veya inner `Found` olan sağlam kayıt ≤ 24/480. 15: doğru bilezik 80 kaydın 40'ından çoğunda `Found`, ≥ 11/22 rulman. 16: yanlış bilezik aynı biçimde ≤ 2/22. Rulman başına bir satır basılır; koşula göre ayrım ve
+    devir doğrulanmamış sayılsaydı `Found` kalacakların sayısı yalnız raporlanır.
+  - **MaFaulDa.** `<cache-dir>/mafaulda_full.zip`, üyeler diske açılmadan okunur; üye adları `normal/<Hz>.csv`, `imbalance/<g>g/<Hz>.csv`, `horizontal-misalignment/<mm>mm/<Hz>.csv`, `vertical-misalignment/<mm>mm/<Hz>.csv`.
+    Devir her kayıtta takometreden (`tachometer_hz`). Komşu devirler %2'den uzak olduğu için `healthy=` kullanılamaz: 49 sağlam kaydın her biri `_measure_healthy(x, fs, kendi devri, kendi devri)` ile, sınanan kayıt
+    `amplitude_spectrum`, `shaft_line` ve `_judge_orders` ile ölçülür; referans, takometre devri en yakın 6 sağlam kayıt (19'da kendisi hariç); satırlar `_order_finding`'den. Rulman girilmez (3× ve 5× BPFO ve BPFI ile ortak kalırdı). Böylece
+    çizgi koşulları ve `MAX_LIMIT_RATIO` programdakiyle aynıdır. En çok 3 işçi.
+    17: 20, 25, 30, 35 g'nin 188 kaydında `1× vibration` altı kanaldan birinde `Check`, ≥ 151. 18: yatay 2.0 mm ve dikey 1.90 mm'nin 99 kaydında `2×-6× vibration`, ≥ 50. 19: `MAFAULDA_HZ`'de olmayan 18 sağlam kayıtta iki satırın her biri ≤ 2.
+    Yanlarında karar verilemeyen kayıtlar (`Check` yok ve en az bir kanal `No verdict`); 6, 10, 15 g ve küçük kaçıklıklar yalnız raporlanır. Klasörlerdeki kayıt sayısı 188, 99 ve 18 değilse test durur.
+- [ ] **Step 4: Yapay verili denetimler** (dosyanın içinde, veri olmadan koşar): sayım ve eşik kenarları (40 ve 41 kayıt, 24 ve 25, 151 ve 150), okunamayan kaydın aleyhte sayılması, en yakın 6'nın seçimi ve kendisinin hariç tutulması,
+  eksik arşiv ve yanlış md5, yapay bir MaFaulDa zip'inde 1×'i 3 kat artmış kaydın `Check`, artmamışın `No sign` vermesi.
+- [ ] **Step 5: Prova.** Paderborn yolu yalnız `KB23.rar` ile (sınavda yok; iki bileziği de arızalı, ölçüt sayılmaz). MaFaulDa yolu, görülmüş 31 sağlam kayıttan yapılan ve üye adları gerçek zip'inkilere benzeyen küçük bir zip ile. Prova ölçülen süreyi de yazar.
+- [ ] **Step 6: Koştur ve commit et.** Eski suite'in her veri kümesi, `diagnosis_validation.py`, `ruff`. Commit: `Add the acceptance checks of the second diagnosis rule`.
+
+### Task 8: İkinci sınav
+
+- [ ] **Step 1:** Task 6 ve 7'nin denetimi temiz ve commit'ler itilmiş. 28 arşivin md5'i tutuyor.
+- [ ] **Step 2: Bir kez koştur** (Paderborn, MaFaulDa). Çıktı saklanır. Kural, sınır ve ölçüt bundan sonra değişmez.
+- [ ] **Step 3:** Sonuçlar tutmayanlarla birlikte spec'e, "İkinci kural"ın altına "Yeni sınavın sonuçları" başlığıyla yazılır; ölçütlerin altındaki kapatma kuralı uygulanır (önce testi). Commit, push,
+  **sonuçlar Burak'a gösterilir; Task 4 onun onayıyla başlar.**
 
 ### Task 4: Tablo ve ana programa bağlantı
 
@@ -387,7 +526,7 @@ Hann ana lobu ±0,1 mertebeyi doldurur ve 1× sınaması hiç geçemez.
 **Interfaces — Produces:** `class DiagnosisWidget(PlotStackWidget)`, `build_diagnosis_figure(state: dict) -> Figure`.
 State: `kind "diagnosis"`, `key f"diagnosis|{group}|{name}"`, `name`, `short_title`, `title`, `xlabel ""`, `ylabel ""`, `fs`, `scale "Linear"`,
 `rows: list[tuple[str, str, str]]` (8 bulgu, sonra uyarı başına `("Note", "", text)`), `stats_text`.
-`title`: `file | group | Diagnosis | channel | 1782 rpm (found, entered 1800)` veya `1800 rpm (entered)`.
+`title`: `file | group | Diagnosis | channel | 1782 rpm (found, entered 1800)`, `1800 rpm (entered)` veya `1800 rpm (measured)`.
 
 - [ ] **Step 1: Tutmayan GUI testlerini yaz.** `GuiSession` `QFileDialog.getOpenFileNames`'i de yamalar (`gui.healthy_sources`). Test kendi TDMS'lerini yazar
   (`G`/`Acc`, 30 Hz ve katları, 8 s, `wf_increment`); ortak `synthetic.tdms`'e dokunulmaz, çünkü kanal listesi ekran görüntüsünü değiştirir.
@@ -395,12 +534,15 @@ State: `kind "diagnosis"`, `key f"diagnosis|{group}|{name}"`, `name`, `short_tit
 
 | Test | Beklenen |
 |---|---|
-| 5 sağlam kayıt, sınananda 1× 3 kat | state var; Unbalance `Check`, Misalignment `No sign`; birim `Amplitude convention` seçimine (`cmb_amp_conv`) uyar; hata yok |
+| 5 sağlam kayıt, sınananda 1× 3 kat | state var; `1× vibration` `Check`, `2×-6× vibration` `No sign`; birim `Amplitude convention` seçimine (`cmb_amp_conv`) uyar; hata yok |
 | tablo | 8 + uyarı kadar satır, 3 sütun, hücreler düzenlenemez, tuvalin genişliğini doldurur; galeride, ayrıntıda, pencere daraltılınca ve `_refresh_plot_views_for_key`'den sonra her satırda \|`rowHeight(i)` − `sizeHintForRow(i)`\| ≤ 4 px |
 | galeri: `Open Large`, sonra galerideki bir hücreye `QTest.mouseClick` | ayrıntı yeniden açılır |
 | `Clear` | sonuç kapanır, durum yazısı `Diagnosis result cleared.` |
 | zoom, reset, dikdörtgen zoom | hata yok |
 | `.png`, `.pdf` | dosya var; şekilde her hücre metni kendi hücresinin içinde (`get_window_extent`), 40 `Note` satırıyla da |
+| devir RPM kanalından, 1× yok, arızalı bilezik | `Found`; başlıkta `(measured)` |
+| devir kanalı penceredeki %1 ve %99'luk değerleri arasında ortalamanın %2'sinden çok değişiyor | bir hata; `The speed varies by 5.0 % in the window, at most 2 % is possible; crop it` |
+| devir kanalı seçili değil | VMD sekmesindeki ileti |
 | rpm 0 | bir hata iletisi, `rpm` geçer; önceki sonuç yerinde kalır (öbür sekmelerdeki gibi) |
 | sınanan dosya sağlam listesinde | işçi başlamadan hata, dosya adı geçer |
 | kanalı olmayan / NaN'lı / `wf_increment`'i farklı / sonradan silinmiş sağlam dosya | bir hata; `2: <ad>` geçer |
@@ -414,12 +556,13 @@ State: `kind "diagnosis"`, `key f"diagnosis|{group}|{name}"`, `name`, `short_tit
   `Figure(figsize=(14, max(8, 0.17 * toplam)))`, `ax.table`, 9 pt, metin `textwrap.fill`; bir satırın yüksekliği (metin satırı + 0,6) / toplam, `toplam` başlıkla
   birlikte bütün satırların (metin satırı + 0,6) toplamı.
 - [ ] **Step 4: Ana program.** Sekme VMD'nin arkasına, `Waterfall View`'dan önce. `_build_diagnosis_tab_ui` VMD sekmesinin düzenini izler; denetimler:
-  `lbl_diag_status`, `cmb_diag_channel`, `diag_fs_spin`, `chk_diag_crop`, `diag_t0_spin`, `diag_t1_spin`, `diag_rpm_spin` (varsayılan 0),
+  `lbl_diag_status`, `cmb_diag_channel`, `diag_fs_spin`, `chk_diag_crop`, `diag_t0_spin`, `diag_t1_spin`, `cmb_diag_speed` (`Constant speed`, `RPM channel of the Waterfall tab`), `diag_rpm_spin` (varsayılan 0),
   `diag_balls_spin` (0 = `No bearing`), `diag_ball_d_spin` (10), `diag_pitch_d_spin` (50), `diag_angle_spin`, `btn_diag_healthy`, `btn_diag_healthy_clear`,
   `list_diag_healthy`, `btn_diag_compute`, `btn_diag_clear`, `btn_diag_export`.
   Dokunulan yerler: import; `DEDICATED_CANVAS`; sekme kurulumu; düğme açma/kapama; `_on_plot_worker_finished` ve `_on_plot_worker_error` durum yazısı;
   `_export_current_plot` dalı (`get_view_range()` çağrılmaz); `_sync_diagnostic_channel_combos`; `PlotWorker` dağıtımı ve `_build_diagnosis_state`.
-  - Düğmenin ipucu: `Same machine, sensor, speed and load, from at least two separate days; 5 or more recordings`. Program günü denetleyemez.
+  - RPM kanalı: `_start_vmd_diagnostic`'teki kaynak seçimi ve denetimi ortak bir yardımcıya taşınır, iki sekme de onu kullanır. Devir, kırpılmış pencerede `speed_at`'in ortalaması; `rpm_measured=True` verilir.
+  - Düğmenin ipucu: `Same machine, sensor, speed, load and warm-up state, from at least two separate days; 5 or more recordings`. Program günü denetleyemez.
   - `Add healthy recordings...` listeye ekler, aynı yolu iki kez almaz; liste yeni dosya açılınca kalır. Ekranda `1: a.tdms`, tam yol ipucunda.
   - `_load_diagnostic_signal`'daki kırpma ve NaN denetimi `_diagnostic_window(y, label)` olur; sağlam dosyalar da ondan geçer (aynı kırpma aralığı).
     Sağlam dosyanın türü `detect_file_type(path)`'ten gelir, aynı grup ve kanal `read_signal_from_source`'tan okunur. Dosyayı okurken ve denetlerken çıkan her `Exception`
@@ -437,7 +580,7 @@ State: `kind "diagnosis"`, `key f"diagnosis|{group}|{name}"`, `name`, `short_tit
   bütün `export_*.png` aynı; `states.json`'da tek fark yeni `tab_8` anahtarı. Sekme çubuğunun önceki ve sonraki hâli ile yeni sekmenin ve tablonun görüntüsü
   Burak'a gösterilir.
 - [ ] **Step 2: `ui_snapshot.py`** listesine `("diagnosis", w.btn_diag_compute)` eklenir (`Acc_tone`, 15000 rpm).
-- [ ] **Step 3: `trdsp-verify`** iki yeni suite'i koşturur ve süresini yeniden yazar; `AGENTS.md` "This repo" sekmeyi, MaFaulDa ve Brito kayıtlarını ve yeni kapsam tabanını yazar;
+- [ ] **Step 3: `trdsp-verify`** üç yeni suite'i (`diagnosis_validation`, `diagnosis_real_data_validation`, `diagnosis_second_exam`) koşturur ve süresini yeniden yazar; `AGENTS.md` "This repo" sekmeyi, MaFaulDa ve Brito kayıtlarını ve yeni kapsam tabanını yazar;
   CHANGELOG tek girdide hepsini anlatır. `fail_under`, ölçülen değerin tam sayısına çıkar.
 - [ ] **Step 4: `trdsp-verify`'ı baştan koştur,** bütün suite'ler `ok`, `ruff` temiz. Commit: `Verify and document the Diagnosis tab`. Push.
 - [ ] **Step 5: Son denetim** (superpowers:requesting-code-review), bulgular düzeltilir, sonuç Burak'a sunulur.

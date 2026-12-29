@@ -1,7 +1,7 @@
 # Teşhis sekmesi (Diagnosis)
 
-Durum: sınav yapıldı, 1, 3, 5, 10, 11 ve 12 tutmadı ("Sonuçlar"). Kural bu yüzden değişiyor: "İkinci kural" bölümü Burak'ın onayını bekliyor,
-onaylanıp kodlanana kadar "Kurallar" bölümü ve kod eski hâlindedir. 2026-12-27'de yağ girdabı satırı çıkarılarak onaylandı; aynı gün planı yazarken bulunanlarla düzeltildi ("Onaydan
+Durum: sınav yapıldı, 1, 3, 5, 10, 11 ve 12 tutmadı ("Sonuçlar"). Kural bu yüzden değişiyor: "İkinci kural" bölümünü Burak 2026-12-29'da
+onayladı; kodlanana kadar "Kurallar" bölümü ve kod eski hâlindedir. 2026-12-27'de yağ girdabı satırı çıkarılarak onaylandı; aynı gün planı yazarken bulunanlarla düzeltildi ("Onaydan
 sonra değişenler"). Plan incelemesinden ve Bently ve Hatch 2002'den gelen beş değişiklik 2026-12-28'de onaylandı.
 Kural kodunun denetimi beş kuralı daha değiştirdi ("Kod denetiminden sonra değişenler"); Burak bunları ve 4. ölçütün ek denetimindeki
 0 yerine 48 sınırını 2026-12-28'de, sınavdan önce onayladı. Aynı gün, yine sınavdan önce üç karar daha onaylandı: "arttı" için 1,3 yerine
@@ -350,7 +350,7 @@ Sınav 2026-12-28'de, `4991d0b` sürümüyle bir kez koşturuldu. Eksik kayıt v
 yazılır. Misalignment ölçütünü tuttu. 11 ve 12 için karar Burak'ta; öneri: Rub da kapanır (½× yanlış alarmı ve 6'daki yanlış `Check`ler), 11 satır
 kapatmaz, kullanılan devir tabloda yazar. Bu kayıtlar artık görülmüştür: kural değişirse yeni sınav başka kayıt ister.
 
-## İkinci kural (2026-12-28, onay bekliyor)
+## İkinci kural (2026-12-28, onay 2026-12-29)
 
 **Neden.** Sınavda iki şey görüldü. Rulman puanı iyi ayırıyor, ama 1× çizgisi zayıf makinede sonuç `Check`te kalıyor. Mertebeler ise arızanın
 adını söylemiyor: aynı düzenekte gevşeklik de balanssızlık da 1×'i artırıyor. Muszynska 1995 (doi:10.1155/S1023621X95000108) aynı şeyi yazar:
@@ -394,7 +394,7 @@ Bunlar ayar verisidir, kanıt sayılmaz.
 | Rulman (1× koşulu aranmadan, sınır 0,75) | Bugünkü kural | Yeni puan |
 |---|---|---|
 | Sağlam sinyalde yanlış (CWRU, Torino, pompa) | 10 / 306 | 0 / 306 |
-| Torino iç bilezik | 19 / 34 | 20 / 34 |
+| Torino iç bilezik | 19 / 34 | 21 / 34 |
 | Pompa, doğru bilezik | 5 / 17 | 14 / 17; kalan 3'ünde yanlış bilezik (hepsi "bpfo 1") |
 | CWRU geniş küme, dış bilezik | 23 / 28 | 21 / 28 |
 | CWRU geniş küme, bilye arızasına "iç bilezik" | 3 / 12 | 0 / 12 |
@@ -402,8 +402,8 @@ Bunlar ayar verisidir, kanıt sayılmaz.
 Pompadaki kazancın tamamı ancak devir ölçülmüşse `Found` olur; elle girilen devirle 1×'i görünmeyenler `Check` kalır.
 
 **0,75 nereden geliyor.** Borghesani ve ark. 2013 (doi:10.1016/j.ymssp.2013.05.012, denklem 24-26, Şekil 12-18) sınırı gürültü kuramından türetir. Aynı fikir
-bu puana uygulanınca %99,9'luk değer 0,44-0,47 çıkar. Sağlam gerçek kayıtlar bunu aşıyor (en yükseği 0,729): sınır 0,50 olsa sağlam 306 sinyalin 22'si,
-0,60'ta 3'ü geçer. Bu yüzden sınır ölçülmüş en yüksek sağlam puandan alındı: 0,729, 0,05'e yukarı yuvarlanır.
+bu puana uygulanınca %99,9'luk değer 0,44-0,47 çıkar. Sağlam gerçek kayıtlar bunu aşıyor (en yükseği 0,731): sınır 0,50 olsa sağlam 306 sinyalin 22'si,
+0,60'ta 3'ü geçer. Bu yüzden sınır ölçülmüş en yüksek sağlam puandan alındı: 0,731, 0,05'e yukarı yuvarlanır.
 
 **Brito, 420 dosyanın hepsi** (20 deney, 30 s'lik 14'er parça; her deney öbür sağlam deneylerle yargılandı, dört sensörden biri yeter):
 
@@ -437,6 +437,7 @@ rulman için 4 koşul × 20 kayıt = 80 kayıt. İki bileziği de arızalı üç
 18. Eksen kaçıklığı, yatay 2,0 mm ve dikey 1,90 mm: 99 kaydın en az 50'sinde 2×-6× satırı `Check`. Daha küçükleri yalnız raporlanır.
 19. Önceki sınavda kullanılmayan 18 sağlam kayıt: iki satırın her biri en çok 2'sinde `Check`. Dokuzunun yalnız şebeke çizgisine ve takometresine bakılmıştı.
 
+Okunamayan veya yargılanamayan kayıt ölçütün aleyhine sayılır (sağlamda yanlış alarm, arızalıda bulunamadı).
 Karar verilemeyenlerin sayısı 17, 18 ve 19'un yanına yazılır. Bruinsma, CWRU, Torino, Zenodo ve Brito kayıtları yeni kuralla yeniden koşturulur, ama yalnız
 gerileme denetimi olarak; Brito'da 30 yerine 420 dosyanın hepsi kullanılır. TRMOTOR'un sağlam kayıtları gelirse ayrı ölçüt yazılır.
 14, 15 veya 16 tutmazsa iki bilezik, 17 tutmazsa 1×, 18 tutmazsa 2×-6× satırı `No verdict` olur; 19 tutmazsa yanlış alarm veren satır kapanır.

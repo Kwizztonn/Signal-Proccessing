@@ -2,6 +2,9 @@
 
 ## 2026-12-29
 
+- Fix: after zooming into a waterfall map, a strip at its edge could stay white until the next zoom. The map asked pyqtgraph for the visible range
+  and got the one from before the zoom, because `setImage` and `setRect` do not clear that cached value. Came with the higher map resolution of
+  2026-12-28. Test: `test_waterfall_without_gaps` in `tests/plot_resolution_validation.py` (fails on the old code).
 - Diagnosis rules (not in the interface yet), changed after the exam and decided by Burak (`docs/specs/diagnosis.md`, "İkinci kural"):
   - The rows Unbalance and Misalignment are now "1× vibration" and "2×-6× vibration": they name the sign and list its possible causes, because
     the exam showed that one sensor cannot tell the faults apart. 2×-6× is `Check` if 2× rose or at least two of 3×-6×.

@@ -55,7 +55,8 @@ class PeakImageItem(pg.ImageItem):
         if self.image is None or self.image.size == 0:
             return
         to_device = painter.deviceTransform()
-        view = self.viewRect().intersected(self.boundingRect())
+        # viewRect() would answer from a cache that setImage and setRect do not clear.
+        view = self.mapRectFromView(self.getViewBox().viewRect()).intersected(self.boundingRect())
         rows, cols = self.image.shape
         x = self._pixels(to_device.m11(), to_device.dx(), view.left(), view.right())
         y = self._pixels(to_device.m22(), to_device.dy(), view.top(), view.bottom())

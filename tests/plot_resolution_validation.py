@@ -134,6 +134,34 @@ def test_waterfall_view(runner: TestRunner, gui: gui_tests.GuiSession):
     w.close()
 
 
+def test_waterfall_without_gaps(runner: TestRunner, gui: gui_tests.GuiSession):
+    """A zoom rebuilds the map with another number of cells; the whole view must still be covered."""
+    freqs, rpms = np.arange(1025) * 5000.0 / 2048, np.linspace(1000.0, 3000.0, 1000)
+    S = np.zeros((rpms.size, freqs.size))
+    w = trdsp.WaterfallPlotWidget()
+    w.resize(1600, 560)  # here the zoomed maps hold more columns than the full one, which is what left a gap
+    w.show()
+    w.set_state({**waterfall_state(), "freqs": freqs, "rpms": rpms, "S": S, "S_display": S, "rpms_display": rpms,
+                 "frame_rpms": rpms, "frame_spectra_linear": S}, color_cfg=GREY)
+    w.clear_cursors()
+    w.upper_item.showGrid(x=False, y=False)
+    QTest.qWait(600)
+    image = next(item for item in w.upper_item.items if isinstance(item, PeakImageItem))
+    columns = [image.image.shape[1]]
+    for factor in (0.8, 0.8, 0.8):
+        w.zoom_axes(factor)
+        QTest.qWait(600)
+        columns.append(image.image.shape[1])
+        (x0, x1), (y0, y1) = w.upper_item.getViewBox().viewRange()
+        at = [(x0 + (x1 - x0) * i, y0 + (y1 - y0) * j) for i in np.linspace(0.02, 0.98, 25) for j in (0.1, 0.5, 0.9)]
+        inside = [(x, y) for x, y in at if 0.0 < x < freqs[-1] and rpms[0] < y < rpms[-1]]
+        white = int((line_brightness(w.upper, w.upper_item, inside) > 250).sum())
+        runner.check(f"Waterfall after zoom by {factor:g}: the map (all black here) has no white part", white == 0,
+                     f"{white} of {len(inside)} points white")
+    runner.check("The zoomed maps held more columns than the full one", max(columns[1:]) > columns[0], f"{columns}")
+    w.close()
+
+
 def test_stft_and_curves(runner: TestRunner, gui: gui_tests.GuiSession):
     freqs, times = np.arange(N_BINS, dtype=float), np.arange(5000) * 0.01
     S = np.zeros((N_BINS, times.size), dtype=np.float32)
@@ -306,8 +334,8 @@ def main() -> int:
     runner = TestRunner()
     with tempfile.TemporaryDirectory() as work_dir:
         gui = gui_tests.GuiSession(work_dir)
-        for test in (test_peak_per_pixel, test_waterfall_view, test_stft_and_curves, test_long_envelope_spectrum,
-                     test_figures, test_exports):
+        for test in (test_peak_per_pixel, test_waterfall_view, test_waterfall_without_gaps, test_stft_and_curves,
+                     test_long_envelope_spectrum, test_figures, test_exports):
             print(f"\n{test.__name__}")
             try:
                 test(runner, gui)

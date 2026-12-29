@@ -4,14 +4,15 @@ Diagnosis rules: which signs of a fault one vibration record of a rotating machi
 Backend only: no Qt, no file reading and no application state.  Units: frequencies in Hz, given and reported shaft
 speed in rpm, orders as multiples of the shaft speed; amplitudes are peak values in the unit of the signal.
 
-"Found" is given only for bearing races.  The rows of the shaft orders name the sign, not the fault, and list its
-possible causes: one sensor cannot tell them apart.  An order that cannot be judged counts as possibly raised.
-The rules and the measurements behind their limits: docs/specs/diagnosis.md.
+"Found" is given only for bearing races, "No sign" only for shaft orders; the other rows say what to check.  The rows
+of the shaft orders name the sign, not the fault, and list its possible causes: one sensor cannot tell them apart.
+An order that cannot be judged counts as possibly raised.  The rules and their measurements: docs/specs/diagnosis.md.
 
 References (keys of docs/references.bib)
 ----------------------------------------
 - [ISO13373-2] 4.2.5: limits from the mean and standard deviation of healthy spectra.
 - [ISO13373-3] Table B.1, [Matsushita2019], [BentlyHatch2002], [Muszynska1995]: the causes of raised orders.
+- [ISO13373-3] Table A.1 steps 4-5, [BentlyHatch2002] pp. 464-469, 524-530: what to check.
 - [Muszynska1995] pp. 243-250: looseness and rub give alike spectra; the orbit and the shaft position differ.
 - [BentlyHatch2002] pp. 388, 471-474, 524-533: the signs of the faults overlap; one speed is a narrow view.
 - [SmithRandall2015]: a ball defect may also give the lines of a race.
@@ -41,14 +42,14 @@ MIN_REVOLUTIONS = 50  # a Hann line is then +-0.04 orders wide, well inside the 
 MAX_SAMPLES = 2**23  # samples, 168 s at 50 kHz: the spectrum of the padded signal has to fit in memory
 
 _UNCONFIRMED = "No clear 1× line: speed not confirmed"
-_ONE_SENSOR = "Cannot be told apart from one sensor's spectrum; needs phase or orbit"
+_CHECK_BEARING = "Check: noise, bearing temperature, the trend against earlier recordings"
 _RACE_ALSO = "race waviness, wear, bad mounting, ball defect"  # [Matsushita2019] pp. 103, 113, [SmithRandall2015]
 _Array = NDArray[np.float64]
 
 
 @dataclass(frozen=True)
 class Finding:
-    """One row of the table; ``result`` is "Found", "Check", "No sign" or "No verdict"."""
+    """One row of the table; ``result`` is "Found" (races), "Check", "No sign" (shaft orders) or "No verdict"."""
 
     fault: str
     result: str
@@ -238,32 +239,32 @@ def _order_finding(row: _OrderRow, raised: Sequence[bool | None], texts: Sequenc
 
 def _unjudged_faults(half: bool | None, half_text: str) -> list[Finding]:
     """Return the rows of the faults that one spectrum cannot name; a 1/2x line is shown, it decides nothing."""
-    line = f"{half_text.capitalize()}; healthy machines show it too. Needs phase or orbit" if half else _ONE_SENSOR
-    return [Finding(fault, "No verdict", text)
-            for fault, text in (("Looseness", line), ("Rub", line), ("Crack", _ONE_SENSOR))]
+    line = f"{half_text.capitalize()}; healthy machines show it too. " if half else ""
+    return [Finding(fault, "No verdict", text) for fault, text in (
+        ("Looseness", f"{line}Check: bolts and foot; amplitude and phase on both sides of each joint"),
+        ("Rub", f"{line}Check: 1× phase over time at constant speed, run-up against run-down, orbit"),
+        ("Crack", ("Check: 1× and 2× amplitude and phase over weeks at the same speed and load, "
+                   "run-down against an earlier run-down")))]
 
 
 def _race_finding(race: str, own: tuple[str, float | None, str], other_race: str, other_score: float | None,
                   speed_confirmed: bool) -> Finding:
     """Judge a race from its line, score and reason; ``other_score`` counts also if shaft harmonics hide its lines."""
     line, score, reason = own
-    sentences = [f"{line}: {reason or f'score {score:.2f}, limit {BEARING_LIMIT:.2f}'}"]
     if score is None or reason:
-        result = "No verdict"
+        result, ending = "No verdict", [_CHECK_BEARING]
     elif score <= BEARING_LIMIT:
-        result = "No sign" if speed_confirmed else "No verdict"
+        result, ending = "No verdict", ["No defect line seen; this does not clear the bearing", _CHECK_BEARING]
     elif other_score is None:
-        result = "Check"
-        sentences += [f"Also: {_RACE_ALSO}", f"The {other_race} cannot be judged"]
+        result, ending = "Check", [f"Also: {_RACE_ALSO}", f"The {other_race} cannot be judged"]
     elif score > other_score:
-        result = "Found" if speed_confirmed else "Check"
-        sentences.append(f"Also: {_RACE_ALSO}")
+        result, ending = "Found" if speed_confirmed else "Check", [f"Also: {_RACE_ALSO}"]
     else:
-        result = "Check"
-        sentences.append(f"Also: {other_race} defect (higher score), {_RACE_ALSO}")
+        result, ending = "Check", [f"Also: {other_race} defect (higher score), {_RACE_ALSO}"]
     if not speed_confirmed:
-        sentences.append(_UNCONFIRMED)
-    return Finding(f"Bearing, {race}", result, ". ".join(sentences))
+        ending.append(_UNCONFIRMED)
+    text = f"{line}: {reason or f'score {score:.2f}, limit {BEARING_LIMIT:.2f}'}"
+    return Finding(f"Bearing, {race}", result, ". ".join([text, *ending]))
 
 
 def _bearing_part(x: _Array, fs: float, entered_hz: float, bearing: Mapping[str, float] | None,
@@ -289,7 +290,7 @@ def _bearing_part(x: _Array, fs: float, entered_hz: float, bearing: Mapping[str,
     ball_text = f"{ball[0]}: {ball[2] or f'score {ball[1]:.2f}'}"
     rows = [_race_finding("outer race", outer, "inner race", inner[1], confirmed),
             _race_finding("inner race", inner, "outer race", outer[1], confirmed),
-            Finding("Bearing, ball", "No verdict", f"{ball_text}. Not reliable enough to judge")]
+            Finding("Bearing, ball", "No verdict", f"{ball_text}. Not reliable enough to judge. {_CHECK_BEARING}")]
     scored = any(score is not None for _, score, _ in (outer, inner, ball))
     note = [f"bearing score from the first {SCORE_SECONDS:g} s"] if scored and first.size < x.size else []
     return rows, _shared_lines(rates, shaft_hz), note

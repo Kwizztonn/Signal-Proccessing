@@ -47,9 +47,14 @@ NO_DATA = "its spectrum is zero or missing around a multiple"
 BASE = {1: 1.0, 2: 0.5, 3: 0.3, 4: 0.2, 5: 0.2, 6: 0.2}  # peak amplitude of each order
 NAMES = ("1: a", "2: b", "3: c", "4: d", "5: e")
 ORDER_ROWS = FIRST, HIGHER = ("1× vibration", "2×-6× vibration")
-OPEN_ROWS = ("Looseness", "Rub", "Crack")
-OPEN_TEXT = "Cannot be told apart from one sensor's spectrum; needs phase or orbit"
-HALF_TEXT = r"Line at 0\.500×, \d+ times its surroundings; healthy machines show it too\. Needs phase or orbit"
+OPEN_TEXTS = {
+    "Looseness": "Check: bolts and foot; amplitude and phase on both sides of each joint",
+    "Rub": "Check: 1× phase over time at constant speed, run-up against run-down, orbit",
+    "Crack": "Check: 1× and 2× amplitude and phase over weeks at the same speed and load, "
+             "run-down against an earlier run-down"}
+HALF_TEXT = r"Line at 0\.500×, \d+ times its surroundings; healthy machines show it too\. "
+BEARING_CHECK = "Check: noise, bearing temperature, the trend against earlier recordings"
+UNSEEN = f"No defect line seen; this does not clear the bearing. {BEARING_CHECK}"
 RACES = ("Bearing, outer race", "Bearing, inner race")
 BALLS_9 = {"n_balls": 9, "d_ball": 7.94, "d_pitch": 39.04, "contact_angle": 0.0}  # mm, degrees
 ON_HARMONICS = {"n_balls": 8, "d_ball": 10.0, "d_pitch": 40.0, "contact_angle": 0.0}  # BPFO 3.00x, BPFI 5.00x
@@ -118,7 +123,7 @@ def test_whitened_envelope_spectrum(runner: TestRunner) -> None:
         dft = np.exp(-2j * np.pi * turns_)
         phases = np.angle(dft[ks] @ x)
         squared = np.abs(dft[:, ks].conj() @ np.exp(1j * phases) / n) ** 2
-        expected = np.abs(dft[:n // 2 + 1] @ squared)
+        expected = np.abs(dft[:n // 2 + 1] @ np.log(squared + 1e-6 * squared.mean()))
         expected[0] = 0.0  # the mean is removed
         tolerance = 1e-9 * expected.max()  # rounding of the sums; the smallest lines have no digits of their own
         for name, signal in (("definition", x), ("1000 times the signal", 1000.0 * x), ("shifted mean", x + 50.0)):
@@ -145,6 +150,18 @@ def test_whitened_envelope_spectrum(runner: TestRunner) -> None:
     plain, _ = line_score(full["freqs"], full["spectrum"], fault_hz, SHAFT_HZ)
     runner.check("impacts under a shaft line 100 times as high", not reason and score > BEARING_LIMIT >= plain,
                  f"score {score:.2f}, without whitening {plain:.2f}")
+    # Five single impacts at random places, each 100 times as high as those of the bearing.
+    x = ringing + 0.15 * rng.standard_normal(t.size)
+    x[rng.integers(0, x.size, 5)] += 100.0 * np.abs(ringing).max()
+    score, reason = line_score(*whitened_envelope_spectrum(x, fs), fault_hz, SHAFT_HZ)
+    spectrum = np.fft.rfft(x - x.mean())
+    spectrum[[0, -1]] = 0.0
+    spectrum[1:-1] /= np.abs(spectrum[1:-1])
+    squared = np.abs(np.fft.ifft(spectrum, x.size)) ** 2  # the same envelope, no logarithm
+    plain, _ = line_score(np.fft.rfftfreq(x.size, 1 / fs), np.abs(np.fft.rfft(squared - squared.mean())), fault_hz,
+                          SHAFT_HZ)
+    runner.check("impacts of a bearing among a few hard ones", not reason and score > BEARING_LIMIT >= plain,
+                 f"score {score:.2f}, without the logarithm {plain:.2f}")
     # 100 records of 50 turns at 25 Hz; both races fit below 500 Hz.
     scores = [line_score(*whitened_envelope_spectrum(np.random.default_rng(seed).standard_normal(2000), 1000.0),
                          order * 25.0, 25.0) for seed in range(100) for order in race_rates(BALLS_9)]
@@ -318,13 +335,13 @@ def test_rows(runner: TestRunner) -> None:
         expected = ["Check" if fault in checked else "No sign" for fault in ORDER_ROWS]
         runner.check(f"raised {orders}", results(d) == expected and d.raised == tuple(k in orders for k in BASE),
                      f"{results(d)}, raised {d.raised}")
-        runner.check(f"raised {orders}: other faults", results(d, OPEN_ROWS) == ["No verdict"] * 3
-                     and {evidence(d, fault) for fault in OPEN_ROWS} == {OPEN_TEXT}, evidence(d, "Rub"))
+        runner.check(f"raised {orders}: other faults", results(d, tuple(OPEN_TEXTS)) == ["No verdict"] * 3
+                     and {fault: evidence(d, fault) for fault in OPEN_TEXTS} == OPEN_TEXTS, evidence(d, "Rub"))
     note = ". Misalignment may raise only 1×, or show in the axial direction"
     runner.check("note of 2×-6×", evidence(d, HIGHER).endswith(note), evidence(d, HIGHER))
     runner.check("no note of 1×", evidence(d, FIRST) == "1× 1, healthy 1, limit 2.18", evidence(d, FIRST))
     faults = [f.fault for f in d.findings]
-    runner.check("eight rows in order", faults == [*RACES, "Bearing, ball", *ORDER_ROWS, *OPEN_ROWS], f"{faults}")
+    runner.check("eight rows in order", faults == [*RACES, "Bearing, ball", *ORDER_ROWS, *OPEN_TEXTS], f"{faults}")
 
     for count, needs, warned in ((0, "Needs healthy recordings", False),
                                  (1, "Needs 3 or more healthy recordings", "1 healthy recording: "),
@@ -410,7 +427,7 @@ def test_unconfirmed_speed(runner: TestRunner) -> None:
                  and evidence(d, RACES[0]).endswith(". " + UNCONFIRMED), evidence(d, RACES[0]))
     d = diagnose(modulated(0.0, 0.0, shaft=0.0), 12000.0, 1800.0, bearing=BALLS_9)
     runner.check("no race lines and no 1×", results(d, RACES) == ["No verdict"] * 2
-                 and evidence(d, RACES[1]).endswith("limit 0.75. " + UNCONFIRMED), evidence(d, RACES[1]))
+                 and evidence(d, RACES[1]).endswith(f"limit 0.70. {UNSEEN}. {UNCONFIRMED}"), evidence(d, RACES[1]))
 
     without = {k: a for k, a in BASE.items() if k != 1}
     d = diagnose(machine(without), 3000.0, 1800.0, healthy=healthy)
@@ -419,7 +436,8 @@ def test_unconfirmed_speed(runner: TestRunner) -> None:
                  f"{results(d)}, raised {d.raised}")
     d = diagnose(machine({**without, 0.5: 0.2}), 3000.0, 1800.0)
     runner.check("a ½× line is shown without 1×", d.half_order_line is True
-                 and re.fullmatch(HALF_TEXT, evidence(d, "Rub")) is not None, evidence(d, "Rub"))
+                 and re.fullmatch(HALF_TEXT + re.escape(OPEN_TEXTS["Rub"]), evidence(d, "Rub")) is not None,
+                 evidence(d, "Rub"))
     d = diagnose(machine(raised(3.0, 1)), 3000.0, 1800.0,
                  healthy={**healthy, "2: b": machine(BASE, fr=29.1, seed=101)})
     runner.check("healthy record without 1×", results(d)[0] == "No verdict" and False not in d.raised
@@ -431,7 +449,7 @@ def test_unconfirmed_speed(runner: TestRunner) -> None:
                  and sum("has no clear 1× line" in w for w in d.warnings) == 5, evidence(d, HIGHER))
     d = diagnose(machine({k: 3 * a for k, a in without.items()}), 3000.0, 1806.0, healthy=healthy)
     runner.check("raised orders count without 1×", d.raised == (None,) + (True,) * 5
-                 and results(d) == ["No verdict", "Check"] and evidence(d, "Rub") == OPEN_TEXT
+                 and results(d) == ["No verdict", "Check"] and evidence(d, "Rub") == OPEN_TEXTS["Rub"]
                  and d.half_order_line is None, f"raised {d.raised}; {evidence(d, HIGHER)}")
     d = diagnose(machine(without), 3000.0, 1800.0, healthy={"1: a": machine(without, seed=1), "2: b": machine(without)})
     reasons = f". {NO_LINE}. No clear 1× line in 1: a, 2: b. Needs 3 or more healthy recordings"
@@ -441,11 +459,14 @@ def test_unconfirmed_speed(runner: TestRunner) -> None:
 def test_measured_speed(runner: TestRunner) -> None:
     print("\nSpeed measured by a sensor")
     entered = "no clear 1× line within 2 % of 1800 rpm; the entered speed is used"
-    for depth, measured, expected in ((0.2, False, "Check"), (0.2, True, "Found"), (0.0, False, "No verdict"),
-                                      (0.0, True, "No sign")):
+    others = "Also: race waviness, wear, bad mounting, ball defect"
+    for depth, measured, expected, ending in ((0.2, False, "Check", f"{others}. {UNCONFIRMED}"),
+                                              (0.2, True, "Found", others),
+                                              (0.0, False, "No verdict", f"{UNSEEN}. {UNCONFIRMED}"),
+                                              (0.0, True, "No verdict", UNSEEN)):
         d = diagnose(modulated(depth, 0.0, shaft=0.0), 12000.0, 1800.0, bearing=BALLS_9, rpm_measured=measured)
         runner.check(f"no 1×, defect {depth}, measured {measured}", results(d, RACES)[0] == expected
-                     and (UNCONFIRMED in evidence(d, RACES[0])) != measured and not d.speed_found
+                     and evidence(d, RACES[0]).endswith(f", limit 0.70. {ending}") and not d.speed_found
                      and d.warnings == (entered.replace("entered", "measured") if measured else entered,),
                      f"{evidence(d, RACES[0])}; {d.warnings}")
         runner.check(f"no 1×, defect {depth}, measured {measured}: order rows", results(d) == ["No verdict"] * 2
@@ -509,11 +530,12 @@ def test_half_order(runner: TestRunner) -> None:
     print("\n½× line")
     d = diagnose(machine({**BASE, 0.5: 0.2}), 3000.0, 1800.0)
     runner.check("line at ½×, no healthy record", d.half_order_line is True
-                 and results(d, OPEN_ROWS) == ["No verdict"] * 3 and evidence(d, "Crack") == OPEN_TEXT
-                 and all(re.fullmatch(HALF_TEXT, evidence(d, fault)) for fault in OPEN_ROWS[:2]), evidence(d, "Rub"))
+                 and results(d, tuple(OPEN_TEXTS)) == ["No verdict"] * 3 and evidence(d, "Crack") == OPEN_TEXTS["Crack"]
+                 and all(re.fullmatch(HALF_TEXT + re.escape(OPEN_TEXTS[fault]), evidence(d, fault))
+                         for fault in ("Looseness", "Rub")), evidence(d, "Rub"))
     d = diagnose(machine(BASE), 3000.0, 1800.0)
     runner.check("no line at ½×", d.half_order_line is False
-                 and {evidence(d, fault) for fault in OPEN_ROWS} == {OPEN_TEXT}, evidence(d, "Rub"))
+                 and {fault: evidence(d, fault) for fault in OPEN_TEXTS} == OPEN_TEXTS, evidence(d, "Rub"))
     for peak, expected in ((0.002, False), (0.013, True)):  # 1.4 and 9 times the median of the noise
         found = [diagnose(machine({**BASE, 0.5: peak}, noise=0.1, seed=seed), 3000.0, 1800.0).half_order_line
                  for seed in range(20)]  # 20 seeds: the noise under the line changes its height
@@ -530,7 +552,7 @@ def test_half_order(runner: TestRunner) -> None:
     orders = {**BASE, 0.5: 0.2}
     d = diagnose(machine(orders, revs=149), 3000.0, 1800.0, healthy=family(revs=149))
     runner.check("149 revolutions", d.half_order_line is None and results(d) == ["No sign"] * 2
-                 and evidence(d, "Rub") == OPEN_TEXT
+                 and evidence(d, "Rub") == OPEN_TEXTS["Rub"]
                  and d.warnings == ("½× line not searched: 149 of 150 revolutions",), f"{d.warnings}")
     d = diagnose(machine(orders, revs=150), 3000.0, 1800.0, healthy=family(revs=150))
     runner.check("150 revolutions", d.half_order_line is True and d.warnings == (), f"{d.warnings}")
@@ -682,7 +704,7 @@ def test_healthy_records_differ(runner: TestRunner) -> None:
 def test_races(runner: TestRunner) -> None:
     print("\nBearing rows on synthetic signals")
     cases = [((0.2, 0.1), [{"Found"}, {"Check"}]), ((0.1, 0.2), [{"Check"}, {"Found"}]),
-             ((0.2, 0.0), [{"Found"}, {"Check", "No sign"}]), ((0.0, 0.0), [{"No sign"}, {"No sign"}])]
+             ((0.2, 0.0), [{"Found"}, {"Check", "No verdict"}]), ((0.0, 0.0), [{"No verdict"}, {"No verdict"}])]
     for depths, expected in cases:
         d = diagnose(modulated(*depths), 12000.0, 1800.0, bearing=BALLS_9)
         rows = results(d, (*RACES, "Bearing, ball"))
@@ -702,7 +724,8 @@ def test_races(runner: TestRunner) -> None:
                  and "half the sampling rate" in evidence(d, RACES[1])
                  and "inner race cannot be judged" in evidence(d, RACES[0]), evidence(d, RACES[0]))
     d = diagnose(np.r_[modulated(0.0, 0.0), modulated(0.2, 0.0)], 12000.0, 1800.0, bearing=BALLS_9)
-    runner.check("only the first 10 s are scored", results(d, RACES)[0] == "No sign", evidence(d, RACES[0]))
+    runner.check("only the first 10 s are scored", results(d, RACES)[0] == "No verdict"
+                 and evidence(d, RACES[0]).endswith(UNSEEN), evidence(d, RACES[0]))
     single, burst = [], []
     phase = 1001.41 / 60 * np.arange(180000) / 6000.0  # 30 s; the nearest grid frequency is 0.01 Hz off
     since = (phase % 1.0) / (1001.41 / 60)  # time since the last turn [s]
@@ -720,7 +743,7 @@ def test_races(runner: TestRunner) -> None:
                   "contact_angle": 0.0}
         d = diagnose(modulated(*depths, bearing=hidden), 12000.0, 1800.0, bearing=hidden)
         runner.check(f"hidden inner race, depths {depths}", results(d, RACES) == [expected, "No verdict"]
-                     and evidence(d, RACES[1]).endswith(HIDDEN)
+                     and evidence(d, RACES[1]).endswith(f"{HIDDEN}. {BEARING_CHECK}")
                      and ("inner race defect (higher score)" in evidence(d, RACES[0])) == (expected == "Check"),
                      f"{evidence(d, RACES[0])}; {evidence(d, RACES[1])}")
 
@@ -738,42 +761,44 @@ def test_noise_free(runner: TestRunner) -> None:
              ("29.5 Hz, 16 bits", 29.5, np.round(32768 * cosines(29.5, 1)) / 32768),
              ("30 Hz with 1×-6×, 16 bits", 30.0, np.round(8192 * cosines(30.0, *BASE)) / 8192),
              ("30 Hz repeated exactly", 30.0, np.tile(cosines(30.0, 1)[:400], 600))]
-    missing = "its spectrum is zero or missing around a multiple"
+    missing = f"{NO_DATA}. {BEARING_CHECK}"
     for name, hz, x in cases:
         d = diagnose(x, 12000.0, 60 * hz, bearing=BALLS_9)
         runner.check(name, d.speed_found and results(d, RACES) == ["No verdict"] * 2
                      and all(evidence(d, race).endswith(missing) for race in RACES), evidence(d, RACES[0]))
     # The median line is 0.005 of the noise here: 5e-11 and 5e-13 of the highest line, on both sides of ``ROUNDING``.
-    for level, expected in ((1e-8, "No sign"), (1e-10, "No verdict")):
+    for level, ending in ((1e-8, UNSEEN), (1e-10, missing)):
         x = cosines(30.0, 1) + level * np.random.default_rng(0).standard_normal(t.size)
         d = diagnose(x, 12000.0, 1800.0, bearing=BALLS_9)
-        runner.check(f"a cosine with noise of {level:g}", results(d, RACES) == [expected] * 2, evidence(d, RACES[0]))
+        runner.check(f"a cosine with noise of {level:g}", results(d, RACES) == ["No verdict"] * 2
+                     and all(evidence(d, race).endswith(ending) for race in RACES), evidence(d, RACES[0]))
 
 
 def test_race_rules(runner: TestRunner) -> None:
     print("\nBearing rows from given scores")
     others = "race waviness, wear, bad mounting, ball defect"
-    ball = "2×BSF 141.4 Hz: score 0.35. Not reliable enough to judge"
-    off = "a multiple lies on a shaft harmonic"
+    unreliable = f"Not reliable enough to judge. {BEARING_CHECK}"
+    ball = f"2×BSF 141.4 Hz: score 0.35. {unreliable}"
+    off, hidden = "a multiple lies on a shaft harmonic", f"{HIDDEN}. {BEARING_CHECK}"
     cases = [  # scores of outer race, inner race and ball; expected results and texts
-        ((2.28, ""), (0.31, ""), (0.35, ""), "Found", f"score 2.28, limit 0.75. Also: {others}",
-         "No sign", "score 0.31, limit 0.75", ball),
+        ((2.28, ""), (0.31, ""), (0.35, ""), "Found", f"score 2.28, limit 0.70. Also: {others}",
+         "No verdict", f"score 0.31, limit 0.70. {UNSEEN}", ball),
         ((0.90, ""), (1.20, ""), (0.35, ""), "Check",
-         f"score 0.90, limit 0.75. Also: inner race defect (higher score), {others}",
-         "Found", f"score 1.20, limit 0.75. Also: {others}", ball),
-        ((1.20, ""), (0.90, ""), (None, off), "Found", f"score 1.20, limit 0.75. Also: {others}", "Check",
-         f"score 0.90, limit 0.75. Also: outer race defect (higher score), {others}",
-         f"2×BSF 141.4 Hz: {off}. Not reliable enough to judge"),
-        ((None, NO_DATA), (1.20, ""), (0.35, ""), "No verdict", NO_DATA, "Check",
-         f"score 1.20, limit 0.75. Also: {others}. The outer race cannot be judged", ball),
+         f"score 0.90, limit 0.70. Also: inner race defect (higher score), {others}",
+         "Found", f"score 1.20, limit 0.70. Also: {others}", ball),
+        ((1.20, ""), (0.90, ""), (None, off), "Found", f"score 1.20, limit 0.70. Also: {others}", "Check",
+         f"score 0.90, limit 0.70. Also: outer race defect (higher score), {others}",
+         f"2×BSF 141.4 Hz: {off}. {unreliable}"),
+        ((None, NO_DATA), (1.20, ""), (0.35, ""), "No verdict", f"{NO_DATA}. {BEARING_CHECK}", "Check",
+         f"score 1.20, limit 0.70. Also: {others}. The outer race cannot be judged", ball),
         ((1.00, ""), (1.20, HIDDEN), (0.35, ""), "Check",
-         f"score 1.00, limit 0.75. Also: inner race defect (higher score), {others}", "No verdict", HIDDEN, ball),
-        ((1.20, HIDDEN), (1.00, ""), (0.35, ""), "No verdict", HIDDEN, "Check",
-         f"score 1.00, limit 0.75. Also: outer race defect (higher score), {others}", ball),
-        ((1.00, ""), (0.90, HIDDEN), (1.10, HIDDEN), "Found", f"score 1.00, limit 0.75. Also: {others}",
-         "No verdict", HIDDEN, f"2×BSF 141.4 Hz: {HIDDEN}. Not reliable enough to judge"),
-        ((0.75, ""), (0.10, ""), (0.35, ""), "No sign", "score 0.75, limit 0.75", "No sign", "score 0.10, limit 0.75",
-         ball),
+         f"score 1.00, limit 0.70. Also: inner race defect (higher score), {others}", "No verdict", hidden, ball),
+        ((1.20, HIDDEN), (1.00, ""), (0.35, ""), "No verdict", hidden, "Check",
+         f"score 1.00, limit 0.70. Also: outer race defect (higher score), {others}", ball),
+        ((1.00, ""), (0.90, HIDDEN), (1.10, HIDDEN), "Found", f"score 1.00, limit 0.70. Also: {others}",
+         "No verdict", hidden, f"2×BSF 141.4 Hz: {HIDDEN}. {unreliable}"),
+        ((0.70, ""), (0.10, ""), (0.35, ""), "No verdict", f"score 0.70, limit 0.70. {UNSEEN}",
+         "No verdict", f"score 0.10, limit 0.70. {UNSEEN}", ball),
     ]
     x = machine(BASE)
     for outer, inner, ball_score, outer_result, outer_text, inner_result, inner_text, ball_text in cases:
@@ -791,7 +816,7 @@ def test_no_score(runner: TestRunner) -> None:
     print("\nBearing rows without a score")
     d = diagnose(machine(raised(3.0, 1), revs=60, fs=2000.0), 2000.0, 1800.0, bearing=BALLS_9,
                  healthy=family(revs=60, fs=2000.0))
-    runner.check("60 revolutions are enough for a score", results(d, RACES) == ["No sign"] * 2
+    runner.check("60 revolutions are enough for a score", results(d, RACES) == ["No verdict"] * 2
                  and all(": score 0." in evidence(d, race) for race in RACES) and results(d)[0] == "Check",
                  evidence(d, RACES[0]))
     d = diagnose(machine({1: 1.0}, revs=360, fs=500.0), 500.0, 1800.0, bearing=BALLS_9)  # 12 s

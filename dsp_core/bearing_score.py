@@ -1,5 +1,5 @@
 """
-Bearing fault score on an envelope spectrum.
+Bearing fault score on the spectrum of the logarithm of the squared envelope.
 
 Backend only: no Qt, no file reading and no application state.
 
@@ -14,6 +14,11 @@ References (keys of docs/references.bib)
   (envelope lines at the fault frequencies, shifted by slip; method 2 is the prewhitening).
 - [Borghesani2013a] doi:10.1016/j.ymssp.2012.11.001 proposed the prewhitening for bearings.  The paper was not
   read; the method is taken from [SmithRandall2015].
+- [Borghesani2016] doi:10.1016/j.ymssp.2015.08.014 and [Borghesani2017] doi:10.1016/j.ymssp.2016.12.033 proposed the
+  logarithm of the envelope.  Neither paper was read.
+- [Antoni2019] J. Antoni and P. Borghesani, "A statistical methodology for the design of condition indicators",
+  Mech. Syst. Signal Process. 114, 2019, 290-327, doi:10.1016/j.ymssp.2018.05.012 (Eq. 42-43: the logarithm of the
+  envelope is the limit of the best indicator for very impulsive signals).
 - One slip common to the three harmonics, the limit and the record length were
   measured in this repository: docs/specs/diagnosis.md.
 """
@@ -27,6 +32,7 @@ from scipy import fft
 __all__ = [
     "BEARING_LIMIT",
     "HALF_WIDTH",
+    "LOG_FLOOR",
     "SCORE_SECONDS",
     "SLIP",
     "line_score",
@@ -34,7 +40,8 @@ __all__ = [
 ]
 
 SLIP = 0.015  # fraction of the fault frequency: rolling elements slip, real lines sit up to ~1-2 % off
-BEARING_LIMIT = 0.75  # log10 ratio: highest healthy score of the tuning records, 0.731, rounded up to 0.05
+BEARING_LIMIT = 0.70  # log10 ratio: highest healthy score of the tuning records, 0.690, rounded up to 0.05
+LOG_FLOOR = 1e-6  # fraction of the mean squared envelope: keeps the logarithm finite where the envelope is 0
 SCORE_SECONDS = 10.0  # s: the score grows with the record length, so the limit holds only up to this
 ROUNDING = 1e-12  # median line / highest line: below 1e-16 without noise, above 1e-4 in recordings
 HALF_WIDTH = 0.01  # fraction of the shaft speed: half width skipped beside shaft harmonics, at least 2 frequency steps
@@ -42,10 +49,12 @@ HALF_WIDTH = 0.01  # fraction of the shaft speed: half width skipped beside shaf
 
 def whitened_envelope_spectrum(x: NDArray[np.float64], fs: float) -> tuple[NDArray[np.float64], NDArray[np.float64]]:
     """
-    Return the squared envelope spectrum of the cepstrum-prewhitened signal, full band [SmithRandall2015] method 2.
+    Return the spectrum of the log squared envelope of the cepstrum-prewhitened signal, full band.
 
     Every line of the spectrum is divided by its own magnitude, which leaves only the phases: a strong shaft or gear
-    line then weighs no more than any other.  First proposed by [Borghesani2013a].
+    line then weighs no more than any other ([SmithRandall2015] method 2, first proposed by [Borghesani2013a]).
+    The logarithm keeps a few hard impacts of another source from outweighing the many of a bearing [Borghesani2016],
+    [Borghesani2017], [Antoni2019].
 
     Parameters
     ----------
@@ -67,8 +76,9 @@ def whitened_envelope_spectrum(x: NDArray[np.float64], fs: float) -> tuple[NDArr
     white[0] = 0  # rounding noise of the removed mean
     if x.size % 2 == 0:
         white[-1] = 0  # the line at half the rate has no phase
-    envelope = np.abs(fft.ifft(white, x.size)) ** 2  # without negative frequencies the signal is analytic
-    return freqs, np.abs(fft.rfft(envelope - envelope.mean()))
+    squared = np.abs(fft.ifft(white, x.size)) ** 2  # without negative frequencies the signal is analytic
+    log_envelope = np.log(squared + LOG_FLOOR * squared.mean())
+    return freqs, np.abs(fft.rfft(log_envelope - log_envelope.mean()))
 
 
 def line_score(freqs: NDArray[np.float64], spectrum: NDArray[np.float64], fault_hz: float,

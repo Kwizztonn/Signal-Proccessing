@@ -1,7 +1,8 @@
 # Teşhis sekmesi (Diagnosis)
 
 Durum: sınav yapıldı, 1, 3, 5, 10, 11 ve 12 tutmadı ("Sonuçlar"). Kural bu yüzden değişiyor: "İkinci kural" bölümünü Burak 2026-12-29'da
-onayladı ve aynı gün kodlandı: "Ekranda ne görünür", "Kurallar" ve "Bilinen sınırlar" yeni kuralı anlatır, yeni sınav henüz yapılmadı.
+onayladı ve aynı gün kodlandı. Yeni sınavda 15 tutmadı; Burak aynı gün "Üçüncü kural" bölümünü onayladı, o da kodlandı. "Ekranda ne görünür",
+"Kurallar" ve "Bilinen sınırlar" üçüncü kuralı anlatır; üçüncü sınav henüz yapılmadı.
 "Onaydan sonra değişenler"den "Kod denetiminden sonra değişenler"e kadarki bölümler, 1-13. ölçütler ve "Sonuçlar" ilk kuralla yazıldı. 2026-12-27'de yağ girdabı satırı çıkarılarak onaylandı; aynı gün planı yazarken bulunanlarla düzeltildi ("Onaydan
 sonra değişenler"). Plan incelemesinden ve Bently ve Hatch 2002'den gelen beş değişiklik 2026-12-28'de onaylandı.
 Kural kodunun denetimi beş kuralı daha değiştirdi ("Kod denetiminden sonra değişenler"); Burak bunları ve 4. ölçütün ek denetimindeki
@@ -22,17 +23,17 @@ sekmelerdeki gibi Plot View'da açılır ve dışa aktarılır. Örnek (sayılar
 
 | Fault | Result | Evidence |
 |---|---|---|
-| Bearing, outer race | Found | BPFO 107.3 Hz: score 1.12, limit 0.75. Also: race waviness, wear, ... |
-| Bearing, inner race | No sign | BPFI 162.1 Hz: score 0.31, limit 0.75 |
-| Bearing, ball | No verdict | 2×BSF 141.4 Hz: score 0.35. Not reliable enough to judge |
+| Bearing, outer race | Found | BPFO 107.3 Hz: score 1.12, limit 0.70. Also: race waviness, wear, ... |
+| Bearing, inner race | No verdict | BPFI 162.1 Hz: score 0.31, limit 0.70. No defect line seen; this does not clear the bearing. Check: noise, bearing temperature, the trend against earlier recordings |
+| Bearing, ball | No verdict | 2×BSF 141.4 Hz: score 0.35. Not reliable enough to judge. Check: noise, bearing temperature, the trend against earlier recordings |
 | 1× vibration | Check | 1× 0.42 g (peak), healthy 0.18, limit 0.36. Possible causes: unbalance, looseness, misalignment, bow, rub, ... |
 | 2×-6× vibration | No sign | 2× 0.05 g (peak), healthy 0.05, limit 0.10; 3× ...; 6× .... Misalignment may raise only 1×, or show in the axial direction |
-| Looseness | No verdict | Line at 0.500×, 9 times its surroundings; healthy machines show it too. Needs phase or orbit |
-| Rub | No verdict | Line at 0.500×, 9 times its surroundings; healthy machines show it too. Needs phase or orbit |
-| Crack | No verdict | Cannot be told apart from one sensor's spectrum; needs phase or orbit |
+| Looseness | No verdict | Line at 0.500×, 9 times its surroundings; healthy machines show it too. Check: bolts and foot; amplitude and phase on both sides of each joint |
+| Rub | No verdict | Line at 0.500×, 9 times its surroundings; healthy machines show it too. Check: 1× phase over time at constant speed, run-up against run-down, orbit |
+| Crack | No verdict | Check: 1× and 2× amplitude and phase over weeks at the same speed and load, run-down against an earlier run-down |
 
-Sonuçlar: `Found` (yalnız rulman), `Check` (iz var, nedeni tek değil), `No sign` (bu sensörde iz yok; arıza yok
-demek değildir), `No verdict` (bu girdiyle karar verilemez, nedeni yazar).
+Sonuçlar: `Found` (yalnız rulman), `Check` (iz var, nedeni tek değil), `No sign` (yalnız iki mertebe satırı: genlik
+artmadı; arıza yok demek değildir), `No verdict` (karar verilemez; nedeni, arıza satırlarında neyin kontrol edileceği yazar).
 
 ## Girdiler
 
@@ -53,11 +54,11 @@ genlikler karşılaştırılan ortak boyun, ½× bütün kaydın devrini.
 
 | Satır | Kural |
 |---|---|
-| Rulman, dış/iç bilezik | Önbeyazlatılmış sinyalin bütün bandındaki kare zarf spektrumunda BPFO/BPFI'nin ilk üç katının puanı (log10 çizgi / çevre medyanı, ortalama) 0,75 sınırını geçer ve iki bilezik arasında en yükseğidir → `Found`. Üç kat aynı kayma oranında aranır; kaydın en çok ilk 10 s'si kullanılır. Sınırı geçip öbüründen düşük kalan bilezik `Check` olur; öbür bileziğin puanı hesaplanamıyorsa veya devir doğrulanmadıysa da en çok `Check` |
-| Rulman, bilye | 2×BSF puanı yalnız gösterilir, `No verdict`: CWRU'da 12 bilye arızasının hiçbiri bulunamadı, 3'ü iç bilezik gibi göründü; bilye arızası BPFO/BPFI çizgisi de verebilir (Smith ve Randall 2015) |
+| Rulman, dış/iç bilezik | Önbeyazlatılmış sinyalin bütün bandındaki kare zarfın logaritmasının spektrumunda BPFO/BPFI'nin ilk üç katının puanı (log10 çizgi / çevre medyanı, ortalama) 0,70 sınırını geçer ve iki bilezik arasında en yükseğidir → `Found`. Üç kat aynı kayma oranında aranır; kaydın en çok ilk 10 s'si kullanılır. Sınırı geçip öbüründen düşük kalan bilezik `Check` olur; öbür bileziğin puanı hesaplanamıyorsa veya devir doğrulanmadıysa da en çok `Check`. Sınırın altında, devir doğrulanmış olsa da `No verdict`: "No defect line seen; this does not clear the bearing" ve kontrol cümlesi. Çizgiye bakılamadıysa (mil katı, fs/2 ...) nedeni ve yalnız kontrol cümlesi |
+| Rulman, bilye | 2×BSF puanı yalnız gösterilir, `No verdict`: CWRU'da 12 bilye arızasının hiçbiri bulunamadı, 3'ü iç bilezik gibi göründü; bilye arızası BPFO/BPFI çizgisi de verebilir (Smith ve Randall 2015). Aynı kontrol cümlesi yazar |
 | 1× titreşimi | 1× sağlam kayda göre arttı → `Check`. "Possible causes": unbalance, looseness, misalignment, bow, rub, crack, coupling fault, loose rotating part, weak foundation, load, resonance, electrical (motor or mains), nearby machine |
 | 2×-6× titreşimi | 2× arttı ya da 3×-6×'in en az ikisi arttı → `Check`. "Possible causes": misalignment, looseness, unbalance, rub, bearing defect, crack, bow, coupling fault, pipe strain or soft foot, blade pass, gear error, load, resonance, electrical (motor or mains), another shaft. `No sign` yanında "Misalignment may raise only 1×, or show in the axial direction" yazar |
-| Gevşeklik, sürtme, çatlak | Her zaman `No verdict`: "Cannot be told apart from one sensor's spectrum; needs phase or orbit". ½× çizgisi varsa gevşeklik ve sürtme satırına yüksekliğiyle yazılır, sonucu değiştirmez |
+| Gevşeklik, sürtme, çatlak | Her zaman `No verdict`; her satır kendi kontrol cümlesini yazar ("Üçüncü kural"). ½× çizgisi varsa gevşeklik ve sürtme satırının başına yüksekliğiyle yazılır, sonucu değiştirmez |
 
 - **"Arttı" ne demek.** N sağlam kaydın genlik logaritmasından tek yanlı %99 öngörü sınırı:
   ortalama + t(0,99; N-1) · s · √(1 + 1/N). Kayıt hem bu sınırı hem de sağlam ortalamanın 2,0 katını geçmelidir.
@@ -196,25 +197,23 @@ Aşağıdakiler tasarımın boşluklarıydı. Sınav kayıtlarına bakılmadı; 
 ## Bilinen sınırlar
 
 `tests/real_data_validation.py`'nin kayıtları önbeyazlatılmış spektrumla ayrıca puanlandı (betiğin kendisi yalnız kurtogram ve tam bant
-sonuçlarını yazar): 14 iç bilezik sinyalinin 13'ünde iç bilezik yüksek puanlı çıktı, 1'inde (Torino) hiçbir
-bilezik sınırı geçmedi; 4 dış bilezik kaydının hepsi doğru. Bu 18 sinyalin 3'ünde öbür bilezik de sınırı geçiyor; bu yüzden ekranda ikincisi
+sonuçlarını yazar): 14 iç bilezik sinyalinin 11'inde iç bilezik sınırı geçti ve yüksek puanlı çıktı, 3'ünde (Torino) hiçbir
+bilezik sınırı geçmedi; 4 dış bilezik kaydının hepsi doğru. Bu 18 sinyalin 5'inde öbür bilezik de sınırı geçiyor; bu yüzden ekranda ikincisi
 `Check` yazar. Geniş kümeler "Görülmüş kayıtlarda ne veriyor" bölümünde.
 
-Yapay sinyalde ölçülen ve kural eklenmeyen durumlar (yeni puanla, 2026-12-29):
+Yapay sinyalde ölçülen ve kural eklenmeyen durumlar (üçüncü kuralın puanıyla, 2026-12-29):
 
-- İlk 10 s içindeki tek bir güçlü vuruş (kapı, çekiç) arızayı gizleyebilir: rulman darbesinin 10 katı bir vuruş `Found`'u `No sign` yaptı, 2 katı
-  yapmadı. Tek örneklik sıçramada 10 standart sapma `Found`'u bozmadı (puan 1,5-1,7'den 0,8-0,9'a), 100 standart sapma `No sign` verdi. Kayıt
-  vuruşsuz bir aralıktan kırpılmalıdır.
-- Turda bir, hep aynı biçimde vuran darbe gürültüden çok güçlüyse, çizgileri mil katlarına yakın sağlam rulman devir sabitken ve tam
-  bilinirken de `Found` olabilir: 6309, 30 s, 100 makine. Darbe 1× kadar (gürültünün 20 katı): 2'si sınırı geçti, 1'i `Found`. 1×'in 4 katı
-  (gürültünün 80 katı): 48'i ve 37'si; **eski puanda aynı sinyallerle 43 ve 21'di, burada yeni puan daha kötü.** Aynı darbede gürültü 4 kat artınca 8 ve 3,
-  20 kat artınca 0. Darbe her turda aynı biçimde değil de gürültü patlamasıysa hiçbiri geçmedi.
-- Devir ilk 10 s'nin içinde %0,33 değişir ve milde turda bir, 1× kadar güçlü darbe varsa aynı rulmanda 8 denemenin 8'i sınırı geçti, hepsi `Check`
-  kaldı; %0,08, %0,17 ve %0,25'te hiçbiri. Onda biri kadar darbede %0,5'e kadar hiçbiri (30 Hz mil).
+- İlk 10 s içindeki tek bir vuruş (kapı, çekiç) arızayı artık kolay gizlemez: tek örneklik sıçramada 10 000 standart sapmaya, 900 Hz'te çınlayan vuruşta
+  rulman darbesinin 1000 katına kadar 8 denemenin 8'i `Found` kaldı (puan 1,3-1,7); 10 000 katta hepsi `Check`. Birkaç vuruş üst üste gelince gizleyebilir:
+  4 s'lik kayıtta 5 vuruş rulmanla aynı biçimde çınlayınca 30 katta puan 0,75-0,84, 100 katta 0,46-0,74. Kayıt yine de vuruşsuz bir aralıktan kırpılmalıdır.
+- Turda bir, hep aynı biçimde vuran darbe, çizgileri mil katlarına yakın sağlam rulmanda (6309, 30 s, 100 makine, sabit devir) 1×'in 1 ve 4 katıyken
+  (gürültünün 20 ve 80 katı) sınırı hiç geçmedi; 16 katında 1'i, 64 katında 4'ü geçti, hepsi `Check`. Gürültü patlaması biçimindeki darbede (1 ve 4 kat) hiçbiri.
+- **Devir ilk 10 s'nin içinde değişir ve milde turda bir darbe varsa aynı sağlam rulman `Found` olabilir** (30 Hz mil, 8'er deneme, darbe 1×'in 1 ve 4 katı):
+  %0,33'e kadar hiçbiri (yalnız 1 kat denendi); %0,5'te 6-8'i sınırı geçti, hepsi `Check`; %0,7'de 1-8'i, %1'de 8'i `Found`. Onda biri kadar darbede %0,5'e kadar hiçbiri.
 - İki turda bir vuran sürtme zarfta (k+½)× çizgileri bırakır. Üç katından biri bunlara denk gelen rulmanlarda (3,17×, 3,83×, 4,17×, 5,83×; 20'şer
-  deneme, darbe gürültünün 3 ve 20 katı) hiçbir deneme sınırı geçmedi; eski puanda 80 denemenin 6'sı geçiyordu.
-- Önbeyazlatma tam periyotlu her şeyi bastırır, kaymasız rulman darbesini de: darbe aralığı hiç oynamayan yapay sinyalde puan 0,2-0,3, %0,2 oynamada
-  1,1-1,2. Gerçek rulman kayar; kaymasız üretilmiş bir sinyalle sınama yanıltır. Hiç gürültüsü olmayan periyodik (hesaplanmış) sinyalde rulman
+  deneme, darbe gürültünün 3, 20 ve 80 katı) hiçbir deneme sınırı geçmedi.
+- Önbeyazlatma tam periyotlu her şeyi bastırır, kaymasız rulman darbesini de: darbe aralığı hiç oynamayan yapay sinyalde puan 0,2-0,4, %0,2 oynamada
+  yaklaşık 1,0. Gerçek rulman kayar; kaymasız üretilmiş bir sinyalle sınama yanıltır. Hiç gürültüsü olmayan periyodik (hesaplanmış) sinyalde rulman
   satırları `No verdict` olur: "its spectrum is zero or missing around a multiple".
 - Karşılaştırılan sürenin içinde yavaşça değişen devir sınanan kaydın çizgilerini yayar, tepeler alçalır ve ekranda uyarı çıkmaz. Bütün
   mertebeler 3 kat artmışken 60 s'de %0,3 değişim (1800 rpm'de 5 rpm): 1× satırı `Check`, 2×-6× satırı `No sign`; 60 s'de %0,2: iki satır da
@@ -550,6 +549,26 @@ Görülmüş kayıtlarda (29 yöntem denendi, en iyisi seçildi: **bu bir kanıt
 - Dokuz rulman (KA15, KA22, KA30, KI03, KI05, KI07, KI08, KI14, KI17) hiçbir yöntemde görünmüyor; başka çalışmalar da çoğunda çizgi bulamıyor
   (doi:10.5281/zenodo.24003347). Paderborn'da daha fazla ayar yapılmaz.
 - Kayıt boyu: 4 s'de 12 / 22, 2 s'de 8 / 22, 1 s'de 0 / 22. Devir %3 yanlışsa sonuç güvenilmez.
+
+### Gerileme denetimi (2026-12-29)
+
+`tests/diagnosis_real_data_validation.py` ve `tests/diagnosis_second_exam.py`, üçüncü kuralın koduyla, ölçütler ve sınırları değişmeden. Kayıtların hepsi görülmüştür;
+kanıt sayılmaz. Yalnız rulman puanına bağlı satırlar değişti: 4, 5, 7, 8, 11, 12, 13 ve Brito tablosu ikinci kuraldakiyle aynı.
+
+| Ölçüt | İstenen | İkinci kural | Üçüncü kural | |
+|---|---|---|---|---|
+| 1. Torino sağlam, `Found` | ≤ 1 / 24 | 0 | 0; sınır bu kayıtlardan alındı | tutuyor |
+| 2. Torino iç bilezik: iç / dış `Found` | ≥ 12 / ≤ 1 | 12 / 0 | **10** / 0 (24 sinyalde) | **tutmuyor** |
+| 3. Pompa, arızalı bilezik, girilen devir | ≥ 9 / 17 | 4 | 5; hiçbirinde öbür bilezik | **tutmuyor** |
+| 3. Aynısı, devir ölçülmüş sayılırsa | yalnız rapor | 14; 3'ünde öbür bilezik | 14; 3'ünde öbür bilezik ("bpfo 1") | |
+| 3. Pompa sağlam parçalar | ≤ %5 | 0 / 533 | 0 / 533 | tutuyor |
+| 14. Paderborn sağlam | ≤ 24 / 480 | 0 | 0 | tutuyor |
+| 15. Paderborn doğru bilezik | ≥ 11 / 22 rulman | 4 (354 kayıt) | 12 (863 / 1760 kayıt) | görülmüş veri; sınavda tutmadı |
+| 16. Paderborn yanlış bilezik | ≤ 2 / 22 rulman | 0 | 0 | tutuyor |
+| 17-19. MaFaulDa | | 188 / 188; 56 / 99; 1 ve 0 / 18 | aynı | tutuyor |
+
+- **2 neden tutmuyor.** Yukarıdaki 17 / 34, ayar verisindeki 10 sinyali de sayar: onlarda 7, ölçütün saydığı 24 sinyalde 10. İkinci kuralda 21, 9 + 12 idi. Geçme
+  sınırı değiştirilmedi ve `KNOWN MISS` diye işaretlenmedi: test bu ölçütte kalır, betik hata koduyla biter. Ne yapılacağına Burak karar verir.
 
 ### Üçüncü sınavın ölçütleri
 

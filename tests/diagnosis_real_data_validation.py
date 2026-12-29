@@ -2,10 +2,11 @@
 diagnosis_real_data_validation.py
 ─────────────────────────────────────────────────────────────────────────────
 Regression check of ``dsp_core.diagnostic_rules`` on the published recordings of
-the first exam.  The first rules missed criteria on them, and the second ones
-were chosen with their help, so nothing here is evidence for the rules.  The
-evidence is ``diagnosis_second_exam.py``, on recordings that were not used
-before; ``diagnosis_validation.py`` (made signals) is the general sanity check.
+the first exam.  The first rules missed criteria on them, and the later ones
+were chosen with their help, so nothing here is evidence for the rules.
+``diagnosis_second_exam.py`` repeats the recordings of the second exam and is a
+regression check too; ``diagnosis_validation.py`` (made signals) is the general
+sanity check.
 
 The number in the name of a check is the number of the criterion in
 docs/specs/diagnosis.md, "Geçme ölçütleri".  The pass marks are the ones written
@@ -39,6 +40,11 @@ HOW THE RESULTS ARE COUNTED
   mean of its 14 parts; a healthy test is judged without its own reference.  One
   of the four sensors with Check is enough.  The counts are compared with the table
   in the specification exactly: they are no criterion.
+
+FAILS SINCE THE THIRD RULE
+--------------------------
+- 2, inner race: 10 of 24 Found, at least 12 needed; the second rule found 12.
+  Not decided yet, so it is no KNOWN MISS and the exit code is 1.
 
 KNOWN MISSES
 ------------

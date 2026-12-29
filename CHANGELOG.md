@@ -20,6 +20,18 @@
   bearings and the unseen part of MaFaulDa. Written before their signals were analysed. Source `Lessmeier2016`.
   Run once: 14 and 16-19 passed, 15 failed (the damaged race was found in 4 of 22 bearings, 11 were required). See `docs/specs/diagnosis.md`.
   An archive that `bsdtar` cannot unpack stops the exam and is not counted as lost records; all archives are tried before the first is judged.
+- Third diagnosis rule (not in the interface yet), decided by Burak after the second exam (`docs/specs/diagnosis.md`, "Üçüncü kural"):
+  - The bearing score comes from the spectrum of the logarithm of the squared envelope, no longer from the squared envelope itself; its limit is
+    0.70, was 0.75. A few hard impacts that are not from the bearing no longer hide a defect.
+  - A race below the limit gives `No verdict`, was `No sign`, and says that this does not clear the bearing. `No sign` remains only for the two
+    order rows.
+  - The rows of the bearing, Looseness, Rub and Crack say what to check, instead of "needs phase or orbit".
+  - `tests/diagnosis_second_exam.py` is now only a regression check, because the rule was chosen by looking at its recordings. Pass marks are
+    unchanged there and in `tests/diagnosis_real_data_validation.py`.
+  - Criterion 2 of the first exam misses with this rule: the damaged race is found in 10 of 24 Torino signals, 12 are required, the second rule
+    found 12. The check fails and the script ends with exit code 1.
+  - Tests that expected the old limit, the squared envelope or `No sign` for a race now expect the new rule. Sources `Borghesani2016`,
+    `Borghesani2017`, `Antoni2019`.
 - In both diagnosis suites a failed self-check now ends the run (exit code 1) before a recording is opened.
 - `tests/diagnosis_real_data_validation.py` is now only a regression check, because the new rules were chosen with its recordings. Pass marks are
   unchanged. Changed or removed there:

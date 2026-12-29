@@ -1,12 +1,15 @@
 """
 diagnosis_second_exam.py
 ─────────────────────────────────────────────────────────────────────────────
-Acceptance checks of the second rule of ``dsp_core.diagnostic_rules`` on published recordings that were not used
-before.  ``diagnosis_real_data_validation.py`` repeats the recordings of the first exam and is only a regression check.
+Regression check of ``dsp_core.diagnostic_rules`` on the published recordings of the second exam.
 
-The criteria 14-19 and their pass marks (docs/specs/diagnosis.md, "Yeni sınavın ölçütleri") and this script were
-written before any of the judged signals was analysed; only the mains line and the tachometer of nine healthy MaFaulDa
-records had been looked at.  The exam is run once; a pass mark is never changed afterwards.
+The exam was run once, on 2026-12-29 with the second rule; its result stands in docs/specs/diagnosis.md, "Yeni sınavın
+sonuçları", and criterion 15 missed there.  Today's numbers of this file are no evidence, because the third rule was
+chosen by looking at these records.
+
+The criteria 14-19 and their pass marks ("Yeni sınavın ölçütleri") and this script were written before any of the judged
+signals was analysed; only the mains line and the tachometer of nine healthy MaFaulDa records had been looked at.  The
+pass marks have not been changed.
 A rehearsal used a bearing with damage on both races, which is not judged here, and healthy MaFaulDa records of the
 first exam.
 
@@ -371,7 +374,7 @@ def quiet(function: Callable[..., object], *args: object) -> tuple[object, str]:
     return result, printed.getvalue()
 
 
-def made_race(outer: str = "No sign", inner: str = "No sign", speed_found: bool = True) -> Diagnosis:
+def made_race(outer: str = "No verdict", inner: str = "No verdict", speed_found: bool = True) -> Diagnosis:
     """Return a diagnosis that holds only the two races."""
     return Diagnosis((Finding(OUTER, outer, ""), Finding(INNER, inner, "")), 1500.0, speed_found, (), (), None, ())
 
@@ -707,4 +710,4 @@ def test_made_zip(runner: TestRunner) -> None:
 TESTS = {"paderborn": (test_paderborn,), "mafaulda": (test_mafaulda,)}
 
 if __name__ == "__main__":
-    raise SystemExit(run_suite("Second exam of the diagnosis rules", TESTS, test_helpers))
+    raise SystemExit(run_suite("Diagnosis rules on the recordings of the second exam", TESTS, test_helpers))

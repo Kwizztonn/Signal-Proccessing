@@ -429,6 +429,27 @@ artırdı. O yüzden program neden seçmez, sıralar.
 **Bilinen sınır.** Brito'daki 13 yanlış alarmın hepsi 1 numaralı deneyden: sağlam makinede 1×, 420 saniyelik kayıt boyunca yaklaşık iki katına çıkıyor. Sağlam kayıtlar sınanan
 kayıtla aynı ısınma durumunda alınmalıdır; ekranda yazar.
 
+**Gerileme denetimi, 2026-12-29** (`tests/diagnosis_real_data_validation.py`, ilk sınavın kayıtları ve sınırları, yeni kural). Kanıt sayılmaz.
+
+| Ölçüt | İstenen | İlk kural | Yeni kural | |
+|---|---|---|---|---|
+| 1. Torino sağlam, `Found` | ≤ 1 / 24 | 2 | 0; sınır bu kayıtlardan alındı | tutuyor |
+| 2. Torino iç bilezik: iç / dış `Found` | ≥ 12 / ≤ 1 | 12 / 0 | 12 / 0 (24 sinyalde) | tutuyor, tam sınırda |
+| 3. Pompa, arızalı bilezik, girilen devir | ≥ 9 / 17 | 5 | 4; hiçbirinde öbür bilezik | **tutmuyor** |
+| 3. Aynısı, devir ölçülmüş sayılırsa | yalnız rapor | | 14; 3'ünde öbür bilezik | |
+| 3. Pompa sağlam parçalar | ≤ %5 | 14 / 533 | 0 / 533 | tutuyor |
+| 4. Zenodo sağlam, "arttı" | ≤ 48 / 960 | 17 | 17 (18 açık) | tutuyor |
+| 5. Zenodo balanssızlık 1× | ≥ 54 / 60 | 40 | 40 | **tutmuyor** |
+| 7. Pompa motor 4 sağlam, "arttı" | ≤ %5 | 0 / 1800 | 0 / 1800 (1210 açık) | tutuyor, zayıf kanıt |
+| 8. Pompa 80 g ve 120 g, 1× | ikisi de | ikisi de | ikisi de | tutuyor |
+| 11. MaFaulDa bulunan devir | ≥ 28 / 31 | 27 | 27 | **tutmuyor** |
+| 12. MaFaulDa sağlamda ½× | ≤ 9 / 186 | 13 | 13; artık hiçbir satır kullanmıyor | **tutmuyor** |
+| 13. MaFaulDa bilezikler `No verdict` | hepsi | 186 / 186 | 186 / 186 | tutuyor |
+
+4'ün gevşeklik yarısı ile 10'un gevşeklik ölçütü hesaplanmaz, çünkü satır hep `No verdict`. 9 ve 10'un kalanının yerini yukarıdaki 420 dosyalık Brito tablosu aldı.
+Yalnız raporlanan 6 (Zenodo, 10'ar dosya; 10, 20, 30, 40 Hz): eksen kaçıklığı dosyalarında 2×-6× 10, 4, 10, 10; rulman arızası dosyalarında 10, 10, 10, 0; 1× hiçbirinde. Yani
+2×-6× satırı rulman arızasında da `Check` verir; "bearing defect" bu yüzden olası nedenler arasındadır.
+
 ### Yeni sınavın ölçütleri
 
 Aşağıdaki kayıtların sinyallerine bakılmadan yazıldı. Bir kez koşturulur.
@@ -448,7 +469,7 @@ rulman için 4 koşul × 20 kayıt = 80 kayıt. İki bileziği de arızalı üç
 
 Okunamayan veya yargılanamayan kayıt ölçütün aleyhine sayılır (sağlamda yanlış alarm, arızalıda bulunamadı).
 Karar verilemeyenlerin sayısı 17, 18 ve 19'un yanına yazılır. Bruinsma, CWRU, Torino, Zenodo ve Brito kayıtları yeni kuralla yeniden koşturulur, ama yalnız
-gerileme denetimi olarak; Brito'da 30 yerine 420 dosyanın hepsi kullanılır. TRMOTOR'un sağlam kayıtları gelirse ayrı ölçüt yazılır.
+gerileme denetimi olarak; Brito'da 30 yerine 420 dosyanın hepsi kullanılır. Yeni sınavın testi: `tests/diagnosis_second_exam.py`. TRMOTOR'un sağlam kayıtları gelirse ayrı ölçüt yazılır.
 14, 15 veya 16 tutmazsa iki bilezik, 17 tutmazsa 1×, 18 tutmazsa 2×-6× satırı `No verdict` olur; 19 tutmazsa yanlış alarm veren satır kapanır.
 
 ## Adımlar

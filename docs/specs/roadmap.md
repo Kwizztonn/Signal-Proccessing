@@ -61,7 +61,7 @@ Bitti sayılması için:
 - [x] 37. (x0.001) çarpanı kolay gözden kaçıyor (küçük)
 - [x] 38. Yardım başlıklarında "amp;" yazısı (küçük)
 - [x] 39. .xls sunuluyor ama açılamıyor (küçük)
-- [ ] Testler GitHub'da her push'ta çalışır, paket sürümleri sabitlenir, sürüm numarası programda görünür.
+- [x] Testler GitHub'da her push'ta çalışır, paket sürümleri sabitlenir, sürüm numarası programda görünür.
 - [x] AGENTS.md "This repo" bölümündeki eski sayılar yenilenir (test/kaynak oranı 0,58 ölçüldü).
 
 Bitti sayılması için: art arda 20 waterfall (30 s, 51,2 kHz) sonunda bellek, ilk çizimden sonrakinin 1,5 katını geçmez; otomatik kontrol yeşil.

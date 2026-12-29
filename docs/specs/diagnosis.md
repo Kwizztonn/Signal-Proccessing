@@ -468,6 +468,8 @@ rulman için 4 koşul × 20 kayıt = 80 kayıt. İki bileziği de arızalı üç
 19. Önceki sınavda kullanılmayan 18 sağlam kayıt: iki satırın her biri en çok 2'sinde `Check`. Dokuzunun yalnız şebeke çizgisine ve takometresine bakılmıştı.
 
 Okunamayan veya yargılanamayan kayıt ölçütün aleyhine sayılır (sağlamda yanlış alarm, arızalıda bulunamadı).
+md5'i doğru olan bir arşivi açma programı açamazsa bu kural hakkında bir şey söylemez: Paderborn yargılanmadan durur (`NOT RUN`). Bütün arşivler ilk
+kayıttan önce bir kez açılıp denenir.
 Karar verilemeyenlerin sayısı 17, 18 ve 19'un yanına yazılır. Bruinsma, CWRU, Torino, Zenodo ve Brito kayıtları yeni kuralla yeniden koşturulur, ama yalnız
 gerileme denetimi olarak; Brito'da 30 yerine 420 dosyanın hepsi kullanılır. Yeni sınavın testi: `tests/diagnosis_second_exam.py`. TRMOTOR'un sağlam kayıtları gelirse ayrı ölçüt yazılır.
 14, 15 veya 16 tutmazsa iki bilezik, 17 tutmazsa 1×, 18 tutmazsa 2×-6× satırı `No verdict` olur; 19 tutmazsa yanlış alarm veren satır kapanır.

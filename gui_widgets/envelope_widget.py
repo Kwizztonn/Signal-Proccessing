@@ -10,6 +10,7 @@ import numpy as np
 import pyqtgraph as pg
 from PyQt6.QtCore import QRectF, Qt
 
+from gui_widgets.error_log import LOG
 from gui_widgets.plot_stack import PlotStackWidget
 
 __all__ = ["EnvelopeKurtogramWidget"]
@@ -58,7 +59,7 @@ class EnvelopeKurtogramWidget(PlotStackWidget):
             label.setPos(center, min(y1, row + 0.4))
             self.kurt_item.addItem(label)
         except Exception:
-            pass
+            LOG.warning("Ignored error", exc_info=True)
 
         self.kurt_item.setLabel("bottom", "Frequency [Hz]")
         self.kurt_item.setLabel("left", "Kurtogram level")
@@ -112,6 +113,6 @@ class EnvelopeKurtogramWidget(PlotStackWidget):
                 txt.setPos(f, ymax)
                 self.env_item.addItem(txt)
             except Exception:
-                pass
+                LOG.warning("Ignored error", exc_info=True)
 
         self._home_ranges["env"] = (x0, x1, y0, y1)

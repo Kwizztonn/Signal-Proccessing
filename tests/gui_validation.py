@@ -15,6 +15,7 @@ USAGE
 from __future__ import annotations
 
 import argparse
+import ast
 import gc
 import os
 import subprocess
@@ -23,6 +24,7 @@ import tempfile
 import threading
 import time
 from collections.abc import Callable
+from pathlib import Path
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
@@ -41,6 +43,7 @@ from PyQt6.QtTest import QTest  # noqa: E402
 from PyQt6.QtWidgets import QApplication, QDialog, QFileDialog, QMessageBox  # noqa: E402
 
 import Son_wth_logo_alphav1 as trdsp  # noqa: E402
+from gui_widgets.error_log import start_log  # noqa: E402
 from tests.envelope_validation import TestRunner  # noqa: E402
 from tests.unv_import_validation import fetch_sample, function_58  # noqa: E402
 
@@ -1140,6 +1143,51 @@ print("collected here only", collecting == {{threading.get_ident()}})
     runner.check("Python frees objects only in the thread of the window", "collected here only True" in run.stdout, run.stdout)
 
 
+def test_internal_errors_are_seen_and_logged(runner: TestRunner, gui: GuiSession):
+    """The program itself, in a process of its own: an uncaught error used to end it without a word."""
+    data_dir = os.path.join(gui.work_dir, "user data")
+    code = f"""
+import os, sys, threading
+sys.path.insert(0, {REPO_ROOT!r})
+os.environ["QT_QPA_PLATFORM"] = "offscreen"
+import {trdsp.__name__} as trdsp
+boxes = []
+def box(parent, title, text):
+    boxes.append((threading.current_thread() is threading.main_thread(), title, text))
+trdsp.QMessageBox.critical = staticmethod(box)
+class Broken(trdsp.QThread):
+    def run(self):
+        raise RuntimeError("from another thread")
+def in_the_program():
+    window = next(w for w in trdsp.QApplication.topLevelWidgets() if isinstance(w, trdsp.MainWindow))
+    for _ in range(3):
+        trdsp.QTimer.singleShot(0, lambda: {{}}["no such key"])  # the same fault three times
+    window.broken = Broken()
+    window.broken.start()
+    window.current_path = "no such file.tdms"
+    window._start_file_open_worker("no such file.tdms")
+    trdsp.QTimer.singleShot(1500, lambda: (print(boxes), trdsp.QApplication.quit()))
+trdsp._close_pyinstaller_splash = in_the_program  # main() calls it when the window is up
+trdsp.main()
+"""
+    env = {**os.environ, "XDG_DATA_HOME": data_dir}
+    run = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, timeout=30, env=env)
+    path = os.path.join(data_dir, "TRDSP", "trdsp.log")
+    log = Path(path).read_text(encoding="utf-8") if os.path.exists(path) else ""
+    boxes = ast.literal_eval(run.stdout) if run.stdout.startswith("[") else []
+    texts = [text for _main, title, text in boxes if title == "Internal error"]
+    runner.check("The program goes on after an uncaught error", run.returncode == 0, f"exit {run.returncode} {run.stderr[-200:]}")
+    runner.check("Each uncaught error is shown once, in the thread of the window, with the place of the log",
+                 len(texts) == 2 and all(main for main, _title, _text in boxes) and all(path in text for text in texts)
+                 and "KeyError: 'no such key'" in str(texts) and "from another thread" in str(texts), str(boxes))
+    runner.check("The log holds every error with its lines of code, and the versions",
+                 log.count("KeyError: 'no such key'") == 3 and log.count("Traceback") >= 5 and "PyQt6" in log
+                 and "no such file.tdms" in log, log[-300:])
+    blocked = os.path.join(gui.work_dir, "a file")
+    Path(blocked).write_text("")
+    runner.check("A folder that cannot be written does not stop the program", not start_log(Path(blocked) / "TRDSP" / "trdsp.log"))
+
+
 def test_self_test_flag(runner: TestRunner, gui: GuiSession):
     program = os.path.join(REPO_ROOT, trdsp.__name__ + ".py")
     run = subprocess.run([sys.executable, program, "--self-test"], capture_output=True, text=True, timeout=60)
@@ -1164,7 +1212,8 @@ def main() -> int:
                      test_bearing_lines_follow_the_speed, test_canvas_guard, test_csv_file,
                      test_unv_file, test_unv_rate_and_the_other_fields, test_unv_waterfall, test_unv_start_times,
                      test_unv_start_times_of_different_files, test_close_during_a_calculation,
-                     test_plot_before_the_last_one_is_cleaned_up, test_self_test_flag):
+                     test_plot_before_the_last_one_is_cleaned_up,
+                     test_internal_errors_are_seen_and_logged, test_self_test_flag):
             print(f"\n{test.__name__}")
             try:
                 test(runner, gui)

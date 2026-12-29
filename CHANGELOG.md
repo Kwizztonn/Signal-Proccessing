@@ -8,6 +8,9 @@
     Test: `test_repeated_waterfalls_free_their_memory`.
   - Fix: a plot asked for just after the last one could close the program, because the clean-up of the old job deleted the new thread. Qt objects are
     also freed in the interface thread only. Test: `test_plot_before_the_last_one_is_cleaned_up`.
+  - New: a log file, `%LOCALAPPDATA%\TRDSP\trdsp.log` (1 MB, one older file kept), and `trdsp_crash.log` beside it for hard crashes. An error that
+    no code catches opens a box once, with its place in the code; it was only printed, and the Windows program has no console. About 100 places that
+    pass over an error write it to the log. Module: `gui_widgets/error_log.py`; test: `test_internal_errors_are_seen_and_logged`.
 - Reading files, phase 1 of `docs/specs/roadmap.md` ("no wrong number without a warning"):
   - Fix: TDMS files are drawn with the sampling rate they carry (`wf_increment`), no longer with the 10 000 Hz of the field. A file without a rate
     says so. Channels of one group with different rates or start times are listed as separate groups ("G, 51200 Hz").

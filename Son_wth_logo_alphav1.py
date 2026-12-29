@@ -7,7 +7,7 @@ import numpy as np
 import pandas as pd
 
 from PyQt6 import sip
-from PyQt6.QtCore import QPoint, Qt, QObject, QThread, QTimer, pyqtSignal, pyqtSlot, QRectF
+from PyQt6.QtCore import PYQT_VERSION_STR, QPoint, Qt, QObject, QThread, QTimer, pyqtSignal, pyqtSlot, QRectF
 from PyQt6.QtWidgets import (
     QApplication, QMainWindow, QWidget, QVBoxLayout, QHBoxLayout,
     QPushButton, QLabel, QFileDialog, QComboBox, QDoubleSpinBox,
@@ -111,6 +111,7 @@ except Exception as exc:
 from dsp_core.order_filter import isolate_order
 from dsp_core.vmd_decomposition import SAMPLES_PER_REV, compute_order_vmd, compute_vmd, resample_to_orders, speed_at
 from dsp_core.waterfall_signals import resample_band_limited, speed_turning_index
+from gui_widgets.error_log import LOG, ErrorReporter, default_log_path, start_log
 from gui_widgets.peak_image import PeakImageItem, draw_peak_image, peak_per_pixel
 from gui_widgets.vmd_widget import VmdWidget, build_vmd_figure, vmd_panels
 from file_io.table_reader import column_names, read_column, table_note
@@ -873,13 +874,16 @@ def get_pg_colormap(name: str, reverse: bool = False):
     try:
         return pg.colormap.get(desired, source="matplotlib")
     except Exception:
+        LOG.warning("Ignored error", exc_info=True)
         try:
             return pg.colormap.get(desired)
         except Exception:
+            LOG.warning("Ignored error", exc_info=True)
             fallback = "viridis_r" if reverse else "viridis"
             try:
                 return pg.colormap.get(fallback, source="matplotlib")
             except Exception:
+                LOG.warning("Ignored error", exc_info=True)
                 return pg.colormap.get("viridis")
 
 
@@ -909,6 +913,7 @@ def normalize_custom_bands(bands):
             lo = float(band.get("min"))
             hi = float(band.get("max"))
         except Exception:
+            LOG.warning("Ignored error", exc_info=True)
             raise ValueError(f"Band {i + 1}: invalid numeric limits.")
 
         if not np.isfinite(lo) or not np.isfinite(hi):
@@ -1030,6 +1035,7 @@ def make_colormap_preview_icon(name: str, width: int = 72, height: int = 14):
     try:
         cmap = matplotlib.colormaps.get_cmap(name)
     except Exception:
+        LOG.warning("Ignored error", exc_info=True)
         cmap = matplotlib.colormaps.get_cmap("viridis")
 
     for x in range(width):
@@ -1252,12 +1258,12 @@ def _remove_point_annotation(plot_item, annotations: list, ann: dict) -> None:
         try:
             plot_item.removeItem(item)
         except Exception:
-            pass
+            LOG.warning("Ignored error", exc_info=True)
     try:
         ann["close_btn"].hide()
         ann["close_btn"].deleteLater()
     except Exception:
-        pass
+        LOG.warning("Ignored error", exc_info=True)
     if ann in annotations:
         annotations.remove(ann)
 
@@ -1272,6 +1278,7 @@ def _place_annotation_buttons(view, annotations: list) -> None:
             btn.raise_()
             btn.setVisible(view.viewport().rect().adjusted(-20, -20, 20, 20).contains(corner))
         except Exception:
+            LOG.warning("Ignored error", exc_info=True)
             btn.setVisible(False)
 
 
@@ -1347,7 +1354,7 @@ class InteractivePlotWidget(QWidget):
                 if self._plot_item is not None:
                     self._plot_item.clear()
             except Exception:
-                pass
+                LOG.warning("Ignored error", exc_info=True)
             self.root.removeWidget(self._plot_widget)
             self._plot_widget.deleteLater()
             self._plot_widget = None
@@ -1401,6 +1408,7 @@ class InteractivePlotWidget(QWidget):
             xr, yr = self._view_box.viewRange()
             return (float(xr[0]), float(xr[1])), (float(yr[0]), float(yr[1]))
         except Exception:
+            LOG.warning("Ignored error", exc_info=True)
             return None
 
     def _cursor_top_y(self):
@@ -1418,7 +1426,7 @@ class InteractivePlotWidget(QWidget):
             lo, hi = self._upper_color_bar.levels()
             self.color_levels_changed.emit(float(lo), float(hi))
         except Exception:
-            pass
+            LOG.warning("Ignored error", exc_info=True)
 
     def _on_upper_colorbar_levels_change_finished(self, *_):
         if self._suspend_colorbar_sync or self._upper_color_bar is None:
@@ -1427,7 +1435,7 @@ class InteractivePlotWidget(QWidget):
             lo, hi = self._upper_color_bar.levels()
             self.color_levels_change_finished.emit(float(lo), float(hi))
         except Exception:
-            pass
+            LOG.warning("Ignored error", exc_info=True)
 
     def _on_mouse_clicked(self, event):
         if self._plot_widget is None or self._view_box is None:
@@ -1467,6 +1475,7 @@ class InteractivePlotWidget(QWidget):
             mp = self._view_box.mapSceneToView(pos)
             _show_hover_label(self.hover_label, f"({mp.x():.6g}, {mp.y():.6g})", self.mapFromGlobal(self.cursor().pos()))
         except Exception:
+            LOG.warning("Ignored error", exc_info=True)
             self.hover_label.setVisible(False)
 
     def _add_click_annotation(self, x: float, y: float):
@@ -1528,7 +1537,7 @@ class InteractivePlotWidget(QWidget):
         try:
             self._view_box.scaleBy((factor, factor))
         except Exception:
-            pass
+            LOG.warning("Ignored error", exc_info=True)
 
     @staticmethod
     def _safe_pen():
@@ -1541,7 +1550,7 @@ class InteractivePlotWidget(QWidget):
             lo, hi = self._color_bar.levels()
             self.color_levels_changed.emit(float(lo), float(hi))
         except Exception:
-            pass
+            LOG.warning("Ignored error", exc_info=True)
 
     def _on_colorbar_levels_change_finished(self, *_):
         if self._suspend_colorbar_sync or self._color_bar is None:
@@ -1550,7 +1559,7 @@ class InteractivePlotWidget(QWidget):
             lo, hi = self._color_bar.levels()
             self.color_levels_change_finished.emit(float(lo), float(hi))
         except Exception:
-            pass
+            LOG.warning("Ignored error", exc_info=True)
 
     def set_state(self, state: dict, color_cfg=None, preserve_view=False, preserve_annotations=False):
         old_range = None
@@ -1561,6 +1570,7 @@ class InteractivePlotWidget(QWidget):
                 xr, yr = self._view_box.viewRange()
                 old_range = (xr[0], xr[1], yr[0], yr[1])
             except Exception:
+                LOG.warning("Ignored error", exc_info=True)
                 old_range = None
 
         self.clear_plot()
@@ -1615,7 +1625,7 @@ class InteractivePlotWidget(QWidget):
             try:
                 item.setSkipFiniteCheck(True)
             except Exception:
-                pass
+                LOG.warning("Ignored error", exc_info=True)
 
             self._plot_item.addItem(item)
 
@@ -1696,11 +1706,11 @@ class InteractivePlotWidget(QWidget):
             try:
                 cbar.sigLevelsChanged.connect(self._on_colorbar_levels_changed)
             except Exception:
-                pass
+                LOG.warning("Ignored error", exc_info=True)
             try:
                 cbar.sigLevelsChangeFinished.connect(self._on_colorbar_levels_change_finished)
             except Exception:
-                pass
+                LOG.warning("Ignored error", exc_info=True)
 
         self._set_home_range(x0, x1, y0, y1, padding=0.0)
 
@@ -1815,6 +1825,7 @@ class BandEditorDialog(QDialog):
         try:
             self.bands()
         except Exception as e:
+            LOG.warning("Ignored error", exc_info=True)
             QMessageBox.warning(self, "Custom Bands", str(e))
             return
         self.accept()
@@ -2193,7 +2204,7 @@ class Waterfall2DStandaloneWindow(QDialog):
                 cfg["vmin"] = float(self.color_limits.get("vmin", cfg.get("vmin", 0.0)))
                 cfg["vmax"] = float(self.color_limits.get("vmax", cfg.get("vmax", 1.0)))
             except Exception:
-                pass
+                LOG.warning("Ignored error", exc_info=True)
         return cfg
 
     def _rebuild(self):
@@ -2271,7 +2282,7 @@ class Waterfall2DStandaloneWindow(QDialog):
                     ax.set_xlim(x0, x1)
                     ax.set_ylim(y0, y1)
             except Exception:
-                pass
+                LOG.warning("Ignored error", exc_info=True)
 
         self.canvas.draw_idle()
 
@@ -2288,6 +2299,7 @@ class Waterfall2DStandaloneWindow(QDialog):
                 self.fig.savefig(path, dpi=300)
                 QMessageBox.information(self, "Saved", f"Image saved:\n{path}")
             except Exception as e:
+                LOG.warning("Ignored error", exc_info=True)
                 QMessageBox.critical(self, "Error", f"Save failed:\n{e}")
 
 
@@ -2374,7 +2386,7 @@ class Waterfall3DWindow(QDialog):
             ax.yaxis.pane.set_facecolor((0.97, 0.97, 0.97, 1.0))
             ax.zaxis.pane.set_facecolor((0.985, 0.985, 0.985, 1.0))
         except Exception:
-            pass
+            LOG.warning("Ignored error", exc_info=True)
 
         ax.grid(True)
         self.canvas.draw_idle()
@@ -2436,7 +2448,7 @@ class WaterfallOrderCursor(QObject):
             try:
                 self.owner.upper_item.removeItem(item)
             except Exception:
-                pass
+                LOG.warning("Ignored error", exc_info=True)
 
 
 class WaterfallPlotWidget(QWidget):
@@ -2710,6 +2722,7 @@ class WaterfallPlotWidget(QWidget):
             try:
                 return item.getViewWidget()
             except Exception:
+                LOG.warning("Ignored error", exc_info=True)
                 return None
         return None
 
@@ -2726,7 +2739,7 @@ class WaterfallPlotWidget(QWidget):
                 widget.setChecked(checked)
                 widget.blockSignals(old)
             except Exception:
-                pass
+                LOG.warning("Ignored error", exc_info=True)
         if hasattr(self, "waterfall_display_settings"):
             self.waterfall_display_settings["show_order_trace_panel"] = checked
 
@@ -2741,7 +2754,7 @@ class WaterfallPlotWidget(QWidget):
                 if sizes and len(sizes) >= 2 and sizes[-1] > 0:
                     self._last_waterfall_splitter_sizes = list(sizes)
             except Exception:
-                pass
+                LOG.warning("Ignored error", exc_info=True)
 
         self.show_order_trace_panel = visible
         if lower_widget is not None:
@@ -2760,7 +2773,7 @@ class WaterfallPlotWidget(QWidget):
                     upper_size = max(1, sum(sizes) if sizes else splitter.height() or 1000)
                     splitter.setSizes([upper_size, 0])
             except Exception:
-                pass
+                LOG.warning("Ignored error", exc_info=True)
 
         self._sync_order_trace_controls()
 
@@ -2810,6 +2823,7 @@ class WaterfallPlotWidget(QWidget):
         try:
             merged["dynamic_range_db"] = float(merged.get("dynamic_range_db", 80.0))
         except Exception:
+            LOG.warning("Ignored error", exc_info=True)
             merged["dynamic_range_db"] = 80.0
 
         cmap_name = str(merged.get("colormap") or "viridis")
@@ -2848,7 +2862,7 @@ class WaterfallPlotWidget(QWidget):
             self.upper_item.setLabel("bottom", x_label)
             self.upper_item.setLabel("left", y_label)
         except Exception:
-            pass
+            LOG.warning("Ignored error", exc_info=True)
         if self.state is not None:
             self.state["xlabel"] = x_label
             self.state["ylabel"] = y_label
@@ -2857,11 +2871,11 @@ class WaterfallPlotWidget(QWidget):
             try:
                 self._upper_image_item.setColorMap(style["cm"])
             except Exception:
-                pass
+                LOG.warning("Ignored error", exc_info=True)
             try:
                 self._upper_image_item.setLevels((style["vmin"], style["vmax"]))
             except Exception:
-                pass
+                LOG.warning("Ignored error", exc_info=True)
         if self._upper_color_bar is not None:
             self._suspend_colorbar_sync = True
             try:
@@ -2869,7 +2883,7 @@ class WaterfallPlotWidget(QWidget):
                     self._upper_color_bar.setColorMap(style["cm"])
                 self._upper_color_bar.setLevels((style["vmin"], style["vmax"]))
             except Exception:
-                pass
+                LOG.warning("Ignored error", exc_info=True)
             finally:
                 self._suspend_colorbar_sync = False
 
@@ -2892,23 +2906,19 @@ class WaterfallPlotWidget(QWidget):
         if cbar is None:
             return
         try:
-            cbar.setImageItem(None)
-        except Exception:
-            pass
-        try:
             self.upper_item.layout.removeItem(cbar)
         except Exception:
-            pass
+            LOG.warning("Ignored error", exc_info=True)
         try:
             scene = cbar.scene()
             if scene is not None:
                 scene.removeItem(cbar)
         except Exception:
-            pass
+            LOG.warning("Ignored error", exc_info=True)
         try:
             cbar.deleteLater()
         except Exception:
-            pass
+            LOG.warning("Ignored error", exc_info=True)
 
     @staticmethod
     def _convert_waterfall_scale(S_linear: np.ndarray, output_type: str, scale: str) -> np.ndarray:
@@ -2948,6 +2958,7 @@ class WaterfallPlotWidget(QWidget):
                     f"px_per_freq_bin~{xw / float(ncols):.6f}"
                 )
         except Exception as e:
+            LOG.warning("Ignored error", exc_info=True)
             if DEBUG:
                 print(f"[{tag}] debug failed: {e}")
 
@@ -3123,6 +3134,7 @@ class WaterfallPlotWidget(QWidget):
                 pad_frac_r=0.0,
             )
         except Exception:
+            LOG.warning("Ignored error", exc_info=True)
             return False
 
         if freqs_full.size < 2 or rpms_full.size < 2 or S_full.size == 0:
@@ -3151,6 +3163,7 @@ class WaterfallPlotWidget(QWidget):
             view_r_lo = float(min(yr[0], yr[1]))
             view_r_hi = float(max(yr[0], yr[1]))
         except Exception:
+            LOG.warning("Ignored error", exc_info=True)
             return
 
         # Viewport rebuild caching
@@ -3187,7 +3200,7 @@ class WaterfallPlotWidget(QWidget):
             try:
                 c.redraw()
             except Exception:
-                pass
+                LOG.warning("Ignored error", exc_info=True)
         self._update_upper_annotation_buttons()
         self._debug_zoom_state("after_rebuild")
     def _freq_at_top(self, order_value: float) -> float:
@@ -3228,7 +3241,7 @@ class WaterfallPlotWidget(QWidget):
                 if abs(ax - x) <= x_tol and abs(ay - y) <= y_tol:
                     nearby += 1
             except Exception:
-                pass
+                LOG.warning("Ignored error", exc_info=True)
 
         tpl = self._annotation_templates()[nearby % len(self._annotation_templates())]
         return {
@@ -3294,6 +3307,7 @@ class WaterfallPlotWidget(QWidget):
             mp = vb.mapSceneToView(pos)
             _show_hover_label(self.upper_hover_label, f"({mp.x():.6g}, {mp.y():.6g})", self.upper.mapFromScene(pos))
         except Exception:
+            LOG.warning("Ignored error", exc_info=True)
             self.upper_hover_label.setVisible(False)
 
     def _on_lower_mouse_moved(self, evt):
@@ -3322,6 +3336,7 @@ class WaterfallPlotWidget(QWidget):
 
             _show_hover_label(self.lower_hover_label, text, self.lower.mapFromScene(pos))
         except Exception:
+            LOG.warning("Ignored error", exc_info=True)
             self.lower_hover_label.setVisible(False)
 
     def _nearest_order_trace_info(self, rpm_value: float, amp_value: float = None):
@@ -3424,6 +3439,7 @@ class WaterfallPlotWidget(QWidget):
             except RuntimeError:
                 continue
             except Exception:
+                LOG.warning("Ignored error", exc_info=True)
                 continue
             if not _qt_alive(vb):
                 continue
@@ -3436,12 +3452,12 @@ class WaterfallPlotWidget(QWidget):
         try:
             self.upper_item.getViewBox().scaleBy((factor, factor))
         except Exception:
-            pass
+            LOG.warning("Ignored error", exc_info=True)
         if not self.mini:
             try:
                 self.lower_item.getViewBox().scaleBy((factor, factor))
             except Exception:
-                pass
+                LOG.warning("Ignored error", exc_info=True)
 
     def reset_view(self):
         self._last_viewport_signature = None
@@ -3488,6 +3504,7 @@ class WaterfallPlotWidget(QWidget):
         try:
             order_value = float(order_value)
         except Exception:
+            LOG.warning("Ignored error", exc_info=True)
             return
         if not np.isfinite(order_value) or order_value <= 0.0:
             return
@@ -3518,6 +3535,7 @@ class WaterfallPlotWidget(QWidget):
             else:
                 value = float(token)
         except Exception:
+            LOG.warning("Ignored error", exc_info=True)
             return None
         if not np.isfinite(value) or value <= 0.0:
             return None
@@ -3540,6 +3558,7 @@ class WaterfallPlotWidget(QWidget):
         try:
             order_value = float(order_value)
         except Exception:
+            LOG.warning("Ignored error", exc_info=True)
             return False
         return any(abs(float(c.order) - order_value) <= float(tol) for c in self._cursors)
 
@@ -3547,6 +3566,7 @@ class WaterfallPlotWidget(QWidget):
         try:
             order_value = float(order_value)
         except Exception:
+            LOG.warning("Ignored error", exc_info=True)
             return False
         if not np.isfinite(order_value) or order_value <= 0.0:
             return False
@@ -3762,10 +3782,8 @@ class WaterfallPlotWidget(QWidget):
 
         self.lower_item.clear()
         if self._legend is not None:
-            try:
+            if self._legend.scene() is not None:
                 self._legend.scene().removeItem(self._legend)
-            except Exception:
-                pass
             self._legend = None
         self._legend = self.lower_item.addLegend(offset=(10, 10))
 
@@ -3824,7 +3842,7 @@ class WaterfallPlotWidget(QWidget):
                 (float(yr[0]), float(yr[1])),
             )
         except Exception:
-            pass
+            LOG.warning("Ignored error", exc_info=True)
 
         # Capture current order cursor specs
         cursor_specs = self.export_order_cursor_specs()
@@ -3836,7 +3854,7 @@ class WaterfallPlotWidget(QWidget):
                 lo, hi = self._upper_color_bar.levels()
                 color_limits = {"vmin": float(lo), "vmax": float(hi)}
         except Exception:
-            pass
+            LOG.warning("Ignored error", exc_info=True)
 
         # Determine colormap name from stored color config
         cmap_name = "jet"
@@ -3846,7 +3864,7 @@ class WaterfallPlotWidget(QWidget):
                 reverse = bool(self._last_color_cfg.get("reverse", False))
                 cmap_name = f"{stored_cmap}_r" if reverse else stored_cmap
         except Exception:
-            pass
+            LOG.warning("Ignored error", exc_info=True)
 
         dlg = Waterfall2DStandaloneWindow(
             state=self.state,
@@ -3888,12 +3906,14 @@ class WaterfallPlotWidget(QWidget):
                 xr, yr = self.upper_item.getViewBox().viewRange()
                 old_upper = (xr[0], xr[1], yr[0], yr[1])
             except Exception:
+                LOG.warning("Ignored error", exc_info=True)
                 old_upper = None
             try:
                 if not self.mini:
                     xr, yr = self.lower_item.getViewBox().viewRange()
                     old_lower = (xr[0], xr[1], yr[0], yr[1])
             except Exception:
+                LOG.warning("Ignored error", exc_info=True)
                 old_lower = None
 
         self._suspend_viewport_reinterp = True
@@ -3982,11 +4002,11 @@ class WaterfallPlotWidget(QWidget):
             try:
                 cbar.sigLevelsChanged.connect(self._on_upper_colorbar_levels_changed)
             except Exception:
-                pass
+                LOG.warning("Ignored error", exc_info=True)
             try:
                 cbar.sigLevelsChangeFinished.connect(self._on_upper_colorbar_levels_change_finished)
             except Exception:
-                pass
+                LOG.warning("Ignored error", exc_info=True)
 
         self.upper_item.setLabel("bottom", state.get("xlabel", "Frequency (Hz)"))
         self.upper_item.setLabel("left", state.get("ylabel", "RPM"))
@@ -4017,7 +4037,7 @@ class WaterfallPlotWidget(QWidget):
                 self.lower_item.getViewBox().setXRange(old_lower[0], old_lower[1], padding=0.0)
                 self.lower_item.getViewBox().setYRange(old_lower[2], old_lower[3], padding=0.0)
             except Exception:
-                pass
+                LOG.warning("Ignored error", exc_info=True)
 
         for ann in old_upper_points:
             self._add_upper_click_annotation(ann["x"], ann["y"])
@@ -4150,6 +4170,7 @@ class WaterfallAdvancedSettingsDialog(QDialog):
             try:
                 self.cmb_colormap.addItem(make_colormap_preview_icon(cmap_name), cmap_name)
             except Exception:
+                LOG.warning("Ignored error", exc_info=True)
                 self.cmb_colormap.addItem(cmap_name)
 
         self.chk_reverse_colors = QCheckBox("Reverse colors")
@@ -4269,7 +4290,7 @@ class WaterfallAdvancedSettingsDialog(QDialog):
             try:
                 old.append((widget, widget.blockSignals(True)))
             except Exception:
-                pass
+                LOG.warning("Ignored error", exc_info=True)
         try:
             self.edit_x_axis_name.setText(str(settings.get("x_axis_name") or "Frequency (Hz)"))
             self.edit_y_axis_name.setText(str(settings.get("y_axis_name") or "RPM"))
@@ -4289,7 +4310,7 @@ class WaterfallAdvancedSettingsDialog(QDialog):
                 try:
                     widget.blockSignals(state)
                 except Exception:
-                    pass
+                    LOG.warning("Ignored error", exc_info=True)
         self._sync_manual_enabled()
 
     def _collect_settings(self):
@@ -4371,6 +4392,7 @@ class FileOpenWorker(QObject):
                 "default_index": default_index,
             })
         except Exception as e:
+            LOG.exception("%s failed", type(self).__name__)
             self.error.emit(str(e))
 
 
@@ -4398,6 +4420,7 @@ class SheetLoadWorker(QObject):
                 "info": read_source_info(self.file_path, self.file_type, self.name),
             })
         except Exception as e:
+            LOG.exception("%s failed", type(self).__name__)
             self.error.emit(str(e))
 
 
@@ -4423,6 +4446,7 @@ class PlotWorker(QObject):
                         state["stats_text"] = f"{note}\n{state['stats_text']}"
             self.finished.emit(states)
         except Exception as e:
+            LOG.exception("%s failed", type(self).__name__)
             self.error.emit(str(e))
 
     def _signal_unit_short(self, signal_kind=None) -> str:
@@ -5224,6 +5248,7 @@ class PlotWorker(QObject):
                 "note": "COT used the full aligned RPM time history for angle-domain resampling.",
             }
         except Exception as e:
+            LOG.warning("Ignored error", exc_info=True)
             if DEBUG:
                 print(f"[TRDSP] COT computation failed: {e}")
             return {"warning": f"COT failed: {e}"}
@@ -5672,7 +5697,7 @@ class MainWindow(QMainWindow):
         try:
             self.setWindowIcon(QIcon(resource_path("logo.png")))
         except Exception:
-            pass
+            LOG.warning("Ignored error", exc_info=True)
 
         self.file_path = None
         self.file_type = None
@@ -6447,11 +6472,11 @@ class MainWindow(QMainWindow):
         try:
             canvas.color_levels_changed.connect(self._on_canvas_color_levels_changed)
         except Exception:
-            pass
+            LOG.warning("Ignored error", exc_info=True)
         try:
             canvas.color_levels_change_finished.connect(self._on_canvas_color_levels_change_finished)
         except Exception:
-            pass
+            LOG.warning("Ignored error", exc_info=True)
 
     def _has_active_color_plot(self):
         state = self._plot_states.get(self._active_plot_key) if self._active_plot_key else None
@@ -6563,13 +6588,13 @@ class MainWindow(QMainWindow):
         except RuntimeError:
             return
         except Exception:
-            pass
+            LOG.warning("Ignored error", exc_info=True)
         try:
             widget.deleteLater()
         except RuntimeError:
             pass
         except Exception:
-            pass
+            LOG.warning("Ignored error", exc_info=True)
 
     def _clear_overview_widgets(self):
         for w in list(self._mini_widgets.values()):
@@ -6596,7 +6621,7 @@ class MainWindow(QMainWindow):
                 except RuntimeError:
                     continue
                 except Exception:
-                    pass
+                    LOG.warning("Ignored error", exc_info=True)
                 if delete_widgets:
                     self._safe_delete_widget(w)
         lay.addStretch(1)
@@ -6905,7 +6930,7 @@ class MainWindow(QMainWindow):
             if item is not None:
                 item.setEnabled(enabled)
         except Exception:
-            pass
+            LOG.warning("Ignored error", exc_info=True)
 
     def _selected_signal_kind(self):
         return "vel" if self.cmb_signal_type.currentText() == "Velocity" else "acc"
@@ -7048,6 +7073,7 @@ class MainWindow(QMainWindow):
                 f"Signal: {self._signal_name()}   |   {base_info}   |   Δf: {df:.6g} Hz   |   Window: {win_t:.6g} s   |   Hop: {hop} samples ({hop_t:.6g} s)   |   Amplitude convention: {unit_lbl}"
             )
         except Exception:
+            LOG.warning("Ignored error", exc_info=True)
             self.lbl_fft_info.setText("Frequency resolution: -")
 
     def _set_active_canvas(self, canvas, plot_key):
@@ -7059,7 +7085,7 @@ class MainWindow(QMainWindow):
                 except RuntimeError:
                     pass
                 except Exception:
-                    pass
+                    LOG.warning("Ignored error", exc_info=True)
             else:
                 old_canvas = None
 
@@ -7087,7 +7113,7 @@ class MainWindow(QMainWindow):
                 self._active_canvas = None
                 self._active_plot_key = None
             except Exception:
-                pass
+                LOG.warning("Ignored error", exc_info=True)
 
         self._sync_spectrogram_controls()
         self._load_axis_editors_from_state(self._plot_states.get(self._active_plot_key))
@@ -7155,19 +7181,19 @@ class MainWindow(QMainWindow):
             try:
                 mini.request_open.disconnect()
             except Exception:
-                pass
+                LOG.warning("Ignored error", exc_info=True)
             try:
                 mini.request_large.disconnect()
             except Exception:
-                pass
+                LOG.warning("Ignored error", exc_info=True)
             try:
                 mini.request_close.disconnect()
             except Exception:
-                pass
+                LOG.warning("Ignored error", exc_info=True)
             try:
                 mini.activated.disconnect()
             except Exception:
-                pass
+                LOG.warning("Ignored error", exc_info=True)
             if self._active_canvas is getattr(mini, "canvas", None):
                 self._active_canvas = None
                 self._active_plot_key = None
@@ -7340,7 +7366,7 @@ class MainWindow(QMainWindow):
                 old.setParent(None)
                 old.deleteLater()
             except Exception:
-                pass
+                LOG.warning("Ignored error", exc_info=True)
             self._detail_widgets.pop(getattr(old, "plot_key", key), None)
             self._waterfall_view_widget = None
 
@@ -7349,7 +7375,7 @@ class MainWindow(QMainWindow):
             try:
                 self._waterfall_view_lay.removeWidget(self.lbl_waterfall_view_empty)
             except Exception:
-                pass
+                LOG.warning("Ignored error", exc_info=True)
 
         detail = WaterfallDetailWidget(state)
         if hasattr(detail.canvas, "set_embedded_toolbar_mode"):
@@ -7388,7 +7414,7 @@ class MainWindow(QMainWindow):
                 widget.setParent(None)
                 widget.deleteLater()
             except Exception:
-                pass
+                LOG.warning("Ignored error", exc_info=True)
         key = getattr(self, "_waterfall_result_key", None)
         if key is not None:
             self._plot_states.pop(key, None)
@@ -7618,6 +7644,7 @@ class MainWindow(QMainWindow):
             try:
                 annotations = self._active_canvas.get_export_annotations()
             except Exception:
+                LOG.warning("Ignored error", exc_info=True)
                 annotations = []
 
         lower_annotations = []
@@ -7626,6 +7653,7 @@ class MainWindow(QMainWindow):
                 if hasattr(self._active_canvas, "get_export_lower_annotations"):
                     lower_annotations = self._active_canvas.get_export_lower_annotations()
             except Exception:
+                LOG.warning("Ignored error", exc_info=True)
                 lower_annotations = []
 
         xlabel = state.get("xlabel", "")
@@ -7681,7 +7709,7 @@ class MainWindow(QMainWindow):
                         ax_env.axvline(float(freq), color="red", ls="--", lw=0.8)
                         ax_env.text(float(freq), ax_env.get_ylim()[1], label, rotation=90, va="top", color="red", fontsize=8)
                     except Exception:
-                        pass
+                        LOG.warning("Ignored error", exc_info=True)
 
                 fig.savefig(path, dpi=300)
                 QMessageBox.information(self, "Export", f"Plot exported successfully:\n{path}")
@@ -7737,7 +7765,7 @@ class MainWindow(QMainWindow):
                             ax0.set_xlim(_xr0, _xr1)
                             ax0.set_ylim(_yr0, _yr1)
                     except Exception:
-                        pass
+                        LOG.warning("Ignored error", exc_info=True)
 
                 rpm_label, lower_label = "RPM", state.get("colorbar_label", "Amplitude")
                 if hasattr(self._active_canvas, "order_trace_labels"):
@@ -7774,7 +7802,7 @@ class MainWindow(QMainWindow):
                             ax1.set_xlim(_lx0, _lx1)
                             ax1.set_ylim(_ly0, _ly1)
                     except Exception:
-                        pass
+                        LOG.warning("Ignored error", exc_info=True)
 
                 _draw_export_annotations(ax0, annotations)
                 _draw_export_annotations(ax1, lower_annotations)
@@ -7821,7 +7849,7 @@ class MainWindow(QMainWindow):
                 try:
                     _export_vr = self._active_canvas.get_view_range()
                 except Exception:
-                    pass
+                    LOG.warning("Ignored error", exc_info=True)
 
                 if _export_vr is not None:
                     try:
@@ -7830,7 +7858,7 @@ class MainWindow(QMainWindow):
                             ax.set_xlim(_evx0, _evx1)
                             ax.set_ylim(_evy0, _evy1)
                     except Exception:
-                        pass
+                        LOG.warning("Ignored error", exc_info=True)
 
             fig.savefig(path, dpi=300)
         except Exception as e:
@@ -9659,6 +9687,7 @@ on top of the result.</p>
 
 
     def _err(self, msg: str):
+        LOG.error("Shown: %s", msg, exc_info=sys.exc_info()[0] is not None)
         QMessageBox.critical(self, "Error", msg)
 
 
@@ -9723,6 +9752,7 @@ def run_signal_processing_self_tests(verbose: bool = True) -> bool:
         log("Test 1: Constant-RPM 1X peak amplitude",
             amp_ok, f"found {peak_amp:.4f}, expected {A_known:.4f}")
     except Exception as e:
+        LOG.warning("Ignored error", exc_info=True)
         log("Test 1", False, str(e))
 
     # ── Test 2: Averaged spectrum RMS convention ──────────────────────
@@ -9740,6 +9770,7 @@ def run_signal_processing_self_tests(verbose: bool = True) -> bool:
         log("Test 2: RMS amplitude convention", ok,
             f"found {rms_peak:.4f}, expected {A_rms_known:.4f}")
     except Exception as e:
+        LOG.warning("Ignored error", exc_info=True)
         log("Test 2", False, str(e))
 
     # ── Test 3: 1X + 2X two-component signal ─────────────────────────
@@ -9762,6 +9793,7 @@ def run_signal_processing_self_tests(verbose: bool = True) -> bool:
         log("Test 3: Two-component 1X amplitude", ok1, f"found {p1:.4f}, expected {A1:.4f}")
         log("Test 3: Two-component 2X amplitude", ok2, f"found {p2:.4f}, expected {A2:.4f}")
     except Exception as e:
+        LOG.warning("Ignored error", exc_info=True)
         log("Test 3", False, str(e))
 
     # ── Test 4: RPM NaN/spike handling ───────────────────────────────
@@ -9785,6 +9817,7 @@ def run_signal_processing_self_tests(verbose: bool = True) -> bool:
         log("Test 4: NaN gap preserved in mask mode", nan_range_nan)
         log("Test 4: Valid RPM samples remain > 0", valid_nonzero)
     except Exception as e:
+        LOG.warning("Ignored error", exc_info=True)
         log("Test 4", False, str(e))
 
     # ── Test 5: Power output sanity ───────────────────────────────────
@@ -9803,6 +9836,7 @@ def run_signal_processing_self_tests(verbose: bool = True) -> bool:
         log("Test 5: Power spectrum amplitude",
             ok, f"found {p_found:.4f}, expected {expected_power:.4f}")
     except Exception as e:
+        LOG.warning("Ignored error", exc_info=True)
         log("Test 5", False, str(e))
 
     # ── Test 6: Order map 1X peak at order = 1.0 ─────────────────────
@@ -9830,6 +9864,7 @@ def run_signal_processing_self_tests(verbose: bool = True) -> bool:
         log("Test 6: Order map 1X peak at order=1.0",
             ok, f"peak at order={peak_order:.3f}")
     except Exception as e:
+        LOG.warning("Ignored error", exc_info=True)
         log("Test 6", False, str(e))
 
     # ── Test 7: COT function runs without crash ───────────────────────
@@ -9849,6 +9884,7 @@ def run_signal_processing_self_tests(verbose: bool = True) -> bool:
         log("Test 7: COT 1X amplitude within 10 pct",
             amp_ok, f"found {peak_1x_amp:.4f}, expected 1.5")
     except Exception as e:
+        LOG.warning("Ignored error", exc_info=True)
         log("Test 7", False, str(e))
 
     n_pass = sum(results)
@@ -9869,7 +9905,7 @@ def _close_pyinstaller_splash():
         if pyi_splash.is_alive():
             pyi_splash.close()
     except Exception:
-        pass
+        LOG.warning("Ignored error", exc_info=True)
 
 
 def main():
@@ -9879,13 +9915,18 @@ def main():
     # Keep the PyQt5 look on Windows: Qt 6 would scale the layout with the display and use the Windows 11 style and font.
     os.environ.setdefault("QT_ENABLE_HIGHDPI_SCALING", "0")
     app = QApplication(sys.argv)
+    log_path = default_log_path()
+    reporter = ErrorReporter(log_path if start_log(log_path) else None)
+    sys.excepthook = reporter.report
+    LOG.info("TRDSP started: Python %s, PyQt6 %s, %s", sys.version.split()[0], PYQT_VERSION_STR,
+             ", ".join(f"{m.__name__} {m.__version__}" for m in (np, pd, pg) if m))
     if sys.platform == "win32":
         app.setStyle("windowsvista")
         app.setFont(QFont("Tahoma", 8))
     try:
         app.setWindowIcon(QIcon(resource_path("logo.png")))
     except Exception:
-        pass
+        LOG.warning("Ignored error", exc_info=True)
 
     if not _HAVE_PG:
         QMessageBox.critical(None, "Missing dependency", "pyqtgraph is required. Install with: pip install pyqtgraph")

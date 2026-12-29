@@ -46,7 +46,7 @@ Bitti sayılması için:
 
 - [x] 22. Her waterfall yaklaşık 1 GB bellek bırakıyor (önemli)
 - [x] 23. Hızlı art arda çizimde program kapanabiliyor (ben tekrarlayamadım) (önemli)
-- [ ] 24. İç hatalar ekranda görünmüyor, günlük dosyası yok (önemli)
+- [x] 24. İç hatalar ekranda görünmüyor, günlük dosyası yok (önemli)
 - [ ] 25. Yardımda 18 yanlış ifade (önemli)
 - [ ] 27. Etkisiz düğmeler: extracted trace, Num Spectra (küçük)
 - [ ] 28. Seçim temizlenince Plot yine ilk kanalı çiziyor (küçük)

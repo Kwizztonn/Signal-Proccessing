@@ -13,7 +13,13 @@ from PyQt6.QtCore import QRectF, Qt
 from gui_widgets.error_log import LOG
 from gui_widgets.plot_stack import PlotStackWidget
 
-__all__ = ["EnvelopeKurtogramWidget"]
+__all__ = ["EnvelopeKurtogramWidget", "bearing_marks"]
+
+
+def bearing_marks(bearing_freqs: dict[str, float] | None) -> list[tuple[str, float, float]]:
+    """Return name, frequency (Hz) and label height (0 to 1) of the bearing lines, with a step between neighbours."""
+    lines = sorted((freq, name) for name, freq in (bearing_freqs or {}).items() if name != "shaft_hz")
+    return [(name, freq, 0.9 - 0.2 * i) for i, (freq, name) in enumerate(lines)]
 
 
 class EnvelopeKurtogramWidget(PlotStackWidget):
@@ -85,34 +91,10 @@ class EnvelopeKurtogramWidget(PlotStackWidget):
         else:
             x0, x1, y0, y1 = 0.0, 1.0, 0.0, 1.0
 
-        band = state.get("band")
-        if band is None and isinstance(state.get("best_band"), dict):
-            best = state["best_band"]
-            band = (best.get("f_low"), best.get("f_high"))
-        if band is not None:
-            try:
-                f_low, f_high = float(band[0]), float(band[1])
-                self.env_item.setTitle(f"Envelope spectrum | demodulation band {f_low:.3g}-{f_high:.3g} Hz")
-            except Exception:
-                self.env_item.setTitle("Envelope spectrum")
-        else:
-            self.env_item.setTitle("Envelope spectrum")
-
-        bearing = state.get("bearing_freqs") or {}
-        ymax = y1
-        for label, freq in bearing.items():
-            if label == "shaft_hz":
-                continue
-            try:
-                f = float(freq)
-                if f <= 0.0 or not np.isfinite(f):
-                    continue
-                line = pg.InfiniteLine(f, angle=90, pen=pg.mkPen("#d71920", width=1.0, style=Qt.PenStyle.DashLine))
-                self.env_item.addItem(line)
-                txt = pg.TextItem(str(label), color="#d71920", anchor=(0, 1))
-                txt.setPos(f, ymax)
-                self.env_item.addItem(txt)
-            except Exception:
-                LOG.warning("Ignored error", exc_info=True)
+        for label, freq, height in bearing_marks(state.get("bearing_freqs")):
+            # A label of the line itself stays in view while the user zooms.
+            self.env_item.addItem(pg.InfiniteLine(
+                freq, angle=90, pen=pg.mkPen("#d71920", width=1.0, style=Qt.PenStyle.DashLine), label=label,
+                labelOpts={"position": height, "color": "#d71920", "anchors": [(0, 0.5), (0, 0.5)]}))
 
         self._home_ranges["env"] = (x0, x1, y0, y1)

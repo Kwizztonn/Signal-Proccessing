@@ -17,6 +17,7 @@ from __future__ import annotations
 import argparse
 import ast
 import gc
+import itertools
 import os
 import subprocess
 import sys
@@ -277,6 +278,12 @@ def test_settings_without_effect(runner: TestRunner, gui: GuiSession):
     check("Spectrum, time window longer than the record", w.plot, "WARNING: the time window goes to 500 s, 'Acc_tone' ends at 8 s")
     w.t1_spin.setValue(8.0)
     check("Spectrum, time window up to the end of the record", w.plot, None)
+    w.t1_spin.setValue(6.0)
+    nfft = w.cmb_nfft.currentText()
+    w.cmb_nfft.setCurrentText("8192")
+    check("Spectrum, record shorter than NFFT", w.plot,
+          "'Acc_tone' has 4096 samples, fewer than NFFT 8192: the rest is zeros, and lines closer than 1 Hz are not separated")
+    w.cmb_nfft.setCurrentText(nfft)
     w.chk_crop.setChecked(False)
     w.chk_env_crop.setChecked(True)
     w.env_t1_spin.setValue(500.0)
@@ -306,6 +313,126 @@ def test_settings_without_effect(runner: TestRunner, gui: GuiSession):
     trdsp.apply_order_tracking_filter = original
     w.cmb_wf_otf_mode.setCurrentText(mode)
     w.chk_wf_otf.setChecked(False)
+
+
+def test_no_channel_selected(runner: TestRunner, gui: GuiSession):
+    w = gui.window
+    w.list_channels.setCurrentRow(0)
+    w.list_channels.clearSelection()
+    before = dict(w._plot_states)
+    w.plot()
+    gui.wait()
+    errors = gui.take_errors()
+    runner.check("Nothing selected: a message, not the plot of the first channel",
+                 len(errors) == 1 and "No channel" in errors[0] and w._plot_states == before, str(errors))
+
+
+def test_waterfall_choices_stay(runner: TestRunner, gui: GuiSession):
+    """Orders and colours chosen in the Waterfall View stay for the next plot, and the exported figure has them."""
+    w = gui.window
+    w.plot_waterfall()
+    gui.wait()
+    canvas = w._waterfall_view_widget.canvas
+    canvas.clear_cursors()
+    canvas.add_cursor(0.5)
+    canvas.add_cursor(3.25)
+    canvas._open_waterfall_advanced_settings()
+    dialog = canvas._waterfall_advanced_dialog
+    before = {name: w._plot_color_cfg()[name] for name in ("cmap", "reverse")}
+    for cmap in ("magma", "gray"):
+        dialog.cmb_colormap.setCurrentText(cmap)
+        dialog.chk_reverse_colors.setChecked(True)
+        dialog.apply_to_plot()
+        kept, original = [], trdsp.Figure.savefig
+        trdsp.Figure.savefig = lambda figure, *a, **k: kept.append(figure)
+        try:
+            gui.export("_colours.png")
+        finally:
+            trdsp.Figure.savefig = original
+        maps = {image.get_cmap().name for figure in kept for ax in figure.axes for image in (*ax.images, *ax.collections)}
+        runner.check(f"Exported waterfall has the colours of the screen ({cmap})", f"{cmap}_r" in maps, str(maps))
+    dialog.close()
+    w.plot_waterfall()
+    gui.wait()
+    new = w._waterfall_view_widget.canvas
+    orders = [c.order for c in new._cursors]
+    lowest = new._upper_image_item.getColorMap().map(0.0, mode="float")
+    runner.check("The next waterfall keeps the typed orders", new is not canvas and orders == [0.5, 3.25], str(orders))
+    runner.check("The next waterfall keeps the colours", np.allclose(lowest, matplotlib.colormaps["gray_r"](0.0), atol=0.01), str(lowest))
+    errors = gui.take_errors()
+    runner.check("No error on the way", not errors, str(errors))
+    w.cmb_spec_cmap.setCurrentText(before["cmap"])
+    w.chk_spec_cmap_reverse.setChecked(before["reverse"])
+
+
+def test_envelope_inputs(runner: TestRunner, gui: GuiSession):
+    w = gui.window
+    w.env_rpm_spin.setValue(0.0)
+    w.btn_env_bearing.click()
+    errors = gui.take_errors()
+    runner.check("Bearing frequencies at 0 rpm: a message, not 0 Hz",
+                 len(errors) == 1 and "rpm" in errors[0].lower() and "=0 Hz" not in w.lbl_env_bearing.text(),
+                 f"{errors} {w.lbl_env_bearing.text()}")
+    w.cmb_env_channel.setCurrentText("Acc_bearing")
+    w.env_fs_spin.setValue(FS_HZ)
+    for low, high, want in ((1000.0, 0.0, (1000.0, FS_HZ / 2)), (0.0, 1000.0, (0.0, 1000.0)), (0.0, 0.0, None)):
+        w.env_band_low_spin.setValue(low)
+        w.env_band_high_spin.setValue(high)
+        w.btn_env_compute.click()
+        gui.wait()
+        errors = gui.take_errors()
+        band = gui.state("envelope_spectrum")["band"]
+        runner.check(f"Envelope band {low:g} to {high:g} Hz, where 0 reads 'None'", not errors and band == want, f"{band} {errors}")
+    w.env_band_low_spin.setValue(FS_HZ)
+    w.btn_env_compute.click()
+    gui.wait()
+    errors = gui.take_errors()
+    runner.check("Envelope band that starts above fs/2 is refused", len(errors) == 1, str(errors))
+    w.env_band_low_spin.setValue(0.0)
+
+
+def test_envelope_labels(runner: TestRunner, gui: GuiSession):
+    """The four bearing lines lie within 200 Hz of a 2 kHz axis: their names must be readable all the same."""
+    w = gui.window
+    w.env_rpm_spin.setValue(1797.0)
+    w.btn_env_bearing.click()
+    w.env_band_low_spin.setValue(1000.0)
+    w.env_band_high_spin.setValue(1500.0)
+    for kind, button in (("envelope_spectrum", w.btn_env_compute), ("kurtogram", w.btn_env_kurtogram)):
+        button.click()
+        gui.wait()
+        kept, original = [], trdsp.Figure.savefig
+        trdsp.Figure.savefig = lambda figure, *a, **k: kept.append(figure)
+        try:
+            gui.export("_labels.png")
+        finally:
+            trdsp.Figure.savefig = original
+        renderer = FigureCanvasAgg(kept[0])
+        renderer.draw()
+        boxes = [text.get_window_extent(renderer.get_renderer()) for text in kept[0].axes[-1 if kind == "envelope_spectrum" else 1].texts]
+        clash = [(a, b) for a, b in itertools.combinations(boxes, 2) if a.overlaps(b)]
+        runner.check(f"{kind}: the exported bearing names do not overlap", len(boxes) == 4 and not clash, f"{len(boxes)} names, {len(clash)} overlaps")
+        canvas = w._active_canvas
+        labels = [item.label for item in canvas.env_item.items if isinstance(item, pg.InfiniteLine)]
+        boxes = [label.sceneBoundingRect().adjusted(4, 4, -4, -4) for label in labels]  # without Qt's empty margin of 4 px
+        clash = [(a, b) for a, b in itertools.combinations(boxes, 2) if a.intersects(b)]
+        runner.check(f"{kind}: the bearing names on the screen do not overlap", len(boxes) == 4 and not clash, f"{len(boxes)} names, {len(clash)} overlaps")
+        shown = [canvas.title.isVisible(), canvas.env_item.titleLabel.isVisible()]
+        runner.check(f"{kind}: one title", not any(shown), str(shown))
+        stats = gui.state(kind)["stats_text"]
+        runner.check(f"{kind}: the band is written without a power of ten", "e+" not in stats, stats)
+    errors = gui.take_errors()
+    runner.check("No error with bearing lines", not errors, str(errors))
+    w.env_rpm_spin.setValue(0.0)
+    w.env_band_low_spin.setValue(0.0)
+    w.env_band_high_spin.setValue(0.0)
+
+
+def test_axes_show_plain_numbers(runner: TestRunner, gui: GuiSession):
+    """0.0006 g must not be drawn as 0.6 with a small "(x0.001)" in the axis title."""
+    axes = [axis for plot in gui.window.findChildren(pg.PlotWidget) for axis in (plot.getAxis("left"), plot.getAxis("bottom"))]
+    scaled = [axis.labelText for axis in axes if axis.autoSIPrefix]
+    runner.check("No axis divides its numbers by itself", len(axes) > 10 and not scaled, f"{len(axes)} axes, {scaled}")
 
 
 def exported_figures(gui: GuiSession, run: Callable[[], None]) -> list[tuple[str, bool]]:
@@ -503,7 +630,7 @@ def test_mouse(runner: TestRunner, gui: GuiSession):
     w.tabs.setCurrentWidget(w.tab_plot)
     w._show_inline_detail(gui.state("avg")["key"])
     plain = w._active_canvas
-    gui.app.processEvents()
+    QTest.qWait(60)  # the new plot reaches its place in the page only after some event rounds
     view, box = plain._plot_widget, plain._view_box
     pos = view.mapFromScene(box.mapViewToScene(QPointF(box.viewRect().center())))
     QTest.mouseMove(view.viewport(), pos)
@@ -1208,7 +1335,8 @@ def main() -> int:
         for test in (test_load_and_spectrum, test_waterfall_is_drawn,
                      test_repeated_waterfalls_free_their_memory, test_dialogs, test_mouse, test_envelope_tab,
                      test_wavelet_tab, test_vmd_tab, test_vmd_reports, test_rate_and_unit_from_tdms, test_missing_samples,
-                     test_names_of_saved_files, test_settings_without_effect, test_export_button_of_a_tab,
+                     test_names_of_saved_files, test_settings_without_effect, test_no_channel_selected, test_waterfall_choices_stay,
+                     test_envelope_inputs, test_envelope_labels, test_axes_show_plain_numbers, test_export_button_of_a_tab,
                      test_bearing_lines_follow_the_speed, test_canvas_guard, test_csv_file,
                      test_unv_file, test_unv_rate_and_the_other_fields, test_unv_waterfall, test_unv_start_times,
                      test_unv_start_times_of_different_files, test_close_during_a_calculation,

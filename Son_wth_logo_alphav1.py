@@ -7,7 +7,7 @@ import numpy as np
 import pandas as pd
 
 from PyQt6 import sip
-from PyQt6.QtCore import PYQT_VERSION_STR, QPoint, Qt, QObject, QThread, QTimer, pyqtSignal, pyqtSlot, QRectF
+from PyQt6.QtCore import PYQT_VERSION_STR, QPoint, Qt, QObject, QSignalBlocker, QThread, QTimer, pyqtSignal, pyqtSlot, QRectF
 from PyQt6.QtWidgets import (
     QApplication, QMainWindow, QWidget, QVBoxLayout, QHBoxLayout,
     QPushButton, QLabel, QFileDialog, QComboBox, QDoubleSpinBox,
@@ -88,7 +88,7 @@ except Exception:
     _HAVE_ENVELOPE_BACKEND = False
 
 try:
-    from gui_widgets.envelope_widget import EnvelopeKurtogramWidget
+    from gui_widgets.envelope_widget import EnvelopeKurtogramWidget, bearing_marks
 except Exception:
     EnvelopeKurtogramWidget = None
 
@@ -112,9 +112,10 @@ from dsp_core.order_filter import isolate_order
 from dsp_core.vmd_decomposition import SAMPLES_PER_REV, compute_order_vmd, compute_vmd, resample_to_orders, speed_at
 from dsp_core.waterfall_signals import resample_band_limited, speed_turning_index
 from gui_widgets.error_log import LOG, ErrorReporter, default_log_path, start_log
+from gui_widgets.plot_stack import show_plain_numbers
 from gui_widgets.peak_image import PeakImageItem, draw_peak_image, peak_per_pixel
 from gui_widgets.vmd_widget import VmdWidget, build_vmd_figure, vmd_panels
-from file_io.table_reader import column_names, read_column, table_note
+from file_io.table_reader import column_names, read_column, sheet_names, table_note
 from file_io.unv_reader import read_channels, read_data
 
 # Plot kinds with their own canvas; every other kind but "waterfall" uses InteractivePlotWidget.
@@ -518,7 +519,7 @@ def apply_order_tracking_filter(
     filter_type: str = "Band-pass",
     filter_order: int = 4,
     output_type: str = "Amplitude",
-) -> tuple:
+) -> np.ndarray:
     """Frequency-domain order mask (frame-based, RPM-adaptive).
 
     For each FFT frame, computes the center frequency
@@ -528,8 +529,7 @@ def apply_order_tracking_filter(
 
     Band-pass keeps only the band; Band-stop notches it.  The returned map
     has the same shape as ``frame_spectra_linear`` and represents the spectra
-    after the filter is applied.  A 1-D trace of band-energy vs frame is also
-    returned so the GUI can display the extracted order.
+    after the filter is applied.
 
     Notes
     -----
@@ -541,7 +541,7 @@ def apply_order_tracking_filter(
     S = np.asarray(frame_spectra_linear, dtype=np.float64)
 
     if S.ndim != 2 or freqs.size != S.shape[1]:
-        return S.copy(), np.zeros(S.shape[0], dtype=np.float64)
+        return S.copy()
 
     k = float(target_order)
     bw = max(0.0, float(half_bw))
@@ -551,7 +551,6 @@ def apply_order_tracking_filter(
     is_amplitude = normalize_output_type(output_type) in ("Amplitude", "ASD")
 
     out = np.zeros_like(S)
-    trace = np.zeros(S.shape[0], dtype=np.float64)
 
     # Butterworth power response:
     #   |H(f)|^2 = 1 / (1 + ((f - fc)/bw)^(2n))   (band-pass)
@@ -585,13 +584,7 @@ def apply_order_tracking_filter(
         else:
             out[i, :] = S[i, :] * power_gain
 
-        # Extracted trace (sum of band energy, sqrt for amplitude semantics).
-        # We use the band-pass response regardless of selected type so that
-        # the trace always tracks the chosen order's content.
-        bp = 1.0 / (1.0 + denom)
-        trace[i] = float(np.sqrt(np.sum((S[i, :] ** 2) * bp)))
-
-    return out, trace
+    return out
 
 
 
@@ -1064,8 +1057,7 @@ def detect_file_type(path: str) -> str:
 
 def read_source_container_names(path: str, file_type: str):
     if file_type == "excel":
-        xls = pd.ExcelFile(path)
-        names = list(xls.sheet_names)
+        names = sheet_names(path)
         if not names:
             raise RuntimeError("No sheets found in the Excel file.")
         return names
@@ -1367,6 +1359,7 @@ class InteractivePlotWidget(QWidget):
         pw.setMenuEnabled(False)
         pw.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding)
         pi = pw.getPlotItem()
+        show_plain_numbers(pw)
         vb = pi.getViewBox()
         vb.setMouseMode(pg.ViewBox.RectMode if self._rect_zoom_active else pg.ViewBox.PanMode)
         vb.enableAutoRange(pg.ViewBox.XYAxes, False)
@@ -2452,6 +2445,7 @@ class WaterfallOrderCursor(QObject):
 
 
 class WaterfallPlotWidget(QWidget):
+    color_settings_applied = pyqtSignal(dict)  # what the user chose in the advanced settings
     clicked = pyqtSignal()
     color_levels_changed = pyqtSignal(float, float)
     color_levels_change_finished = pyqtSignal(float, float)
@@ -2505,8 +2499,6 @@ class WaterfallPlotWidget(QWidget):
         self.freqs_trace = np.array([], dtype=np.float64)
         self.rpms = np.array([], dtype=np.float64)
         self.S = np.empty((0, 0), dtype=np.float64)
-        self.rpms_analysis = np.array([], dtype=np.float64)
-        self.S_analysis = np.empty((0, 0), dtype=np.float64)
         self.frame_rpms = np.array([], dtype=np.float64)
         self.frame_spectra_linear = np.empty((0, 0), dtype=np.float64)
         self.rpms_full_display = np.array([], dtype=np.float64)
@@ -2609,8 +2601,8 @@ class WaterfallPlotWidget(QWidget):
         self.lower_item.showGrid(x=True, y=True, alpha=0.25)
         self.lower_item.setLabel("bottom", "RPM")
         self.lower_item.setLabel("left", "Amplitude")
-        # This plot is too low for a label with pyqtgraph's "(x0.001)": it was cut and 0.6 g read as 600.
-        self.lower_item.getAxis("left").enableAutoSIPrefix(False)
+        show_plain_numbers(self.upper)
+        show_plain_numbers(self.lower)
         self.lower.setMenuEnabled(False)
 
         self.upper_hover_label = QLabel(self.upper.viewport())
@@ -2938,7 +2930,6 @@ class WaterfallPlotWidget(QWidget):
 
             current_shape = tuple(self.S.shape) if isinstance(self.S, np.ndarray) else None
             full_shape = tuple(self.S_full_display.shape) if isinstance(self.S_full_display, np.ndarray) else None
-            analysis_shape = tuple(self.S_analysis.shape) if isinstance(self.S_analysis, np.ndarray) else None
 
             disp = getattr(self, "_display_S", None)
             disp_shape = tuple(disp.shape) if isinstance(disp, np.ndarray) else None
@@ -2954,7 +2945,7 @@ class WaterfallPlotWidget(QWidget):
                     f"[{tag}] x=({xr[0]:.3f},{xr[1]:.3f}) w={xw:.3f} | "
                     f"y=({yr[0]:.3f},{yr[1]:.3f}) h={yw:.3f} | "
                     f"current_S={current_shape} | display_S={disp_shape} | "
-                    f"full_S={full_shape} | analysis_S={analysis_shape} | "
+                    f"full_S={full_shape} | "
                     f"px_per_freq_bin~{xw / float(ncols):.6f}"
                 )
         except Exception as e:
@@ -3930,8 +3921,6 @@ class WaterfallPlotWidget(QWidget):
         self.freqs_trace = self.freqs_full_display.copy()
         self.rpms_trace = self.rpms_full_display.copy()
         self.S_trace = self.S_full_display.copy()
-        self.rpms_analysis = np.asarray(state.get("rpms_analysis", state["rpms"]), dtype=np.float64)
-        self.S_analysis = np.asarray(state.get("S_analysis", state["S"]), dtype=np.float64)
         self.frame_rpms = np.asarray(state.get("frame_rpms", []), dtype=np.float64)
         self.frame_spectra_linear = np.asarray(state.get("frame_spectra_linear", []), dtype=np.float64)
         self._viewport_dense_factor = float(max(1.0, state.get("viewport_dense_factor", 4)))
@@ -4342,6 +4331,7 @@ class WaterfallAdvancedSettingsDialog(QDialog):
             return
         ok = wf.apply_waterfall_display_settings(self._collect_settings())
         if ok:
+            wf.color_settings_applied.emit(dict(wf._last_color_cfg))
             self.refresh_from_widget()
 
 
@@ -4479,6 +4469,11 @@ class PlotWorker(QObject):
             self.warnings.append(f"the time window goes to {t1:g} s, '{name}' ends at {n / fs:.4g} s")
 
         return y[i0:i1]
+
+    def _warn_if_shorter_than_nfft(self, what: str, n: int, fs: float, nfft: int) -> None:
+        if n < nfft:
+            self.warnings.append(f"{what} has {n} samples, fewer than NFFT {nfft}: the rest is zeros, "
+                                 f"and lines closer than {fs / n:.3g} Hz are not separated")
 
     def _prep_signal_with_fs(self, y: np.ndarray, fs: float, name: str, gaps_allowed: bool = False) -> np.ndarray:
         crop = bool(self.cfg["crop"])
@@ -4712,8 +4707,7 @@ class PlotWorker(QObject):
 
     def _build_dense_waterfall_display(self, frame_rpms: np.ndarray, spectra_linear: np.ndarray,
                                        output_type: str, scale: str,
-                                       base_count: int, dense_factor: int = 6,
-                                       max_points: int = 12000):
+                                       dense_factor: int = 6, min_points: int = 6000, max_points: int = 12000):
         frame_rpms = np.asarray(frame_rpms, dtype=np.float64)
         spectra_linear = np.asarray(spectra_linear, dtype=np.float64)
 
@@ -4725,10 +4719,7 @@ class PlotWorker(QObject):
             S_single = self._convert_waterfall_scale(spectra_u, output_type, scale)
             return frame_rpms_u.copy(), S_single.copy()
 
-        dense_factor = int(max(1, dense_factor))
-        dense_n = int(max(frame_rpms_u.size * dense_factor, base_count * dense_factor))
-        dense_n = int(min(max_points, dense_n))
-        dense_n = max(2, dense_n)
+        dense_n = min(max_points, max(min_points, frame_rpms_u.size * dense_factor))
 
         display_rpms = np.linspace(float(frame_rpms_u[0]), float(frame_rpms_u[-1]), dense_n)
         S_display_linear = np.empty((display_rpms.size, spectra_u.shape[1]), dtype=np.float64)
@@ -4742,7 +4733,7 @@ class PlotWorker(QObject):
     def _compute_waterfall_map(self, acc: np.ndarray, rpm: np.ndarray, fs: float,
                                nfft: int, overlap_pct: float,
                                output_type: str, scale: str,
-                               num_spectra: int = 100, num_buffers: int = 1,
+                               num_buffers: int = 1,
                                rpm_label_method: str = "Window-weighted (Hanning)"):
         """Waterfall FFT map. Vectorized framing/FFT, selectable Hann kind.
 
@@ -4763,6 +4754,7 @@ class PlotWorker(QObject):
         acc = acc[:n_common]
         rpm = rpm[:n_common]
 
+        self._warn_if_shorter_than_nfft("the record", n_common, fs, nfft)
         nperseg = min(nfft, n_common)
         if nperseg <= 1:
             raise RuntimeError("Segment length too short for FFT.")
@@ -4836,59 +4828,26 @@ class PlotWorker(QObject):
         frame_rpms, power = aggregate_duplicate_rpms(frame_rpms, power)
         spectra_smoothed = power ** (1.0 / exponent)
 
-        # Number of spectra controls the RPM analysis/display slice count.
-        # It resamples already-computed FFT frames and therefore cannot improve
-        # true frequency resolution; df remains fs/nfft (or the effective FFT
-        # window length). Higher overlap increases frame density, not independent
-        # frequency-bin resolution.
-        min_rpm = float(frame_rpms[0])
-        max_rpm = float(frame_rpms[-1])
-        if min_rpm == max_rpm:
-            target_rpms = np.array([min_rpm], dtype=np.float64)
-            S_analysis_linear = spectra_smoothed[:1, :]
-        else:
-            target_count = max(1, int(num_spectra))
-            target_rpms = np.linspace(min_rpm, max_rpm, target_count, dtype=np.float64)
-
-            if target_count == frame_rpms.size:
-                S_analysis_linear = spectra_smoothed
-            else:
-                S_analysis_linear = np.empty((target_count, spectra_smoothed.shape[1]), dtype=np.float64)
-                for j in range(spectra_smoothed.shape[1]):
-                    S_analysis_linear[:, j] = np.interp(target_rpms, frame_rpms, spectra_smoothed[:, j])
-
-        S_analysis_linear = np.maximum(np.asarray(S_analysis_linear, dtype=np.float64), 0.0)
-        S_analysis = self._convert_waterfall_scale(S_analysis_linear, output_type, scale)
-
-        dense_factor = int(max(1, self.cfg.get("waterfall_display_dense_factor", 6)))
-        max_points = int(max(200, self.cfg.get("waterfall_display_max_points", 12000)))
         rpms_display, S_display = self._build_dense_waterfall_display(
             frame_rpms=frame_rpms,
             spectra_linear=spectra_smoothed,
             output_type=output_type,
             scale=scale,
-            base_count=int(max(1, num_spectra)),
-            dense_factor=dense_factor,
-            max_points=max_points,
         )
 
         return {
             "freqs": freqs,
             "freqs_analysis": freqs.copy(),
             "freqs_display": freqs.copy(),
-            "rpms_analysis": target_rpms,
-            "S_analysis": S_analysis,
             "frame_rpms": frame_rpms,
             "frame_spectra_linear": spectra_smoothed,
             "raw_frame_rpms_time": raw_frame_rpms_time,
             "raw_frame_times_s": raw_frame_times_s,
             "raw_frame_spectra_linear_time": raw_frame_spectra_linear_time,
-            "rpms_display": rpms_display if rpms_display.size else target_rpms,
-            "S_display": S_display if S_display.size else S_analysis,
+            "rpms_display": rpms_display,
+            "S_display": S_display,
             "raw_frame_count": n_valid,
-            "analysis_spectrum_count": int(target_rpms.size),
             "buffers_per_spectrum": int(num_buffers),
-            "analysis_interpolated": bool(target_rpms.size != frame_rpms.size),
         }
 
     def _processing_title(self, use_filtered: bool, signal_kind: str) -> str:
@@ -4967,13 +4926,12 @@ class PlotWorker(QObject):
         if otf_mode.startswith("Time-domain") and bool(self.cfg.get("waterfall_otf_enabled", False)):
             acc, otf_time_info = apply_time_domain_order_filter(acc, rpm, wf_fs, self.cfg)
 
-        num_spectra = max(1, int(self.cfg.get("waterfall_num_spectra", 100)))
         num_buffers = max(1, int(self.cfg.get("waterfall_num_buffers", 1)))
         wf_domain = str(self.cfg.get("waterfall_domain", "Frequency Waterfall")).strip()
 
         wf_map = self._compute_waterfall_map(
             acc, rpm, wf_fs, nfft, overlap_pct, out_type, scale,
-            num_spectra, num_buffers, rpm_label_method=rpm_label_method
+            num_buffers, rpm_label_method=rpm_label_method
         )
 
         turn = speed_turning_index(wf_map["raw_frame_rpms_time"])
@@ -5024,7 +4982,7 @@ class PlotWorker(QObject):
                 "title": (
                     f"{acc_file_base} | Order Waterfall | Acc={acc_name} | RPM={rpm_name}"
                     f" | NFFT={nfft}, Overlap={overlap_pct:.1f}% | OrderMax={order_max:.1f}"
-                    f" | Spectra={num_spectra} | {out_type} ({scale})" + otf_tag
+                    f" | {out_type} ({scale})" + otf_tag
                 ),
                 "otf_info": otf_info,
                 "xlabel": "Order",
@@ -5035,8 +4993,6 @@ class PlotWorker(QObject):
                 "freqs_display": order_axis.copy(),
                 "rpms": sorted_rpms,
                 "S": S_order,
-                "rpms_analysis": sorted_rpms,
-                "S_analysis": S_order,
                 "rpms_display": sorted_rpms,
                 "S_display": S_order,
                 # Keep raw frame data for order-cursor extraction
@@ -5049,21 +5005,19 @@ class PlotWorker(QObject):
                 "order_bw": float(self.cfg.get("waterfall_order_bw", 0.0)),
                 "order_bw_unit": self.cfg.get("waterfall_order_bw_unit", "Hz"),
                 "raw_frame_count": wf_map.get("raw_frame_count"),
-                "analysis_spectrum_count": wf_map.get("analysis_spectrum_count"),
                 "buffers_per_spectrum": wf_map.get("buffers_per_spectrum"),
-                "analysis_interpolated": wf_map.get("analysis_interpolated"),
                 "stats_text": (
                     f"Order Waterfall | Acc={acc_name} (fs={fs_acc:g} Hz) | "
                     f"RPM={rpm_name} (fs={fs_rpm:g} Hz) | FFT fs={wf_fs:g} Hz | "
-                    f"NFFT={nfft} | Spectra={num_spectra} | OrderMax={order_max:.1f}"
+                    f"NFFT={nfft} | OrderMax={order_max:.1f}"
                 ),
             }
 
         # ── Frequency-domain waterfall path (original behavior) ─────────
         freqs = wf_map["freqs"]
         freqs_display = wf_map.get("freqs_display", freqs)
-        rpms = wf_map["rpms_display"] if wf_map["rpms_display"].size else wf_map["rpms_analysis"]
-        S_map = wf_map["S_display"] if wf_map["S_display"].size else wf_map["S_analysis"]
+        rpms = wf_map["rpms_display"]
+        S_map = wf_map["S_display"]
 
         same_source = (
             acc_file_base == rpm_file_base and
@@ -5077,14 +5031,14 @@ class PlotWorker(QObject):
             title = (
                 f"{acc_file_base} | {acc_group} | Waterfall | Acc={acc_name} | RPM={rpm_name}"
                 f" | {align_txt} | FilterTarget={filt_target}"
-                f" | NFFT={nfft}, Overlap={overlap_pct:.1f}% | Spectra={num_spectra} | Buffers/Spectrum={num_buffers} | {out_type} ({scale})"
+                f" | NFFT={nfft}, Overlap={overlap_pct:.1f}% | Buffers/Spectrum={num_buffers} | {out_type} ({scale})"
             )
         else:
             title = (
                 f"Waterfall | Acc={acc_name} @ {acc_file_base}/{acc_group} | "
                 f"RPM={rpm_name} @ {rpm_file_base}/{rpm_group} | "
                 f"{align_txt} | FilterTarget={filt_target} | "
-                f"NFFT={nfft}, Overlap={overlap_pct:.1f}% | Spectra={num_spectra} | Buffers/Spectrum={num_buffers} | {out_type} ({scale})"
+                f"NFFT={nfft}, Overlap={overlap_pct:.1f}% | Buffers/Spectrum={num_buffers} | {out_type} ({scale})"
             )
 
         key = f"waterfall|{acc_file_base}|{acc_group}|{acc_name}|{rpm_file_base}|{rpm_group}|{rpm_name}"
@@ -5114,8 +5068,6 @@ class PlotWorker(QObject):
             "freqs_display": freqs_display,
             "rpms": rpms,
             "S": S_map,
-            "rpms_analysis": wf_map["rpms_analysis"],
-            "S_analysis": wf_map["S_analysis"],
             "rpms_display": rpms,
             "S_display": S_map,
             "frame_rpms": wf_map["frame_rpms"],
@@ -5135,14 +5087,12 @@ class PlotWorker(QObject):
             "order_bw": float(self.cfg.get("waterfall_order_bw", 0.0)),
             "order_bw_unit": self.cfg.get("waterfall_order_bw_unit", "Hz"),
             "raw_frame_count": wf_map.get("raw_frame_count"),
-            "analysis_spectrum_count": wf_map.get("analysis_spectrum_count"),
             "buffers_per_spectrum": wf_map.get("buffers_per_spectrum"),
-            "analysis_interpolated": wf_map.get("analysis_interpolated"),
             "stats_text": (
                 f"Waterfall built from Acc={acc_name} ({acc_file_base}/{acc_group}, fs={fs_acc:g} Hz) and "
                 f"RPM={rpm_name} ({rpm_file_base}/{rpm_group}, fs={fs_rpm:g} Hz) | "
                 f"{resample_mode} | Interp={interp_mode} | RPM label={rpm_label_method} | FFT fs={wf_fs:g} Hz | "
-                f"Spectra={num_spectra} | Buffers/Spectrum={num_buffers}"
+                f"Buffers/Spectrum={num_buffers}"
             ),
             # COT: computed when checkbox is enabled. Stored for downstream use.
             "cot_results": self._maybe_compute_cot(acc, rpm, wf_fs),
@@ -5171,7 +5121,7 @@ class PlotWorker(QObject):
         if freqs.size == 0 or frame_rpms.size == 0 or frame_spec.size == 0:
             return None
 
-        filtered_frames, trace = apply_order_tracking_filter(
+        filtered_frames = apply_order_tracking_filter(
             freqs, frame_rpms, frame_spec,
             target_order=target,
             half_bw=half_bw,
@@ -5182,10 +5132,7 @@ class PlotWorker(QObject):
         )
         wf_map["frame_spectra_linear"] = filtered_frames
 
-        # Rebuild S_analysis / S_display by re-interpolating the filtered
-        # frames onto the existing RPM grids so the downstream display
-        # matches the new content.
-        rpms_analysis = np.asarray(wf_map.get("rpms_analysis", []), dtype=np.float64)
+        # Re-interpolate the filtered frames onto the displayed speeds.
         rpms_display = np.asarray(wf_map.get("rpms_display", []), dtype=np.float64)
 
         def _interp_to(target_rpms):
@@ -5202,11 +5149,8 @@ class PlotWorker(QObject):
                                       left=spec_sorted[0, j], right=spec_sorted[-1, j])
             return np.maximum(out, 0.0)
 
-        S_an_linear = _interp_to(rpms_analysis)
-        S_dp_linear = _interp_to(rpms_display) if rpms_display.size else S_an_linear
 
-        wf_map["S_analysis"] = self._convert_waterfall_scale(S_an_linear, output_type, scale)
-        wf_map["S_display"] = self._convert_waterfall_scale(S_dp_linear, output_type, scale)
+        wf_map["S_display"] = self._convert_waterfall_scale(_interp_to(rpms_display), output_type, scale)
 
         return {
             "enabled": True,
@@ -5216,9 +5160,6 @@ class PlotWorker(QObject):
             "bw_unit": bw_unit,
             "filter_type": ftype,
             "filter_order": forder,
-            "trace_rpms": frame_rpms.copy(),
-            "trace_amp": trace,
-            "show_trace": bool(self.cfg.get("waterfall_otf_show_trace", True)),
         }
 
     def _maybe_compute_cot(self, acc: np.ndarray, rpm_aligned: np.ndarray, fs: float):
@@ -5408,7 +5349,7 @@ class PlotWorker(QObject):
                 "scale": "Linear",
                 "stats_text": (
                     f"Envelope/Kurtogram | {name} | fs={fs:g} Hz | samples={y.size} | "
-                    f"best={best['f_low']:.3g}-{best['f_high']:.3g} Hz | K={best['kurtosis']:.3g}"
+                    f"best={best['f_low']:.6g}-{best['f_high']:.6g} Hz | K={best['kurtosis']:.3g}"
                 ),
             }]
 
@@ -5596,6 +5537,7 @@ class PlotWorker(QObject):
 
         for nm in names:
             y = self._get_processed_signal(np.asarray(raw_signals[nm]), nm)
+            self._warn_if_shorter_than_nfft(f"'{nm}'", y.size, fs, nfft)
             proc_title = self._processing_title(use_filtered, signal_kind)
             base_key = f"{signal_kind}|{group_or_sheet}|{nm}"
 
@@ -5943,7 +5885,7 @@ class MainWindow(QMainWindow):
         for cmap_name in [
             "viridis", "plasma", "inferno", "magma", "cividis",
             "turbo", "jet", "hot", "cool", "coolwarm",
-            "nipy_spectral", "gist_rainbow"
+            "nipy_spectral", "gist_rainbow", "gray"
         ]:
             self.cmb_spec_cmap.addItem(make_colormap_preview_icon(cmap_name), cmap_name)
         self.cmb_spec_cmap.setCurrentText("viridis")
@@ -6477,6 +6419,24 @@ class MainWindow(QMainWindow):
             canvas.color_levels_change_finished.connect(self._on_canvas_color_levels_change_finished)
         except Exception:
             LOG.warning("Ignored error", exc_info=True)
+        if isinstance(canvas, WaterfallPlotWidget):
+            canvas.color_settings_applied.connect(self._take_over_color_cfg)
+
+    def _take_over_color_cfg(self, cfg: dict):
+        """Show the colours chosen on a waterfall in the controls, which the next plot and the export read."""
+        controls = (self.cmb_spec_cmap, self.chk_spec_cmap_reverse, self.chk_manual_clim, self.spec_vmin_spin,
+                    self.spec_vmax_spin, self.spec_levels_spin, self.cmb_color_mode)
+        blockers = [QSignalBlocker(control) for control in controls]  # the canvas has these colours already
+        self.cmb_spec_cmap.setCurrentText(cfg["cmap"])
+        self.chk_spec_cmap_reverse.setChecked(cfg["reverse"])
+        self.chk_manual_clim.setChecked(cfg["manual_clim"])
+        self.spec_vmin_spin.setValue(cfg["vmin"])
+        self.spec_vmax_spin.setValue(cfg["vmax"])
+        self.spec_levels_spin.setValue(int(cfg["dyn_range_db"]))
+        self.cmb_color_mode.setCurrentText(cfg["color_mode"])
+        self.custom_color_bands = [dict(band) for band in cfg["custom_bands"]]
+        del blockers
+        self._sync_spectrogram_controls()
 
     def _has_active_color_plot(self):
         state = self._plot_states.get(self._active_plot_key) if self._active_plot_key else None
@@ -6921,8 +6881,7 @@ class MainWindow(QMainWindow):
         self._refresh_enabled_state()
 
     def _get_selected_names(self):
-        items = self.list_channels.selectedItems()
-        return [it.text() for it in items] if items else ([self.list_channels.currentItem().text()] if self.list_channels.currentItem() else [])
+        return [it.text() for it in self.list_channels.selectedItems()]
 
     def _set_combo_item_enabled(self, combo, index, enabled):
         try:
@@ -7360,7 +7319,9 @@ class MainWindow(QMainWindow):
         self._waterfall_result_key = key
 
         old = getattr(self, "_waterfall_view_widget", None)
+        orders = None
         if old is not None:
+            orders = [cursor.order for cursor in old.canvas._cursors]
             try:
                 self._waterfall_view_lay.removeWidget(old)
                 old.setParent(None)
@@ -7384,6 +7345,10 @@ class MainWindow(QMainWindow):
         detail.activated.connect(self._set_active_canvas)
         self._connect_canvas_color_signals(detail.canvas)
         self._draw_state_on_canvas(detail.canvas, state, preserve_limits=False)
+        if orders is not None:
+            detail.canvas.clear_cursors()
+            for order in orders:
+                detail.canvas.add_cursor(order)
 
         self._waterfall_view_widget = detail
         self._waterfall_view_lay.addWidget(detail, 1)
@@ -7701,15 +7666,11 @@ class MainWindow(QMainWindow):
                 ax_env.grid(True, alpha=0.3)
                 if state["kind"] != "kurtogram":
                     fig.suptitle(state["title"], wrap=True)
-                bearing = state.get("bearing_freqs") or {}
-                for label, freq in bearing.items():
-                    if label == "shaft_hz":
-                        continue
-                    try:
-                        ax_env.axvline(float(freq), color="red", ls="--", lw=0.8)
-                        ax_env.text(float(freq), ax_env.get_ylim()[1], label, rotation=90, va="top", color="red", fontsize=8)
-                    except Exception:
-                        LOG.warning("Ignored error", exc_info=True)
+                for label, freq, height in bearing_marks(state.get("bearing_freqs")):
+                    ax_env.axvline(freq, color="red", ls="--", lw=0.8)
+                    ax_env.annotate(label, (freq, height), xycoords=("data", "axes fraction"), xytext=(3, 0),
+                                    textcoords="offset points", va="center", color="red", fontsize=8,
+                                    bbox={"facecolor": "white", "edgecolor": "none", "alpha": 0.7, "pad": 0.5})
 
                 fig.savefig(path, dpi=300)
                 QMessageBox.information(self, "Export", f"Plot exported successfully:\n{path}")
@@ -8134,16 +8095,7 @@ This is different from an STFT spectrogram, which is <b>Frequency vs Time</b>.</
 a selected-order band around <i>f = order × RPM / 60</i>. An order cursor is only a visual guide drawn
 on top of the result.</p>
 <table width="100%" cellspacing="4">
-<tr><td width="28%"><b>Number of Spectra</b></td>
-    <td><b>Display density</b> — the minimum number of RPM rows shown in the waterfall after
-    RPM-axis interpolation.<br>
-    A larger value makes the waterfall look denser and smoother, but
-    <i>does not create new physical information</i>.
-    The actual resolution is determined by how many FFT frames were computed from the raw signal.
-    If you set Num Spectra much larger than the number of raw frames, the extra rows are
-    interpolated from the existing frames.<br>
-    <b>Tip:</b> start with Num Spectra ≈ number of raw FFT frames (shown in the stats label after plotting).</td></tr>
-<tr><td><b>Number of Buffers</b></td>
+<tr><td width="28%"><b>Number of Buffers</b></td>
     <td><b>Smoothing kernel width</b> — how many neighboring raw FFT frames are averaged together
     for each RPM position (mean power, as in Welch's method); the row carries their mean speed.<br>
     Num Buffers = 1 means no smoothing (each frame is its own spectrum).
@@ -8151,9 +8103,8 @@ on top of the result.</p>
     and hide rapid RPM-speed transitions.<br>
     <b>Rule of thumb:</b> keep Num Buffers ≤ 3–5 unless your data is very noisy.</td></tr>
 <tr><td><b>Display density vs true resolution</b></td>
-    <td>Num Spectra controls how finely the RPM axis is sampled for display.
+    <td>The picture is interpolated between the raw frames, so its rows are finer than the measurement.
     Num Buffers controls spectral smoothing in the raw data.
-    Increasing Num Spectra beyond the raw frame count only adds interpolated rows.
     True RPM resolution depends on the hop size: ΔRPM ≈ (RPM range) / (number of raw frames).</td></tr>
 <tr><td><b>RPM label method</b></td>
     <td>How a single RPM value is assigned to each FFT frame:<br>
@@ -8209,7 +8160,6 @@ on top of the result.</p>
         _section("5 · Best Practices &amp; Warnings", """
 <ul>
   <li><b>Wrong fs</b> shifts the entire frequency axis — always verify fs matches your hardware setting.</li>
-  <li><b>Large Num Spectra</b> controls display interpolation density only; it makes the plot look smoother but adds no real information beyond the raw frame count.</li>
   <li><b>Large Num Buffers</b> smooths neighboring frames and may hide sharp spectral peaks — use sparingly.</li>
   <li><b>STFT vs Waterfall:</b> STFT is Frequency vs Time; Waterfall is Frequency vs RPM and appears only in the dedicated Waterfall View tab.</li>
   <li><b>Too much overlap</b> (e.g. 95 %) creates very many frames but does not improve frequency resolution.</li>
@@ -8262,14 +8212,12 @@ on top of the result.</p>
             "wf_resample": "<b>Resample mode</b><br><br>Controls which signal is interpolated so acceleration and RPM share a timebase. Resample RPM → Acc timebase usually preserves the vibration waveform and is recommended when acceleration is sampled faster.<br><br><b>Use Trim only</b> only when both files already share fs and timing.",
             "wf_interp": "<b>Interpolation mode</b><br><br>Linear interpolation is smooth and usually best for RPM because speed changes continuously. Nearest preserves original samples but can create stair-step RPM labels.<br><br><b>Start with:</b> Linear for run-up/coast-down data.",
             "wf_rpm_label": "<b>RPM label method</b><br><br>Assigns one RPM value to each FFT frame. Center sample is simple, Median rejects spikes, and Window-weighted Hann matches the FFT window weighting.<br><br><b>Start with:</b> Window-weighted (Hanning) for run-up/coast-down data.",
-            "wf_spectra": "<b>Num Spectra</b><br><br>Controls display interpolation density: the minimum number of RPM rows in the waterfall image. It makes the display smoother but does not increase physical resolution beyond the raw FFT frame count.<br><br><b>Start with:</b> near the raw frame count shown in the stats text.",
             "wf_buffers": "<b>Num Buffers</b><br><br>Number of neighboring FFT frames averaged (as power) into each row before display. Larger values reduce random noise but blur narrow peaks and fast speed transitions.<br><br><b>Start with:</b> 1 (no smoothing), then 3–5 only if the waterfall is very noisy.",
             "wf_otf_enable": "<b>Order Tracking Filter enable</b><br><br>Enables a true filter around the selected order trajectory f = order × RPM / 60. This changes the displayed waterfall data; it is not merely a cursor overlay.<br><br><b>Use when:</b> isolating one order family or rejecting it with band-stop mode.",
             "wf_target_order": "<b>Target order k</b><br><br>The shaft order to isolate or reject. For example 1.0x follows f = RPM/60, 2.0x follows twice running speed.<br><br><b>Start with:</b> 1.0 for running speed, then known gear/blade/bearing orders as needed.",
             "wf_half_bw": "<b>Half-bandwidth</b><br><br>Width on either side of the target order trajectory. Too narrow can miss smeared or speed-varying energy; too wide includes neighboring orders/noise.<br><br><b>Start with:</b> a small order bandwidth (such as 0.05–0.10 order) or a Hz width matched to expected speed variation.",
             "wf_bw_unit": "<b>Bandwidth unit: Order vs Hz</b><br><br>Order bandwidth scales with RPM, keeping a proportional band around k×RPM/60. Hz bandwidth stays fixed in frequency regardless of RPM.<br><br><b>Use Order</b> for rotating-order phenomena; <b>use Hz</b> for fixed-frequency resonances.",
             "wf_otf_type": "<b>Band-pass vs Band-stop</b><br><br>Band-pass keeps only the selected-order neighborhood. Band-stop removes that order neighborhood while leaving other content visible.<br><br><b>Warning:</b> either mode changes the data, unlike visual order cursors.",
-            "wf_trace": "<b>Show extracted trace vs RPM</b><br><br>Displays the selected-order amplitude trend in the lower waterfall panel. This helps quantify how an order grows or decays with speed.<br><br><b>Interpretation:</b> the trace follows the configured order/band settings and should be compared with the heatmap context.",
             "wf_open_3d": "<b>Open 3D waterfall</b><br><br>Automatically opens a 3D standalone waterfall view after computation. Useful for presentations and shape inspection, but the 2D heatmap is usually better for precise cursor reading.<br><br><b>Tip:</b> leave off during iterative parameter tuning.",
             "wf_open_2d": "<b>Open 2D Standalone</b><br><br>Opens the waterfall heatmap in a separate Matplotlib window using the current colormap, color limits, zoom viewport, and order cursors when available.<br><br><b>Use for:</b> publication-style export or comparing a standalone view with the main GUI.",
         }
@@ -8700,6 +8648,9 @@ on top of the result.</p>
         if extract_bearing_fault_frequencies is None:
             self._err("Bearing frequency backend is not available.")
             return
+        if self.env_rpm_spin.value() <= 0.0:
+            self._err("The shaft speed is 0 rpm: type the speed, the bearing frequencies follow from it.")
+            return
         try:
             freqs = extract_bearing_fault_frequencies(
                 rpm=float(self.env_rpm_spin.value()),
@@ -8721,8 +8672,10 @@ on top of the result.</p>
         high = float(self.env_band_high_spin.value())
         if low <= 0.0 and high <= 0.0:
             return None
+        if high <= 0.0:  # shown as "None": no upper limit
+            high = float(self.env_fs_spin.value()) / 2.0
         if high <= low:
-            raise ValueError("Envelope bandpass high frequency must be greater than low frequency.")
+            raise ValueError(f"The band-pass range {low:g} to {high:g} Hz is empty: the high frequency must be above the low one.")
         return (low, high)
 
     def _diagnostic_cfg(self, mode, channel_combo, fs_spin, crop_box, t0_spin, t1_spin):
@@ -8859,19 +8812,6 @@ on top of the result.</p>
         self.wf_ovl_spin.setDecimals(1)
         self.wf_ovl_spin.setSingleStep(5.0)
         self.wf_ovl_spin.setValue(67.0)
-
-        self.wf_num_spectra_spin = QSpinBox()
-        self.wf_num_spectra_spin.setRange(10, 5000)
-        self.wf_num_spectra_spin.setValue(1000)
-        self.wf_num_spectra_spin.setToolTip(
-            "Number of Spectra — RPM analysis/display rows after interpolation.\n"
-            "Larger = denser time/RPM sampling view, NOT finer frequency bins.\n"
-            "Frequency resolution remains Δf = fs / NFFT; overlap only increases frame density.\n"
-            "Click the ? button for a full explanation."
-        )
-        self.btn_wf_num_spectra_help = self._make_help_button(
-            "Number of Spectra — Explanation", self._help_html("wf_spectra"), "Number of Spectra"
-        )
 
         self.wf_num_buffers_spin = QSpinBox()
         self.wf_num_buffers_spin.setRange(1, 500)
@@ -9040,10 +8980,6 @@ on top of the result.</p>
         )
         self.wf_otf_filter_order_spin.setEnabled(False)
 
-        self.chk_wf_otf_trace = QCheckBox("Show extracted trace vs RPM")
-        self.chk_wf_otf_trace.setChecked(True)
-        self.chk_wf_otf_trace.setEnabled(False)
-
         def _sync_otf_enabled(*_):
             on = self.chk_wf_otf.isChecked()
             self.cmb_wf_otf_mode.setEnabled(on)
@@ -9052,7 +8988,6 @@ on top of the result.</p>
             self.cmb_wf_otf_bw_unit.setEnabled(on)
             self.cmb_wf_otf_type.setEnabled(on)
             self.wf_otf_filter_order_spin.setEnabled(on)
-            self.chk_wf_otf_trace.setEnabled(on)
         self.chk_wf_otf.stateChanged.connect(_sync_otf_enabled)
 
         # ── Computed Order Tracking controls ───────────────────────────
@@ -9170,9 +9105,6 @@ on top of the result.</p>
         row_wf_3.addWidget(QLabel("Amplitude convention:"))
         row_wf_3.addWidget(self.wf_amp_conv)
         row_wf_3.addWidget(self._make_help_button("Waterfall Amplitude Conversion — Explanation", self._help_html("amp"), "Waterfall Amplitude conversion"))
-        row_wf_3.addWidget(QLabel("Num Spectra:"))
-        row_wf_3.addWidget(self.wf_num_spectra_spin)
-        row_wf_3.addWidget(self.btn_wf_num_spectra_help)
         row_wf_3.addWidget(QLabel("Num Buffers:"))
         row_wf_3.addWidget(self.wf_num_buffers_spin)
         row_wf_3.addWidget(self.btn_wf_num_buffers_help)
@@ -9244,8 +9176,6 @@ on top of the result.</p>
         row_wf_otf.addWidget(self.wf_otf_filter_order_spin)
         row_wf_otf.addWidget(self._make_help_button("Order Filter Order — Explanation", self._help_html("filter_order"), "Order Tracking Filter order"))
         row_wf_otf.addSpacing(8)
-        row_wf_otf.addWidget(self.chk_wf_otf_trace)
-        row_wf_otf.addWidget(self._make_help_button("Extracted Trace — Explanation", self._help_html("wf_trace"), "Show extracted trace vs RPM"))
         row_wf_otf.addStretch(1)
         lay.addLayout(row_wf_otf)
 
@@ -9463,7 +9393,6 @@ on top of the result.</p>
             "scale": self.wf_scale.currentText(),
             "amp_conv": self.wf_amp_conv.currentText(),
             "waterfall_filter_target": self.cmb_wf_filter_target.currentText(),
-            "waterfall_num_spectra": int(self.wf_num_spectra_spin.value()),
             "waterfall_num_buffers": int(self.wf_num_buffers_spin.value()),
             "waterfall_domain": self.cmb_wf_domain.currentText(),
             "waterfall_order_max": float(self.wf_order_max_spin.value()),
@@ -9482,7 +9411,6 @@ on top of the result.</p>
             "waterfall_otf_bw_unit": self.cmb_wf_otf_bw_unit.currentText(),
             "waterfall_otf_type": self.cmb_wf_otf_type.currentText(),
             "waterfall_otf_filter_order": int(self.wf_otf_filter_order_spin.value()),
-            "waterfall_otf_show_trace": self.chk_wf_otf_trace.isChecked(),
             "waterfall_acc_name": acc_name,
             "waterfall_rpm_name": rpm_name,
             "waterfall_acc_source": {

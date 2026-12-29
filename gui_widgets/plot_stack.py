@@ -14,7 +14,13 @@ from PyQt6.QtWidgets import QHBoxLayout, QLabel, QSizePolicy, QVBoxLayout, QWidg
 
 from gui_widgets.peak_image import PeakImageItem
 
-__all__ = ["PlotStackWidget"]
+__all__ = ["PlotStackWidget", "show_plain_numbers"]
+
+
+def show_plain_numbers(plot: pg.PlotWidget) -> None:
+    """Keep pyqtgraph from dividing the numbers of an axis: its "(x0.001)" is easily missed, and 0.6 g read as 600."""
+    for side in ("left", "bottom"):
+        plot.getAxis(side).enableAutoSIPrefix(False)
 
 
 class PlotStackWidget(QWidget):
@@ -45,6 +51,7 @@ class PlotStackWidget(QWidget):
         lay = QVBoxLayout(self)
         lay.setContentsMargins(0, 0, 0, 0)
         lay.setSpacing(4)
+        self.title.setVisible(self.mini)  # the detail panel around the large view shows the same title
         lay.addWidget(self.title)
 
         self.plots: dict[str, pg.PlotWidget] = {}
@@ -58,6 +65,7 @@ class PlotStackWidget(QWidget):
     def _new_plot(self, name: str, **axes) -> pg.PlotWidget:
         plot = pg.PlotWidget(background="w", **axes)
         plot.setMenuEnabled(False)
+        show_plain_numbers(plot)
         plot.showGrid(x=True, y=True, alpha=0.2)
         plot.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding)
         plot.scene().sigMouseClicked.connect(self._on_mouse_clicked)

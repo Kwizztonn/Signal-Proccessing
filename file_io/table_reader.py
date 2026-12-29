@@ -17,7 +17,7 @@ from numpy.typing import NDArray
 
 from file_io.units import acceleration_in_g, unit_note
 
-__all__ = ["column_names", "read_column", "table_note"]
+__all__ = ["column_names", "read_column", "sheet_names", "table_note"]
 
 NO_VALUE = ("", "-", "na", "n/a", "#n/a", "null", "none")
 _UNIT_IN_NAME = re.compile(r"(?<=[\[(])[^\[\]()]*(?=[\])]\s*$)")  # "Acc [m/s2]"
@@ -61,9 +61,9 @@ def _csv_separator(lines: list[str]) -> str:
     return r"\s+" if has_blanks else ";"
 
 
-def _read_csv(path: str, nrows: int | None) -> tuple[pd.DataFrame, list[str]]:
+def _read_csv(path: str, nrows: int | None, encoding: str = "utf-8-sig") -> tuple[pd.DataFrame, list[str]]:
     """Table and units row ([] if none); raises instead of dropping or shifting values."""
-    with open(path, encoding="utf-8-sig") as handle:
+    with open(path, encoding=encoding) as handle:
         numbered = list(itertools.islice(((i, line.rstrip("\r\n")) for i, line in enumerate(handle) if line.strip()),
                                          100))
     if not numbered:
@@ -90,17 +90,39 @@ def _read_csv(path: str, nrows: int | None) -> tuple[pd.DataFrame, list[str]]:
         warnings.simplefilter("error", pd.errors.ParserWarning)
         try:
             # low_memory=False: a text far down must not change how the numbers above it are read.
-            return pd.read_csv(path, sep=sep, engine="c", low_memory=False, encoding="utf-8-sig", index_col=False,
+            return pd.read_csv(path, sep=sep, engine="c", low_memory=False, encoding=encoding, index_col=False,
                                nrows=nrows, **layout), units
         except (pd.errors.ParserWarning, pd.errors.ParserError) as exc:
             raise RuntimeError("The CSV file has rows with more values than its first line has columns "
                                "(lines above the table, or a decimal comma between commas?).") from exc
 
 
+def _read_csv_of_any_encoding(path: str, nrows: int | None) -> tuple[pd.DataFrame, list[str]]:
+    try:
+        return _read_csv(path, nrows)
+    except UnicodeDecodeError:
+        try:
+            return _read_csv(path, nrows, "cp1254")  # Turkish Windows, as in unv_reader
+        except UnicodeDecodeError as exc:
+            raise RuntimeError("The CSV file is neither UTF-8 nor Turkish Windows text (code page 1254): "
+                               "save it as UTF-8.") from exc
+
+
+def sheet_names(path: str) -> list[str]:
+    """Names of the sheets of an Excel file, .xlsx or .xls."""
+    with pd.ExcelFile(path, engine=_quick_engine(path)) as book:
+        return list(book.sheet_names)
+
+
+def _quick_engine(path: str) -> str | None:
+    """Engine for a look into the file: the default one stops early, but cannot open .xls."""
+    return "calamine" if path.lower().endswith(".xls") else None
+
+
 def _read_excel(path: str, sheet: str, nrows: int | None) -> tuple[pd.DataFrame, list[str]]:
     """Table and units row ([] if none) of one sheet."""
-    # The default engine stops after three rows; calamine is the fast one for the whole sheet.
-    top = pd.read_excel(path, sheet_name=sheet, header=None, nrows=3, dtype=object)
+    # Calamine is the fast engine for the whole sheet.
+    top = pd.read_excel(path, sheet_name=sheet, header=None, nrows=3, dtype=object, engine=_quick_engine(path))
     rows = [["" if pd.isna(cell) else str(cell) for cell in row] for row in top.itertuples(index=False)]
     layout, units = {"header": 0}, []
     if rows and not _has_names(rows[0]):
@@ -113,7 +135,7 @@ def _read_excel(path: str, sheet: str, nrows: int | None) -> tuple[pd.DataFrame,
 
 def _read_table(path: str, sheet: str | None, nrows: int | None = None) -> tuple[pd.DataFrame, list[str]]:
     """Table with the names that the program shows, and the unit in the file of each column ("" if none)."""
-    df, row = _read_csv(path, nrows) if sheet is None else _read_excel(path, sheet, nrows)
+    df, row = _read_csv_of_any_encoding(path, nrows) if sheet is None else _read_excel(path, sheet, nrows)
     names, units = [], []
     for name, below in itertools.zip_longest(map(str, df.columns), row[:len(df.columns)], fillvalue=""):
         in_name = _UNIT_IN_NAME.search(name)

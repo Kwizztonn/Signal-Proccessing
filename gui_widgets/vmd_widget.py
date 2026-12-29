@@ -75,9 +75,7 @@ class VmdWidget(PlotStackWidget):
         for name in ("modes", "amplitude"):
             self.plots[name].getAxis("left").setWidth(90)  # equal widths line the time axes up
         for name in ("amplitude", "spectrum"):
-            self.plots[name].getAxis("left").enableAutoSIPrefix(False)
             self.plots[name].setVisible(not self.mini)
-        self.title.setVisible(self.mini)  # the detail panel around the large view shows the same title
 
     def _draw(self, state: dict, color_cfg: dict) -> None:
         plot = self.plots["modes"]

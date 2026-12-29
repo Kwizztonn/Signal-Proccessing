@@ -30,6 +30,7 @@ A programa yeni paket eklemez. Chromium yalnız PDF'i üreten bilgisayarda gerek
 - Yazım sırasında 18 program hatası bulundu; biri (waterfall'da beyaz şerit) düzeltildi. Kalanlar kılavuzda "böyle davranır" diye anlatılmaz, önce düzeltilir.
   En önemlileri: "Export Figure" teşhis sekmelerinde başka grafiği kaydediyor; Butterworth açık ama veri kaynağı Unfiltered iken süzgeç sessizce uygulanmıyor;
   "Num Spectra" ve "Show extracted trace vs RPM" hiçbir şey yapmıyor; sütun adı sayı olan Excel açılmıyor.
+  (Faz 1 ve Faz 2'de düzeltildi; bkz. `docs/specs/roadmap.md`.)
 
 ## Açık kararlar
 

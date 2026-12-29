@@ -27,7 +27,7 @@ ACC_TO_RPM = "Resample Acc -> RPM timebase"
 RPM_TO_ACC = "Resample RPM -> Acc timebase"
 
 
-def waterfall(gui: gui_tests.GuiSession, acc, rpm, fs_acc: float, fs_rpm: float, nfft: int = 1024, spectra: int = 100,
+def waterfall(gui: gui_tests.GuiSession, acc, rpm, fs_acc: float, fs_rpm: float, nfft: int = 1024,
               scale: str = "Linear", mode: str = RPM_TO_ACC, crop: tuple[float, float] | None = None,
               overlap: float = 50.0, buffers: int = 1) -> dict:
     """Plot the Waterfall of two signals in the main window (peak amplitude) and return its state."""
@@ -44,7 +44,6 @@ def waterfall(gui: gui_tests.GuiSession, acc, rpm, fs_acc: float, fs_rpm: float,
     w.wf_rpm_fs_spin.setValue(fs_rpm)
     w.wf_nfft.setCurrentText(str(nfft))
     w.wf_ovl_spin.setValue(overlap)
-    w.wf_num_spectra_spin.setValue(spectra)
     w.wf_num_buffers_spin.setValue(buffers)
     w.wf_scale.setCurrentText(scale)
     w.wf_amp_conv.setCurrentText("Peak")
@@ -134,22 +133,21 @@ def test_order_trace_in_db(runner: TestRunner, gui: gui_tests.GuiSession):
     fs = 2048.0
     rpm = np.linspace(600.0, 6000.0, int(20 * fs))
     acc = np.sin(2 * np.pi * np.cumsum(rpm / 60.0) / fs) * np.linspace(0.05, 2.0, rpm.size)
-    for spectra in (10, 100):
-        states = {scale: waterfall(gui, acc, rpm, fs, fs, spectra=spectra, scale=scale) for scale in ("Linear", "dB")}
-        for label, change in (("rows of the plot", {}), ("one row per frame", {"rpms": "frame_rpms"})):
-            traces = {}
-            for scale, st in states.items():
-                view = trdsp.WaterfallPlotWidget()
-                view.set_state(st)
-                if change:
-                    view.rpms_trace = np.asarray(st["frame_rpms"], float)
-                traces[scale] = view._extract_order_trace(1.0)
-                view.close()
-            want = 20.0 * np.log10(traces["Linear"])
-            m = np.isfinite(want)
-            off = float(np.max(np.abs(traces["dB"] - want)[m]))
-            # 1e-9 dB: the same numbers, only rounding differs.
-            runner.check(f"Order trace in dB, {spectra} spectra, {label}", m.sum() >= 9 and off < 1e-9, f"off by {off:.3g} dB")
+    states = {scale: waterfall(gui, acc, rpm, fs, fs, scale=scale) for scale in ("Linear", "dB")}
+    for label, change in (("rows of the plot", {}), ("one row per frame", {"rpms": "frame_rpms"})):
+        traces = {}
+        for scale, st in states.items():
+            view = trdsp.WaterfallPlotWidget()
+            view.set_state(st)
+            if change:
+                view.rpms_trace = np.asarray(st["frame_rpms"], float)
+            traces[scale] = view._extract_order_trace(1.0)
+            view.close()
+        want = 20.0 * np.log10(traces["Linear"])
+        m = np.isfinite(want)
+        off = float(np.max(np.abs(traces["dB"] - want)[m]))
+        # 1e-9 dB: the same numbers, only rounding differs.
+        runner.check(f"Order trace in dB, {label}", m.sum() >= 9 and off < 1e-9, f"off by {off:.3g} dB")
 
 
 def test_band_power(runner: TestRunner, gui: gui_tests.GuiSession):
@@ -217,7 +215,7 @@ def test_order_trace_after_a_speed_zoom(runner: TestRunner, gui: gui_tests.GuiSe
     """The read-out of the order traces works while the map above shows only part of the speeds."""
     fs = 5000.0
     t = np.arange(int(80 * fs)) / fs  # long enough for a trace with more speeds than the 1200 rows of the zoomed map
-    st = waterfall(gui, np.sin(2 * np.pi * (10.0 * t + t * t / 4.0)), 600.0 + 30.0 * t, fs, fs, nfft=4096, spectra=250, overlap=75.0)
+    st = waterfall(gui, np.sin(2 * np.pi * (10.0 * t + t * t / 4.0)), 600.0 + 30.0 * t, fs, fs, nfft=4096, overlap=75.0)
     view = trdsp.WaterfallPlotWidget()
     view.resize(900, 700)
     view.set_state(st)

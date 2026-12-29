@@ -64,7 +64,6 @@ class WaveletWidget(PlotStackWidget):
         self.plots["bands"].setMouseEnabled(x=False, y=False)
         for name in ("bands", "denoise"):
             self.plots[name].setVisible(not self.mini)
-        self.title.setVisible(self.mini)  # the detail panel around the large view shows the same title
 
     def _draw(self, state: dict, color_cfg: dict) -> None:
         self._draw_scalogram(state, color_cfg)

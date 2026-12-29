@@ -11,6 +11,16 @@
   - New: a log file, `%LOCALAPPDATA%\TRDSP\trdsp.log` (1 MB, one older file kept), and `trdsp_crash.log` beside it for hard crashes. An error that
     no code catches opens a box once, with its place in the code; it was only printed, and the Windows program has no console. About 100 places that
     pass over an error write it to the log. Module: `gui_widgets/error_log.py`; test: `test_internal_errors_are_seen_and_logged`.
+  - Removed: "Num Spectra" and "Show extracted trace vs RPM" of the Waterfall tab; neither had an effect.
+  - Fix: with no channel selected, Plot asks for one; it drew the first channel. Test: `test_no_channel_selected`.
+  - Fix: a new Waterfall keeps the typed orders and the colour map, and the export uses the colours of the screen. Test: `test_waterfall_choices_stay`.
+  - Fix: a CSV file in the Turkish Windows encoding (cp1254) is read, and so is an old `.xls` workbook; it was offered but could not be opened.
+    Tests: `test_turkish_windows_encoding`, `test_old_excel_file`.
+  - Fix: bearing frequencies at 0 rpm give a message instead of 0 Hz, and an envelope band without an upper limit runs to fs/2. Test:
+    `test_envelope_inputs`.
+  - Fix: a signal shorter than NFFT is named in the status line; it was filled with zeros without a word.
+  - Change: axes show plain numbers, without a multiplier such as "(x0.001)" beside the name. Test: `test_axes_show_plain_numbers`.
+  - Change: the envelope and kurtogram plots have one title, and the names of the bearing lines no longer overlap. Test: `test_envelope_labels`.
 - Reading files, phase 1 of `docs/specs/roadmap.md` ("no wrong number without a warning"):
   - Fix: TDMS files are drawn with the sampling rate they carry (`wf_increment`), no longer with the 10 000 Hz of the field. A file without a rate
     says so. Channels of one group with different rates or start times are listed as separate groups ("G, 51200 Hz").

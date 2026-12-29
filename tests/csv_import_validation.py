@@ -223,6 +223,34 @@ def test_excel(runner: TestRunner, files: Files):
     runner.check("Excel: a missing column is an error", "Column not found" in message, message)
 
 
+def test_old_excel_file(runner: TestRunner, files: Files):
+    """A file in the format of Excel 97, written by LibreOffice; the values are the ones that were typed in."""
+    path = os.path.join(REPO_ROOT, "tests", "data", "old_format.xls")
+    sheets = trdsp.read_source_container_names(path, trdsp.detect_file_type(path))
+    runner.check(".xls: the sheets are listed", sheets == ["Titreşim", "Speed"], str(sheets))
+    names = trdsp.read_source_signal_names(path, "excel", "Titreşim")
+    acc = trdsp.read_signal_from_source(path, "excel", "Titreşim", names[-1])
+    # 1e-12: only the division by standard gravity rounds.
+    runner.check(".xls: the numbers are read, m/s2 in g", names == ["Time", "Acc [g]"] and np.allclose(acc, [1, -2, 0], atol=1e-12),
+                 f"{names} {acc}")
+
+
+def test_turkish_windows_encoding(runner: TestRunner, files: Files):
+    """Turkish Windows programs save text in the code page 1254, not in UTF-8."""
+    for label, text in (("in the names", "Süre;İvme ğış\n0;1,5\n1;2,5\n"),
+                        ("far below", "Süre;İvme ğış\n" + "0;1,5\n" * 200 + "1;2,5\n")):
+        for encoding in ("cp1254", "utf-8", "utf-8-sig"):
+            with open(files.path, "w", encoding=encoding, newline="") as handle:
+                handle.write(text)
+            got = load(files.path)
+            runner.check(f"Turkish letters {label}, {encoding}", list(got) == ["Süre", "İvme ğış"] and got["İvme ğış"][-2:] == [1.5, 2.5],
+                         str(list(got)))
+    with open(files.path, "wb") as handle:
+        handle.write(b"Time;Acc\n" + b"0;1.5\n" * 200 + "ölçüm sonu;2.5\n".encode("cp1254"))
+    got = load(files.path)["Acc"]
+    runner.check("A Turkish letter only far below the first lines", len(got) == 201 and got[-1] == 2.5, f"{len(got)} {got[-1]}")
+
+
 def test_table_is_read_once(runner: TestRunner, files: Files):
     book = files.path.replace(".csv", "_once.xlsx")
     pd.DataFrame({"a": [1.0, 2.0], "b": [3.0, 4.0]}).to_excel(book, sheet_name="S", index=False)
@@ -255,7 +283,7 @@ def main() -> int:
     with tempfile.TemporaryDirectory() as folder:
         for test in (test_one_column_without_header, test_every_layout, test_headers, test_missing_values,
                      test_lost_values_are_an_error, test_units, test_unreadable_numbers, test_text_late_in_a_long_file, test_excel,
-                     test_table_is_read_once):
+                     test_old_excel_file, test_turkish_windows_encoding, test_table_is_read_once):
             print(f"\n{test.__name__}")
             try:
                 test(runner, Files(folder))

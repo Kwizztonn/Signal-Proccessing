@@ -1,3 +1,4 @@
+import gc
 import os
 import re
 import sys
@@ -54,6 +55,7 @@ def resource_path(relative_path: str) -> str:
 # --- PyQtGraph: interactive / fast plotting ---
 try:
     import pyqtgraph as pg
+    from pyqtgraph.util.garbage_collector import GarbageCollector
     _HAVE_PG = True
 except Exception:
     pg = None
@@ -5691,6 +5693,9 @@ class MainWindow(QMainWindow):
         self._sheet_worker = None
         self._plot_thread = None
         self._plot_worker = None
+        # Qt objects may be freed only in this thread, so Python's own collector is off. The timer takes the small
+        # garbage; a replaced canvas (up to 1 GB, held by reference cycles) goes after each job (_set_busy).
+        self._garbage_collector = GarbageCollector()
 
         self._plot_states = {}
         self._mini_widgets = {}
@@ -6346,14 +6351,14 @@ class MainWindow(QMainWindow):
             self.progress.setVisible(False)
             self.progress.setRange(0, 1)
             self.progress.setValue(0)
+            # Later, because the canvas this job replaced is still referenced until the event loop has turned once more.
+            QTimer.singleShot(100, gc.collect)
 
         self.lbl_status.setText(text)
 
     def _thread_running(self, thread_obj):
-        try:
-            return thread_obj is not None and thread_obj.isRunning()
-        except Exception:
-            return False
+        # Not isRunning(): between the end of a thread and its clean-up a new job would be deleted by that clean-up.
+        return thread_obj is not None
 
     def closeEvent(self, event):
         # Qt ends the program with an error if a thread is destroyed while it still runs. A calculation cannot be

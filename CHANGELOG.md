@@ -2,6 +2,12 @@
 
 ## 2026-12-29
 
+- Stability and daily use, phase 2 of the roadmap:
+  - Fix: every Waterfall left about 1 GB in memory; the replaced canvas is freed after each job. 20 Waterfalls of 30 s at 51.2 kHz end at 1.21 times
+    the memory of the first one (before: 4.65 times after 6). A new plot started at once can hold one old canvas until it is drawn (1.7 times).
+    Test: `test_repeated_waterfalls_free_their_memory`.
+  - Fix: a plot asked for just after the last one could close the program, because the clean-up of the old job deleted the new thread. Qt objects are
+    also freed in the interface thread only. Test: `test_plot_before_the_last_one_is_cleaned_up`.
 - Reading files, phase 1 of `docs/specs/roadmap.md` ("no wrong number without a warning"):
   - Fix: TDMS files are drawn with the sampling rate they carry (`wf_increment`), no longer with the 10 000 Hz of the field. A file without a rate
     says so. Channels of one group with different rates or start times are listed as separate groups ("G, 51200 Hz").

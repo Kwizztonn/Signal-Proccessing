@@ -15,6 +15,7 @@ USAGE
 from __future__ import annotations
 
 import argparse
+import gc
 import os
 import subprocess
 import sys
@@ -1093,6 +1094,52 @@ print("end")
                      f"exit {run.returncode} {run.stdout!r} {run.stderr[-160:]}")
 
 
+def test_repeated_waterfalls_free_their_memory(runner: TestRunner, gui: GuiSession):
+    """A replaced canvas holds up to 1 GB."""
+    w = gui.window
+    for _ in range(4):
+        w.plot_waterfall()
+        gui.wait()
+    QTest.qWait(300)  # the collection starts 100 ms after the job
+    alive = sum(isinstance(o, trdsp.WaterfallPlotWidget) for o in gc.get_objects())
+    errors = gui.take_errors()
+    runner.check("Only the waterfall on the screen stays in memory", alive == 1 and not errors, f"{alive} alive, {errors}")
+
+
+def test_plot_before_the_last_one_is_cleaned_up(runner: TestRunner, gui: GuiSession):
+    """In a process of its own: the late clean-up deleted the thread of the next plot and ended the program (SIGABRT)."""
+    code = f"""
+import gc, sys, threading, time
+sys.path.insert(0, {REPO_ROOT!r})
+import tests.gui_validation as g
+messages = []
+collecting = set()
+gc.callbacks.append(lambda phase, info: collecting.add(threading.get_ident()))
+g.QMessageBox.critical = staticmethod(lambda *a, **k: messages.append(a[2]))
+app = g.QApplication([])
+def slow(self):
+    keep = [[] for _ in range(100000)]  # enough new objects to start an automatic collection
+    time.sleep(0.5)
+    return []
+g.trdsp.PlotWorker._build_plot_states = slow
+w = g.trdsp.MainWindow()
+w._start_plot_worker({{}})
+w._plot_thread.quit()
+w._plot_thread.wait()  # finished, but the window has not seen it yet
+w._start_plot_worker({{}})
+print(messages)
+g.QTimer.singleShot(2000, app.quit)
+app.exec()
+print("clean", w._plot_thread is None)
+print("collected here only", collecting == {{threading.get_ident()}})
+"""
+    run = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, timeout=60)
+    runner.check("A plot asked for too early is refused and the program goes on",
+                 run.returncode == 0 and "already running" in run.stdout and "clean True" in run.stdout,
+                 f"exit {run.returncode} {run.stdout!r} {run.stderr[-160:]}")
+    runner.check("Python frees objects only in the thread of the window", "collected here only True" in run.stdout, run.stdout)
+
+
 def test_self_test_flag(runner: TestRunner, gui: GuiSession):
     program = os.path.join(REPO_ROOT, trdsp.__name__ + ".py")
     run = subprocess.run([sys.executable, program, "--self-test"], capture_output=True, text=True, timeout=60)
@@ -1110,13 +1157,14 @@ def main() -> int:
     runner = TestRunner()
     with tempfile.TemporaryDirectory() as work_dir:
         gui = GuiSession(work_dir)
-        for test in (test_load_and_spectrum, test_waterfall_is_drawn, test_dialogs, test_mouse, test_envelope_tab,
+        for test in (test_load_and_spectrum, test_waterfall_is_drawn,
+                     test_repeated_waterfalls_free_their_memory, test_dialogs, test_mouse, test_envelope_tab,
                      test_wavelet_tab, test_vmd_tab, test_vmd_reports, test_rate_and_unit_from_tdms, test_missing_samples,
                      test_names_of_saved_files, test_settings_without_effect, test_export_button_of_a_tab,
                      test_bearing_lines_follow_the_speed, test_canvas_guard, test_csv_file,
                      test_unv_file, test_unv_rate_and_the_other_fields, test_unv_waterfall, test_unv_start_times,
                      test_unv_start_times_of_different_files, test_close_during_a_calculation,
-                     test_self_test_flag):
+                     test_plot_before_the_last_one_is_cleaned_up, test_self_test_flag):
             print(f"\n{test.__name__}")
             try:
                 test(runner, gui)

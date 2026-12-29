@@ -10,26 +10,26 @@ Sıranın nedeni: teşhis tablosu da örnekleme hızını ve birimi kullanıyor.
 
 Yeni özellik yok.
 
-- [ ] 1. Dosyadaki örnekleme hızı kullanılmıyor (kritik)
-- [ ] 2. m/s² kanal g diye gösteriliyor (kritik)
-- [ ] 3. Kırpılmış TDMS: yanlış zaman aralığı, ölçek iki kez (kritik)
-- [ ] 5. Okunamayan CSV sayıları sıfıra dönüyor (önemli)
-- [ ] 6. Başlığın altındaki birim satırı başa sahte örnek ekliyor (önemli)
-- [ ] 7. Sinyaldeki boşluk (NaN) sıfır oluyor (önemli)
-- [ ] 8. Eski .tdms_index dosyası sessizce okunuyor (önemli)
-- [ ] 9. Mertebe izi genliği düşük; doğru seçenek gizli (önemli)
-- [ ] 10. Devir değişince rulman çizgileri eski kalıyor (önemli)
-- [ ] 11. Export Figure yanlış grafiği kaydediyor (önemli)
-- [ ] 12. Yakınlaşınca mertebe izinin değer okuması kayboluyor (önemli)
-- [ ] 13. Waterfall süzgeci açık ama hedef "None"; uyarı yok (önemli)
-- [ ] 14. Butterworth açık ama kaynak "Unfiltered"; uyarı yok (önemli)
-- [ ] 15. Varsayılan 10–30 s kırpma kısa dosyada 0,1 s bırakıyor (önemli)
-- [ ] 16. Farklı uzunlukta ivme ve devir uyarısız eşleniyor (önemli)
-- [ ] 17. Mertebe süzgecindeki hata gizleniyor (önemli)
-- [ ] 18. Sayı adlı Excel sütunu çizilemiyor, ilk örnek kayboluyor (önemli)
-- [ ] 19. Kalkış ve duruş aynı waterfall'da karışıyor, yalnız durum satırında yazıyor (önemli)
-- [ ] 20. Uzantısız dışa aktarma adı var olan dosyanın üstüne yazıyor (önemli)
-- [ ] 21. Farklı örnekleme hızlı kanallar tek hızla çiziliyor (önemli)
+- [x] 1. Dosyadaki örnekleme hızı kullanılmıyor (kritik)
+- [x] 2. m/s² kanal g diye gösteriliyor (kritik)
+- [x] 3. Kırpılmış TDMS: yanlış zaman aralığı, ölçek iki kez (kritik)
+- [x] 5. Okunamayan CSV sayıları sıfıra dönüyor (önemli)
+- [x] 6. Başlığın altındaki birim satırı başa sahte örnek ekliyor (önemli)
+- [x] 7. Sinyaldeki boşluk (NaN) sıfır oluyor (önemli)
+- [x] 8. Eski .tdms_index dosyası sessizce okunuyor (önemli)
+- [x] 9. Mertebe izi genliği düşük; doğru seçenek gizli (önemli)
+- [x] 10. Devir değişince rulman çizgileri eski kalıyor (önemli)
+- [x] 11. Export Figure yanlış grafiği kaydediyor (önemli)
+- [x] 12. Yakınlaşınca mertebe izinin değer okuması kayboluyor (önemli)
+- [x] 13. Waterfall süzgeci açık ama hedef "None"; uyarı yok (önemli)
+- [x] 14. Butterworth açık ama kaynak "Unfiltered"; uyarı yok (önemli)
+- [x] 15. Varsayılan 10–30 s kırpma kısa dosyada 0,1 s bırakıyor (önemli)
+- [x] 16. Farklı uzunlukta ivme ve devir uyarısız eşleniyor (önemli)
+- [x] 17. Mertebe süzgecindeki hata gizleniyor (önemli)
+- [x] 18. Sayı adlı Excel sütunu çizilemiyor, ilk örnek kayboluyor (önemli)
+- [x] 19. Kalkış ve duruş aynı waterfall'da karışıyor, yalnız durum satırında yazıyor (önemli)
+- [x] 20. Uzantısız dışa aktarma adı var olan dosyanın üstüne yazıyor (önemli)
+- [x] 21. Farklı örnekleme hızlı kanallar tek hızla çiziliyor (önemli)
 
 Kararlar: örnekleme hızı ve birim dosyadan alınır, dosyada yoksa program söyler; m/s² okurken g'ye çevrilir (UNV'deki gibi);
 mertebe izinin varsayılanı 0,4 mertebe genişlikte "RMS band power" olur.
@@ -44,8 +44,8 @@ Bitti sayılması için:
 
 ## Faz 2. Kararlılık ve günlük kullanım
 
-- [ ] 22. Her waterfall yaklaşık 1 GB bellek bırakıyor (önemli)
-- [ ] 23. Hızlı art arda çizimde program kapanabiliyor (ben tekrarlayamadım) (önemli)
+- [x] 22. Her waterfall yaklaşık 1 GB bellek bırakıyor (önemli)
+- [x] 23. Hızlı art arda çizimde program kapanabiliyor (ben tekrarlayamadım) (önemli)
 - [ ] 24. İç hatalar ekranda görünmüyor, günlük dosyası yok (önemli)
 - [ ] 25. Yardımda 18 yanlış ifade (önemli)
 - [ ] 27. Etkisiz düğmeler: extracted trace, Num Spectra (küçük)

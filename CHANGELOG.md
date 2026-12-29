@@ -22,7 +22,8 @@
   An archive that `bsdtar` cannot unpack stops the exam and is not counted as lost records; all archives are tried before the first is judged.
 - Third diagnosis rule (not in the interface yet), decided by Burak after the second exam (`docs/specs/diagnosis.md`, "Üçüncü kural"):
   - The bearing score comes from the spectrum of the logarithm of the squared envelope, no longer from the squared envelope itself; its limit is
-    0.70, was 0.75. A few hard impacts that are not from the bearing no longer hide a defect.
+    0.70, was 0.75. Hard impacts of another source hide a defect less easily. They still can: five knocks in 4 s that ring like the bearing, 100
+    times as strong as its own impacts, or five one-sample impacts 10 000 times as strong.
   - A race below the limit gives `No verdict`, was `No sign`, and says that this does not clear the bearing. `No sign` remains only for the two
     order rows.
   - The rows of the bearing, Looseness, Rub and Crack say what to check, instead of "needs phase or orbit".

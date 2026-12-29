@@ -134,6 +134,10 @@ def test_whitened_envelope_spectrum(runner: TestRunner) -> None:
         sine = whitened_envelope_spectrum(np.tile([1.0, 0.0, -1.0, 0.0], 250), 1000.0)[1]
         # Equal pairs of samples: the line at half the rate is exactly 0, the others are not.
         pairs = whitened_envelope_spectrum(np.repeat(np.random.default_rng(0).standard_normal(500), 2), 1000.0)[1]
+        two = whitened_envelope_spectrum(np.array([0.0, 1.0]), 1000.0)[1]  # only the line at half the rate, no phase
+        three = whitened_envelope_spectrum(np.array([0.0, 1.0, 3.0]), 1000.0)[1]
+    runner.check("2 samples: a zero spectrum", two.tolist() == [0.0, 0.0], f"{two}")
+    runner.check("3 samples: finite", three.size == 2 and bool(np.all(np.isfinite(three))), f"{three}")
     runner.check("one sine: a zero spectrum", sine.size == 501 and not sine.any(), f"{sine[:3]}")
     runner.check("one line of exactly 0", bool(np.all(np.isfinite(pairs))) and pairs.any(), f"{pairs[:3]}")
 
@@ -150,7 +154,7 @@ def test_whitened_envelope_spectrum(runner: TestRunner) -> None:
     plain, _ = line_score(full["freqs"], full["spectrum"], fault_hz, SHAFT_HZ)
     runner.check("impacts under a shaft line 100 times as high", not reason and score > BEARING_LIMIT >= plain,
                  f"score {score:.2f}, without whitening {plain:.2f}")
-    # Five single impacts at random places, each 100 times as high as those of the bearing.
+    # Five one-sample impacts at random places, each 100 times as high as those of the bearing.
     x = ringing + 0.15 * rng.standard_normal(t.size)
     x[rng.integers(0, x.size, 5)] += 100.0 * np.abs(ringing).max()
     score, reason = line_score(*whitened_envelope_spectrum(x, fs), fault_hz, SHAFT_HZ)

@@ -17,8 +17,8 @@ within one sensor, and the bearing score is a ratio.
 
 DATA (keys of docs/references.bib; raw files are never committed)
 ----
-- torino: [Daga2019], the loads besides 500 N.  Their healthy records set
-  ``BEARING_LIMIT``, so criterion 1 holds unless the rule changes.
+- torino: [Daga2019], the loads besides 500 N.  Their healthy records were seen
+  when ``BEARING_LIMIT`` was set, so criterion 1 holds unless the rule changes.
 - zenodo: doi:10.5281/zenodo.14388093, the files 003-012 and 041-050.
 - pump: [Bruinsma2024], CC0, one archive of 20.8 GB, so it is put into
   <cache-dir>/pump/ by hand.  5 accelerometers, 20 kHz, 12 s parts.
@@ -250,7 +250,7 @@ def check_complete(runner: TestRunner, title: str, diagnoses: Iterable[Diagnosis
 
 
 def test_bearing_limit(runner: TestRunner, cache_dir: str) -> None:
-    """The limit follows from the healthy signals that were seen before: CWRU and Torino at every load."""
+    """CWRU and Torino at every load give the limit too; the highest healthy score of all is one of Paderborn."""
     print("\nBearing limit on the tuning records")
     healthy = {name: truth for name, truth in TORINO_RECORDS.items() if truth == "healthy"}
     healthy |= dict.fromkeys(TORINO_HEALTHY, "healthy")
@@ -269,7 +269,7 @@ def test_bearing_limit(runner: TestRunner, cache_dir: str) -> None:
 
 
 def test_torino(runner: TestRunner, cache_dir: str) -> None:
-    print("\nTorino, the loads besides 500 N; the healthy ones set BEARING_LIMIT")
+    print("\nTorino, the loads besides 500 N; the healthy ones were seen when BEARING_LIMIT was set")
     found: dict[str, list[Diagnosis | None]] = {}
     for truth, records in (("healthy", TORINO_HEALTHY), ("inner", TORINO_INNER)):
         # The rig runs 5.5-15.4 % below its nominal speed, so the measured speed is entered.

@@ -40,7 +40,8 @@ __all__ = [
 ]
 
 SLIP = 0.015  # fraction of the fault frequency: rolling elements slip, real lines sit up to ~1-2 % off
-BEARING_LIMIT = 0.70  # log10 ratio: highest healthy score of the tuning records, 0.690, rounded up to 0.05
+# log10 ratio: highest healthy score of the seen records, rounded up to 0.05.  0.690: [Lessmeier2016] N15_M07_F04_K006_6
+BEARING_LIMIT = 0.70
 LOG_FLOOR = 1e-6  # fraction of the mean squared envelope: keeps the logarithm finite where the envelope is 0
 SCORE_SECONDS = 10.0  # s: the score grows with the record length, so the limit holds only up to this
 ROUNDING = 1e-12  # median line / highest line: below 1e-16 without noise, above 1e-4 in recordings
@@ -64,13 +65,14 @@ def whitened_envelope_spectrum(x: NDArray[np.float64], fs: float) -> tuple[NDArr
     Returns
     -------
     Frequencies [Hz] and amplitudes (no unit, they do not depend on the scale of ``x``); all 0 if ``x`` is periodic
-    without noise.
+    without noise or has fewer than 3 samples.
     """
     spectrum = fft.rfft(x - x.mean())
     magnitude = np.abs(spectrum)
     freqs = np.arange(x.size // 2 + 1) * fs / x.size
     # Whitening would lift lines of pure rounding error to full height, and they score like a bearing defect.
-    if np.median(magnitude) <= ROUNDING * magnitude.max():
+    # Two samples have only the line at half the rate, which has no phase.
+    if x.size < 3 or np.median(magnitude) <= ROUNDING * magnitude.max():
         return freqs, np.zeros(freqs.size)
     white = np.divide(spectrum, magnitude, out=np.zeros_like(spectrum), where=magnitude > 0)
     white[0] = 0  # rounding noise of the removed mean

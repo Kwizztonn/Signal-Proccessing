@@ -205,7 +205,10 @@ Yapay sinyalde ölçülen ve kural eklenmeyen durumlar (üçüncü kuralın puan
 
 - İlk 10 s içindeki tek bir vuruş (kapı, çekiç) arızayı artık kolay gizlemez: tek örneklik sıçramada 10 000 standart sapmaya, 900 Hz'te çınlayan vuruşta
   rulman darbesinin 1000 katına kadar 8 denemenin 8'i `Found` kaldı (puan 1,3-1,7); 10 000 katta hepsi `Check`. Birkaç vuruş üst üste gelince gizleyebilir:
-  4 s'lik kayıtta 5 vuruş rulmanla aynı biçimde çınlayınca 30 katta puan 0,75-0,84, 100 katta 0,46-0,74. Kayıt yine de vuruşsuz bir aralıktan kırpılmalıdır.
+  4 s'lik kayıtta 5 vuruş rulmanla aynı biçimde çınlayınca 30 katta puan 0,75-0,84, 100 katta 0,46-0,74.
+  Beş tek örneklik sıçrama 100 katta gizlemedi (8 denemede 1,03-1,17), 10 000 katta hepsinde gizledi (0,27-0,65). İlk denenen test sinyali de böyleydi: milin
+  1×'i rulman darbesinin 100 katı, sıçramalar da 1×'in 100 katı, puan 0,60. 1× çizgisi olmadan da gizlenir; neden sıçramaların boyudur. Kayıt yine de vuruşsuz
+  bir aralıktan kırpılmalıdır.
 - Turda bir, hep aynı biçimde vuran darbe, çizgileri mil katlarına yakın sağlam rulmanda (6309, 30 s, 100 makine, sabit devir) 1×'in 1 ve 4 katıyken
   (gürültünün 20 ve 80 katı) sınırı hiç geçmedi; 16 katında 1'i, 64 katında 4'ü geçti, hepsi `Check`. Gürültü patlaması biçimindeki darbede (1 ve 4 kat) hiçbiri.
 - **Devir ilk 10 s'nin içinde değişir ve milde turda bir darbe varsa aynı sağlam rulman `Found` olabilir** (30 Hz mil, 8'er deneme, darbe 1×'in 1 ve 4 katı):
@@ -542,7 +545,9 @@ Görülmüş kayıtlarda (29 yöntem denendi, en iyisi seçildi: **bu bir kanıt
 | Pompa, doğru / yanlış bilezik | 215 / 33 (272'de) | 234 / 38 |
 | Sağlam sinyalde yanlış alarm | 0 / 786 | 0 / 786 |
 
-- 0,70 sağlam kayıtların en yükseğinden (0,690) alındı; 0,65'te 5 yanlış alarm çıkıyor.
+- 0,70, görülmüş sağlam kayıtların en yüksek puanından alındı: 0,690, Paderborn K006, N15_M07_F04, 6. tekrar, dış bilezik; 0,05'e yukarı yuvarlandı.
+  CWRU ve Torino'nun en yükseği 0,682, aynı sınırı verir. 0,65'te 5 yanlış alarm çıkıyor. K004'ün iki kaydında iç bilezik puanı 0,72'dir, ama çizgisi mil
+  katından ayrılamadığı için program zaten karar vermez.
 - Pompadaki 38 yanlışın hepsi "bearing bpfo 1" kayıtlarından; etiketin mi yanlış, arızanın mı karışık olduğu bilinmiyor.
 - Bulunan çizgiler gerçekten arıza çizgisi: 13 rulmanın her birinde kayma bütün kayıtlarda aynı yerde (%-0,98 ile %+0,96 arasında), üç katın üçü de yüksek, öbür
   bilezik hiçbir kayıtta sınırı geçmiyor. 6203'ün 5×'e yakın iç bilezik çizgisi (4,95×) mil çizgisiyle karışmıyor; `line_score` mil katlarının ±%1'ini zaten atlıyor.
@@ -557,7 +562,7 @@ kanıt sayılmaz. Yalnız rulman puanına bağlı satırlar değişti: 4, 5, 7, 
 
 | Ölçüt | İstenen | İkinci kural | Üçüncü kural | |
 |---|---|---|---|---|
-| 1. Torino sağlam, `Found` | ≤ 1 / 24 | 0 | 0; sınır bu kayıtlardan alındı | tutuyor |
+| 1. Torino sağlam, `Found` | ≤ 1 / 24 | 0 | 0; en yüksek puan 0,682; sınır seçilirken bu kayıtlar da görülmüştü | tutuyor |
 | 2. Torino iç bilezik: iç / dış `Found` | ≥ 12 / ≤ 1 | 12 / 0 | **10** / 0 (24 sinyalde) | **tutmuyor** |
 | 3. Pompa, arızalı bilezik, girilen devir | ≥ 9 / 17 | 4 | 5; hiçbirinde öbür bilezik | **tutmuyor** |
 | 3. Aynısı, devir ölçülmüş sayılırsa | yalnız rapor | 14; 3'ünde öbür bilezik | 14; 3'ünde öbür bilezik ("bpfo 1") | |

@@ -501,6 +501,73 @@ veridir, yeni bir kuralın kanıtı olamaz.
 
 Yukarıdaki kapatma kuralına göre 15 tutmadığı için iki bilezik satırı `No verdict` olur. Bu, koda henüz uygulanmadı; program teşhis kurallarını henüz kullanmıyor.
 
+## Üçüncü kural (TASLAK, 2026-12-29, onay bekliyor)
+
+**Karar (Burak, 2026-12-29).** Program bir arıza gördüğünde söyler; görmediğinde "sorun yok" demez, kullanıcıya neyi kontrol edeceğini söyler. Ölçüt 15
+tutmamış sayılmaya devam eder. Sınavdan önce yazılan "15 tutmazsa iki bilezik kapanır" kuralı bu kararla gevşetildi: 14 ve 16 tuttuğu, yani `Found`
+dediğinde yanılmadığı için bilezik satırları açık kalır, yalnız "No sign" yazmaz.
+
+### Satırlar ne der
+
+| Satır | Bir şey görülünce | Görülmeyince ya da karar verilemeyince |
+|---|---|---|
+| Bearing, outer / inner race | `Found` ya da `Check`, bugünkü gibi | `No verdict`: "No defect line seen; this does not clear the bearing. Check: noise, bearing temperature, the trend against earlier recordings" |
+| Bearing, ball | yok | `No verdict`: aynı kontrol cümlesi |
+| 1× vibration, 2×-6× vibration | `Check` ve olası nedenler, bugünkü gibi | `No sign` kalır: ölçülen genliğin artmadığını söyler, arızayı değil |
+| Looseness | yok | `No verdict`: "Check: bolts and foot; amplitude and phase on both sides of each joint" |
+| Rub | yok | `No verdict`: "Check: 1× phase over time at constant speed, run-up against run-down, orbit" |
+| Crack | yok | `No verdict`: "Check: 1× and 2× amplitude and phase over weeks at the same speed and load, run-down against an earlier run-down" |
+
+Bugün `Found` yalnız bileziklerde olabilir. Çatlak, sürtme ve gevşeklik tek ivmeölçerin tek kaydından adlandırılamaz; bu bir ayar değil, ölçüm sorunudur. Kaynaklar:
+
+- Ses, sıcaklık ve önceki ölçüme göre değişim: ISO 13373-3:2015, Çizelge A.1, adım 4-5.
+- Gevşeklik: ISO 13373-3:2015 arıza çizelgesi; Bently ve Hatch 2002 s. 464-465, 529.
+- Sürtme: Bently ve Hatch 2002 s. 464-469. 1× vektörü sabit hızda yavaşça döner; tam ½× ancak faz işaretli yörüngeyle gösterilir.
+- Çatlak: Bently ve Hatch 2002 s. 524-530. 1×'in genliği ve fazı baş belirtidir; 2× çoğu zaman çalışma hızında görünmez, tek başına kullanılmaz.
+
+### Rulman puanı: zarfın logaritması
+
+Önbeyazlatılmış sinyalin kare zarfı yerine **kare zarfın logaritmasının** spektrumu alınır; puanın kalanı değişmez. Sınır 0,75 yerine **0,70**.
+Dayanak: Borghesani ve Antoni 2017 (doi:10.1016/j.ymssp.2016.12.033) ve Borghesani ve Shahriar 2016 (doi:10.1016/j.ymssp.2015.08.014); ikisinin künyesi doğrulandı,
+kendileri okunmadı. Okunan: Antoni ve Borghesani 2019 (doi:10.1016/j.ymssp.2018.05.012). Logaritma, arızadan gelmeyen tek tük sert darbeleri bastırır. Bedeli: düzgün
+gürültüde 1-3,5 dB daha az duyarlıdır.
+
+Görülmüş kayıtlarda (29 yöntem denendi, en iyisi seçildi: **bu bir kanıt değildir**, görülmemiş kayıtta daha düşük çıkması beklenir):
+
+| | Bugünkü (kare, 0,75) | Taslak (log, 0,70) |
+|---|---|---|
+| Paderborn, kayıtlarının yarısından çoğunda bulunan rulman | 4 / 22 | 12 / 22 |
+| Paderborn, doğru bilezik (kayıt) | 354 / 1760 | 863 / 1760 |
+| CWRU geniş küme, iç ve dış bilezik | 33 / 40 | 36 / 40 |
+| Torino iç bilezik | 21 / 34 | **17 / 34** |
+| Pompa, doğru / yanlış bilezik | 215 / 33 (272'de) | 234 / 38 |
+| Sağlam sinyalde yanlış alarm | 0 / 786 | 0 / 786 |
+
+- 0,70 sağlam kayıtların en yükseğinden (0,690) alındı; 0,65'te 5 yanlış alarm çıkıyor.
+- Pompadaki 38 yanlışın hepsi "bearing bpfo 1" kayıtlarından; etiketin mi yanlış, arızanın mı karışık olduğu bilinmiyor.
+- Bulunan çizgiler gerçekten arıza çizgisi: 13 rulmanın her birinde kayma bütün kayıtlarda aynı yerde (%-0,98 ile %+0,96 arasında), üç katın üçü de yüksek, öbür
+  bilezik hiçbir kayıtta sınırı geçmiyor. 6203'ün 5×'e yakın iç bilezik çizgisi (4,95×) mil çizgisiyle karışmıyor; `line_score` mil katlarının ±%1'ini zaten atlıyor.
+- Dokuz rulman (KA15, KA22, KA30, KI03, KI05, KI07, KI08, KI14, KI17) hiçbir yöntemde görünmüyor; başka çalışmalar da çoğunda çizgi bulamıyor
+  (doi:10.5281/zenodo.24003347). Paderborn'da daha fazla ayar yapılmaz.
+- Kayıt boyu: 4 s'de 12 / 22, 2 s'de 8 / 22, 1 s'de 0 / 22. Devir %3 yanlışsa sonuç güvenilmez.
+
+### Üçüncü sınavın ölçütleri
+
+Aşağıdaki kayıtların sinyallerine bakılmadan yazıldı; bir kez koşturulur. Sayım kayda değil **rulmana** göredir.
+
+**UORED-VAFCLS** (Ottawa, sabit hız; CC BY 4.0, doi:10.17632/y2px5tg92h): 20 rulman (6203), 42 kHz, 10 s, ölçülmüş devir. Arızalar kesilmedi, çalışırken
+büyüdü. Her rulmanın sağlam (`H_n_0`), başlangıç (`_1`) ve ilerlemiş (`_2`) kaydı var. 5'er iç bilezik, dış bilezik, bilye ve kafes.
+
+20. Sağlam 20 rulman: en çok 1'inde bir bilezik `Found`.
+21. İlerlemiş bilezik arızalı 10 rulman: en az 5'inde doğru bilezik `Found`.
+22. Aynı 10 rulman: en çok 1'inde yanlış bilezik `Found`.
+23. İlerlemiş bilye ve kafes arızalı 10 rulman: en çok 2'sinde bir bilezik `Found`.
+24. Yalnız rapor: başlangıç kayıtları; aynı kayıtlarda bugünkü puan (kare, 0,75).
+
+Okunamayan kayıt ölçütün aleyhine sayılır. 20, 22 veya 23 tutmazsa bilezik satırları `Found` demez, en çok `Check` der. 21 tutmazsa satır açık kalır ve kaçırma
+oranı yardımda yazar. Log puanı 21'de bugünkünden az rulman bulursa bugünkü puana dönülür. 0 yanlış alarm bile 20 rulmanda gerçek oranın %14'e kadar
+olabileceği anlamına gelir (%95 güven).
+
 ## Adımlar
 
 Ayrıntılı uygulama planı: `docs/specs/diagnosis-plan.md`.

@@ -540,7 +540,7 @@ Burak 2026-12-29'da onayladı (`docs/specs/diagnosis.md`, "Üçüncü kural"). *
 
 ```python
 # dsp_core/bearing_score.py
-BEARING_LIMIT = 0.70  # log10 ratio: highest healthy score of the tuning records, 0.690, rounded up to 0.05
+BEARING_LIMIT = 0.70  # log10 ratio: highest judged healthy score of the seen records, 0.690 (Paderborn), rounded up to 0.05
 LOG_FLOOR = 1e-6      # fraction of the mean squared envelope: keeps the logarithm finite where the envelope is 0
 def whitened_envelope_spectrum(x, fs) -> tuple[NDArray, NDArray]   # now of the logarithm of the squared envelope
 ```
@@ -566,7 +566,8 @@ def whitened_envelope_spectrum(x, fs) -> tuple[NDArray, NDArray]   # now of the 
 - [ ] **Step 2: Kod.** `whitened_envelope_spectrum`'da yalnız son iki satır değişir; gürültüsüz periyodik sinyalin sıfır spektrumu durur. `line_score` değişmez. Modül başlığı, docstring'ler ve `Finding.result`
   açıklaması yeni kurala göre düzelir. Kaynaklar: `[Borghesani2017]` doi:10.1016/j.ymssp.2016.12.033 ve `[Borghesani2016]` doi:10.1016/j.ymssp.2015.08.014 (künyeleri doğrulandı, okunmadı; öyle yazılır),
   `[Antoni2019]` doi:10.1016/j.ymssp.2018.05.012 (okundu); `docs/references.bib`'e eklenir. Kontrol cümlelerinin kaynağı: [ISO13373-3] Çizelge A.1 adım 4-5, [BentlyHatch2002] s. 464-469, 524-530.
-- [ ] **Step 3: `tests/diagnosis_real_data_validation.py`** (`--cache-dir`). Eşikler değişmez. Beklenen: `test_bearing_limit` en yüksek 0,683, sınır 0,70; ölçüt 1 tutar; ölçüt 2 iç bilezik 17/34 (sınır en az 12).
+- [ ] **Step 3: `tests/diagnosis_real_data_validation.py`** (`--cache-dir`). Eşikler değişmez. Beklenen: `test_bearing_limit` en yüksek 0,683, sınır 0,70; ölçüt 1 tutar; ölçüt 2 iç bilezik en az 12/24.
+  *Düzeltme 2026-12-29:* burada 17/34 yazıyordu; o sayı ayar verisindeki 10 sinyali de sayar. Ölçülen 10/24, ölçüt tutmadı; ne yapılacağına Burak karar verir.
   Pompa sayıları yeniden yazılır. Beklenmeyen sonuç raporda yazılır, sessizce işaretlenmez.
 - [ ] **Step 4: `tests/diagnosis_second_exam.py`** artık görülmüş verinin gerileme denetimidir. Dosyanın başı: sınav 2026-12-29'da ikinci kuralla bir kez koşturuldu, sonucu spec'tedir, 15 orada tutmadı; bu dosyanın
   bugünkü sayıları kanıt değildir, çünkü üçüncü kural bu kayıtlara bakılarak seçildi. Eşikler değişmez. Beklenen: 14: 0/480, 15: 12/22 rulman (863/1760 kayıt), 16: 0/22; MaFaulDa sayıları aynı (188/188, 56/99, 1/18, 0/18).

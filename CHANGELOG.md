@@ -14,7 +14,8 @@
     The new limit also moves the "not judged" border of the kurtogram and full-band scores printed there: one printed value changed.
   - A periodic signal without noise (computed, not measured) gives no bearing score. Whitened, its rounding errors looked like a bearing defect.
 - New: `tests/diagnosis_second_exam.py`, the acceptance checks of these rules (criteria 14-19) on recordings that were not used before: Paderborn
-  bearings and the unseen part of MaFaulDa. Written before their signals were analysed; not run on them yet. Source `Lessmeier2016`.
+  bearings and the unseen part of MaFaulDa. Written before their signals were analysed. Source `Lessmeier2016`.
+  Run once: 14 and 16-19 passed, 15 failed (the damaged race was found in 4 of 22 bearings, 11 were required). See `docs/specs/diagnosis.md`.
   An archive that `bsdtar` cannot unpack stops the exam and is not counted as lost records; all archives are tried before the first is judged.
 - In both diagnosis suites a failed self-check now ends the run (exit code 1) before a recording is opened.
 - `tests/diagnosis_real_data_validation.py` is now only a regression check, because the new rules were chosen with its recordings. Pass marks are

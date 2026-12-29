@@ -474,6 +474,33 @@ Karar verilemeyenlerin sayısı 17, 18 ve 19'un yanına yazılır. Bruinsma, CWR
 gerileme denetimi olarak; Brito'da 30 yerine 420 dosyanın hepsi kullanılır. Yeni sınavın testi: `tests/diagnosis_second_exam.py`. TRMOTOR'un sağlam kayıtları gelirse ayrı ölçüt yazılır.
 14, 15 veya 16 tutmazsa iki bilezik, 17 tutmazsa 1×, 18 tutmazsa 2×-6× satırı `No verdict` olur; 19 tutmazsa yanlış alarm veren satır kapanır.
 
+### Yeni sınavın sonuçları (2026-12-29)
+
+`tests/diagnosis_second_exam.py`, `8c229ae`, bir kez koşturuldu. Bütün kayıtlar okundu ve yargılandı; sonuçsuz kayıt yok. Paderborn ve MaFaulDa artık görülmüş
+veridir, yeni bir kuralın kanıtı olamaz.
+
+| Ölçüt | İstenen | Çıkan | |
+|---|---|---|---|
+| 14. Paderborn sağlam, bir bilezik `Found` | ≤ 24 / 480 | 0 / 480 | tuttu |
+| 15. Arızalı rulmanda doğru bilezik `Found` | ≥ 11 / 22 rulman | 4 / 22 (KA01, KA04, KA16, KI01) | **tutmadı** |
+| 16. Arızalı rulmanda yanlış bilezik `Found` | ≤ 2 / 22 rulman | 0 / 22 (1760 kaydın hiçbirinde) | tuttu |
+| 17. MaFaulDa balanssızlık 20-35 g, 1× `Check` | ≥ 151 / 188 | 188 / 188 | tuttu |
+| 18. Eksen kaçıklığı 2,0 ve 1,90 mm, 2×-6× `Check` | ≥ 50 / 99 | 56 / 99 (yatay 22 / 49, dikey 34 / 50); 43 karar verilemedi | tuttu, az farkla |
+| 19. Sağlam 18 kayıt, 1× `Check` | ≤ 2 | 1; 17 karar verilemedi | tuttu, zayıf kanıt |
+| 19. Sağlam 18 kayıt, 2×-6× `Check` | ≤ 2 | 0; 18 karar verilemedi | tuttu, zayıf kanıt |
+
+- **15.** Doğru bilezik kayıt olarak 354 / 1760'ta `Found`: KI18 33, KA06 14, KA07 11, KI04 5, KI21 4 kayıtla yarının altında kaldı, 13 rulman hiç bulunamadı. Kural
+  bilezik karıştırmadı, arızayı kaçırdı; kaçırılanların çoğunda "No sign" yazıyor, bu yanıltıcıdır.
+- **Neden kaçırıldı** (sınavdan sonra bakıldı, her rulmanın 80 kaydından 20'si; ayar verisidir): önbeyazlatma bu rulmanların arıza çizgisini de zayıflatıyor. Aynı
+  puan, aynı 0,75 sınırıyla önbeyazlatılmamış sinyalin zarf spektrumunda 12 / 22 rulmanda doğru bileziği buluyor, yanlış bilezikte çoğunluk yok, sağlam 120 kaydın
+  4'ü sınırı geçiyor. Bu bir sonuç değil, denenecek bir fikirdir: başka, görülmemiş kayıt ister.
+- **17 ve 18 arızanın adını söylemiyor.** Aynı 188 balanssızlık kaydının 186'sında 2×-6× de, 99 eksen kaçıklığı kaydının 44'ünde 1× de `Check`. Satırların arıza
+  yerine belirtiyi adlandırması bu yüzden gerekli.
+- **19.** MaFaulDa'da sağlam kayıtların hızları farklı olduğundan sınır geniş kalıyor ve neredeyse hiçbir sağlam kayda "No sign" denemiyor. Yanlış alarm yok, ama sağlam
+  makineyi tanıdığı da gösterilmedi.
+
+Yukarıdaki kapatma kuralına göre 15 tutmadığı için iki bilezik satırı `No verdict` olur. Bu, koda henüz uygulanmadı; program teşhis kurallarını henüz kullanmıyor.
+
 ## Adımlar
 
 Ayrıntılı uygulama planı: `docs/specs/diagnosis-plan.md`.

@@ -167,6 +167,79 @@ def test_load_and_spectrum(runner: TestRunner, gui: GuiSession):
                  f"{freqs[peak]:.2f} Hz, {amp[peak]:.4f} g RMS, errors={errors}")
 
 
+def test_rate_and_unit_from_tdms(runner: TestRunner, gui: GuiSession):
+    """Nothing is typed: the rate and the unit come from the file, and what the file does not say is told."""
+    w = gui.window
+    synthetic, gui.source = gui.source, os.path.join(gui.work_dir, "with_properties.tdms")
+    rate_hz, tone_hz = 6000.0, 416.75
+    t = np.arange(int(12 * rate_hz)) / rate_hz
+    properties = {"wf_increment": 1.0 / rate_hz, "unit_string": "m/s^2"}
+    with TdmsWriter(gui.source) as writer:
+        writer.write_segment([ChannelObject("G", "Acc", 9.80665 * np.sin(2.0 * np.pi * tone_hz * t), properties)])
+    typed = w.fs_spin.value()
+    w.chk_crop.setChecked(False)
+    w.open_file()
+    gui.wait()
+    note = w.lbl_stats.text()
+    w.plot()
+    gui.wait()
+    errors = gui.take_errors()
+    series = gui.state("avg")["series"][0]
+    freqs, amp = np.asarray(series["x"], float), np.asarray(series["y"], float)
+    peak = int(np.argmax(amp))
+    # Mark of the roadmap: one frequency bin, and 0.5 % of 0.7071 g RMS.
+    runner.check("TDMS: the line is at the right frequency without a typed rate",
+                 abs(freqs[peak] - tone_hz) <= freqs[1] and not errors, f"{freqs[peak]:.2f} Hz, errors={errors}")
+    rms = float(np.sqrt(np.sum(amp ** 2) / 1.5))  # a Hann window spreads the power over 1.5 bins
+    runner.check("TDMS: 1 g recorded in m/s^2 reads 0.7071 g RMS", abs(rms * np.sqrt(2.0) - 1.0) < 0.005, f"{rms:.5f}")
+    runner.check("TDMS: the change of the unit is told", "to g: Acc" in note, note)
+    gui.source = synthetic
+    w.open_file()
+    gui.wait()
+    runner.check("TDMS: the typed rate comes back for a file without one", w.fs_spin.value() == typed
+                 and "no sampling rate" in w.lbl_stats.text(), f"{w.fs_spin.value()} Hz, {w.lbl_stats.text()}")
+
+
+def test_missing_samples(runner: TestRunner, gui: GuiSession):
+    """A gap must not be drawn as zeros; the end of a shorter table column is no gap."""
+    w = gui.window
+    for channel, part in (("Acc_gap", "first at 3.999 s"), ("Acc_tone", None)):
+        w.list_channels.clearSelection()
+        w.list_channels.findItems(channel, Qt.MatchFlag.MatchExactly)[0].setSelected(True)
+        w.plot()
+        gui.wait()
+        errors = gui.take_errors()
+        runner.check(f"Spectrum of {channel}", (len(errors) == 1 and part in errors[0] and channel in errors[0])
+                     if part else not errors, str(errors))
+    w.cmb_wf_acc_channel.setCurrentText("Acc_gap")
+    w.plot_waterfall()
+    gui.wait()
+    errors = gui.take_errors()
+    runner.check("Waterfall of a vibration with a gap", len(errors) == 1 and "Acc_gap" in errors[0], str(errors))
+    w.cmb_wf_acc_channel.setCurrentText("Acc_runup")
+    w.cmb_env_channel.setCurrentText("Acc_gap")
+    w.btn_env_compute.click()
+    gui.wait()
+    errors = gui.take_errors()
+    runner.check("Envelope of a vibration with a gap", len(errors) == 1 and "Acc_gap" in errors[0], str(errors))
+
+    synthetic, gui.source = gui.source, os.path.join(gui.work_dir, "short_column.csv")
+    with open(gui.source, "w", encoding="utf-8") as handle:
+        handle.write("Long,Short\n" + "".join(f"{np.sin(0.3 * i)},{np.cos(0.3 * i) if i < 9000 else ''}\n"
+                                              for i in range(10000)))
+    w.open_file()
+    gui.wait()
+    w.list_channels.clearSelection()
+    w.list_channels.item(1).setSelected(True)
+    w.plot()
+    gui.wait()
+    errors = gui.take_errors()
+    runner.check("A shorter column ends where its numbers end", not errors, str(errors))
+    gui.source = synthetic
+    w.open_file()
+    gui.wait()
+
+
 def test_waterfall_is_drawn(runner: TestRunner, gui: GuiSession):
     w = gui.window
     w._open_waterfall_source("acc")
@@ -702,7 +775,10 @@ def test_unv_waterfall(runner: TestRunner, gui: GuiSession):
     other = os.path.join(gui.work_dir, "spectrum.unv")
     with open(other, "wb") as handle:
         handle.write(function_58(np.ones(8)) + function_58(np.ones(8), x_type=18, x_unit="Hz"))
-    tdms = os.path.join(gui.work_dir, "synthetic.tdms")
+    tdms = os.path.join(gui.work_dir, "says_all.tdms")
+    with TdmsWriter(tdms) as writer:
+        writer.write_segment([ChannelObject("G", name, np.ones(8), {"wf_increment": 1e-3, "unit_string": unit})
+                              for name, unit in (("Acc", "g"), ("RPM", "rpm"))])
     notes = [open_as(*step).split("\n") for step in (("acc", car), ("rpm", car), ("rpm", other), ("acc", tdms),
                                                      ("rpm", tdms))]
     counts = [[line[:8] for line in lines] for lines in notes]
@@ -853,7 +929,7 @@ def main() -> int:
     with tempfile.TemporaryDirectory() as work_dir:
         gui = GuiSession(work_dir)
         for test in (test_load_and_spectrum, test_waterfall_is_drawn, test_dialogs, test_mouse, test_envelope_tab,
-                     test_wavelet_tab, test_vmd_tab, test_vmd_reports, test_canvas_guard, test_csv_file,
+                     test_wavelet_tab, test_vmd_tab, test_vmd_reports, test_rate_and_unit_from_tdms, test_missing_samples, test_canvas_guard, test_csv_file,
                      test_unv_file, test_unv_rate_and_the_other_fields, test_unv_waterfall, test_unv_start_times,
                      test_unv_start_times_of_different_files, test_close_during_a_calculation,
                      test_self_test_flag):

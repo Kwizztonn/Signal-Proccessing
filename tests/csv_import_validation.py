@@ -132,6 +132,57 @@ def test_lost_values_are_an_error(runner: TestRunner, files: Files):
     runner.check("An empty file is reported", "empty" in message, message)
 
 
+def test_units(runner: TestRunner, files: Files):
+    """A line of units is no sample, and acceleration in m/s2 is read in g (9.80665 m/s2, BIPM)."""
+    g0 = 9.80665
+    cases = {
+        "comma": ("Time,Acc\ns,m/s^2\n0,9.80665\n1,-19.6133\n", {"Time": [0, 1], "Acc": [1, -2]}),
+        "decimal comma": ("Time;Acc\ns;m/s²\n0;9,80665\n1;-19,6133\n", {"Time": [0, 1], "Acc": [1, -2]}),
+        "blanks": ("Time  Acc\ns  g\n0  1.5\n1  2.5\n", {"Time": [0, 1], "Acc": [1.5, 2.5]}),
+        "one column, decimal comma": ("Acc\ng\n1,5\n2,5\n", {"Acc": [1.5, 2.5]}),
+        "one unit only": ("Count,Acc\n,g\n0,1.5\n1,2.5\n", {"Count": [0, 1], "Acc": [1.5, 2.5]}),
+        "blank lines before": ("\n\nTime,Acc\n\ns,g\n0,1.5\n1,2.5\n", {"Time": [0, 1], "Acc": [1.5, 2.5]}),
+        "in the name": ("Time (s),Acc [m/s2]\n0,9.80665\n", {"Time (s)": [0], "Acc [g]": [1]}),
+        "missing values are no units": ("a,b\nn/a,NA\n1,2\n", {"a": [np.nan, 1], "b": [np.nan, 2]}),
+    }
+    for label, (text, expected) in cases.items():
+        got = files.load(text)
+        same = got.keys() == expected.keys() and all(
+            # 1e-12: one division by g0.
+            np.shape(got[k]) == np.shape(v) and np.allclose(got[k], v, rtol=1e-12, atol=0, equal_nan=True)
+            for k, v in expected.items())
+        runner.check(f"Units: {label}", same, str(got))
+    files.load("Time;Acc;V;b\ns;m/s²;mm/s;\n0;9,80665;1;2\n")
+    note = trdsp.read_source_info(files.path, "csv", "CSV Data")["note"]
+    runner.check("The note names the rate, the changed, the foreign and the missing unit",
+                 all(part in note for part in ("sampling rate", "to g: Acc", "V (mm/s)", "no unit for b")), note)
+
+    path = files.path.replace(".csv", "_units.xlsx")
+    rows = {"units": [["Time", "Acc"], ["s", "m/s^2"], [0.0, g0], [0.1, 2 * g0]], "numbers": [[0.5, 1], [0.7, 2]],
+            "numbered": [["Time", 1, 2], [0.0, 5, 6], [0.1, 7, 8]]}
+    with pd.ExcelWriter(path) as book:
+        for sheet, cells in rows.items():
+            pd.DataFrame(cells).to_excel(book, sheet_name=sheet, index=False, header=False)
+    expected = {"units": {"Time": [0, 0.1], "Acc": [1, 2]}, "numbers": {"Column 1": [0.5, 0.7], "Column 2": [1, 2]},
+                "numbered": {"Time": [0, 0.1], "1": [5, 7], "2": [6, 8]}}
+    for sheet, channels in expected.items():
+        names = trdsp.read_source_signal_names(path, "excel", sheet)
+        got = {name: trdsp.read_signal_from_source(path, "excel", sheet, name).tolist() for name in names}
+        runner.check(f"Excel, first rows with {sheet}", got.keys() == channels.keys() and all(
+            np.allclose(got[k], v, rtol=1e-12, atol=0) for k, v in channels.items()), str(got))
+
+
+def test_unreadable_numbers(runner: TestRunner, files: Files):
+    """What cannot be read as a number is named; it must not reach a plot as a zero."""
+    for label, text, part in (("1.234,50", "a;b\n999,10;1\n1.234,50;2\n1.234;3\n", "1.234,50"),
+                              ("1,234.50", 'a;b\n1,234.50;1\n2.5;2\n', "1,234.50"),
+                              ("comma and point in two rows", "a;b\n950,25;1\n1.234;2\n", "950,25"),
+                              ("only text", "a;b\nrunning;1\nstopped;2\n", "running")):
+        message = files.error(text)
+        runner.check(f"Unreadable numbers are named ({label})", message.startswith("RuntimeError") and part in message
+                     and "'a'" in message, message)
+
+
 def test_text_late_in_a_long_file(runner: TestRunner, files: Files):
     """pandas reads long files in pieces: a text far down must not change the numbers of the pieces above it."""
     values = np.random.default_rng(2).normal(0.0, 1.0, 300_000)
@@ -182,7 +233,8 @@ def test_table_is_read_once(runner: TestRunner, files: Files):
             return trdsp.read_signal_from_source(path, kind, sheet, name)
         with mock.patch.object(pd, reader, wraps=getattr(pd, reader)) as spy:
             first, second = read("a"), read("b")
-            runner.check(f"{kind}: two channels, the file is read once", spy.call_count == 1, f"{spy.call_count} times")
+            whole = sum(call.kwargs.get("nrows") is None for call in spy.call_args_list)  # not the look at the first rows
+            runner.check(f"{kind}: two channels, the file is read once", whole == 1, f"{whole} times")
         runner.check(f"{kind}: both channels are right", first.tolist() == [1, 2] and second.tolist() == [3, 4], f"{first} {second}")
         first[:] = 99.0
         runner.check(f"{kind}: changing a returned signal does not change the next one", read("a").tolist() == [1, 2], str(read("a")))
@@ -202,7 +254,7 @@ def main() -> int:
     runner = TestRunner()
     with tempfile.TemporaryDirectory() as folder:
         for test in (test_one_column_without_header, test_every_layout, test_headers, test_missing_values,
-                     test_lost_values_are_an_error, test_text_late_in_a_long_file, test_excel,
+                     test_lost_values_are_an_error, test_units, test_unreadable_numbers, test_text_late_in_a_long_file, test_excel,
                      test_table_is_read_once):
             print(f"\n{test.__name__}")
             try:

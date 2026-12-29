@@ -1,10 +1,6 @@
-import csv
-import functools
-import itertools
 import os
 import re
 import sys
-import warnings
 
 import numpy as np
 import pandas as pd
@@ -115,6 +111,7 @@ from dsp_core.vmd_decomposition import SAMPLES_PER_REV, compute_order_vmd, compu
 from dsp_core.waterfall_signals import resample_band_limited, speed_turning_index
 from gui_widgets.peak_image import PeakImageItem, draw_peak_image, peak_per_pixel
 from gui_widgets.vmd_widget import VmdWidget, build_vmd_figure, vmd_panels
+from file_io.table_reader import column_names, read_column, table_note
 from file_io.unv_reader import read_channels, read_data
 
 # Plot kinds with their own canvas; every other kind but "waterfall" uses InteractivePlotWidget.
@@ -128,10 +125,9 @@ COLOR_PLOT_KINDS = ("stft", "waterfall", "kurtogram", "wavelet_scalogram")
 
 # --- TDMS (npTDMS) ---
 try:
-    from nptdms import TdmsFile
+    from file_io.tdms_reader import group_info, read_tdms_channels, read_tdms_data
     _HAVE_TDMS = True
 except Exception:
-    TdmsFile = None
     _HAVE_TDMS = False
 
 # --- nptdms write support ---
@@ -1045,87 +1041,6 @@ def make_colormap_preview_icon(name: str, width: int = 72, height: int = 14):
     painter.end()
     return QIcon(pix)
 
-def _is_number(text: str) -> bool:
-    try:
-        float(text.replace(",", "."))
-    except ValueError:
-        return False
-    return True
-
-
-def _csv_separator(lines: list[str]) -> str:
-    """Separator of the rows below the first line; a blank pattern for spaces, ";" when there is one column."""
-    body = lines[1:] or lines
-    rows = [line.split() for line in body]
-    has_blanks = any(len(row) > 1 for row in rows)
-    # "1,5 2,5", or "1,5" under a name without a comma: the comma is the decimal mark.
-    # shortcut: "1,5" without a name counts as two columns, add a decimal setting when such files turn up.
-    decimal_comma = (all(_is_number(value) and value[-1] != "," for row in rows for value in row)
-                     and (has_blanks or "," not in lines[0]))
-    for sep in (";", "\t", "|", ","):
-        if any(sep in line for line in body) and not (sep == "," and decimal_comma):
-            return sep
-    return r"\s+" if has_blanks else ";"
-
-
-def _read_csv_df(path: str, nrows=None):
-    """Read a CSV file with or without a header line; raises instead of dropping or shifting values."""
-    with open(path, encoding="utf-8-sig") as handle:
-        lines = list(itertools.islice((line.rstrip("\r\n") for line in handle if line.strip()), 100))
-    if not lines:
-        raise RuntimeError("The CSV file is empty.")
-
-    sep = _csv_separator(lines)
-    fields = [line.split() for line in lines] if sep == r"\s+" else list(csv.reader(lines, delimiter=sep))
-    first = [field.strip() for field in fields[0]]
-    if _is_number(first[0]) and all(field == "" or _is_number(field) for field in first):
-        # An empty last field on every row is only a separator at the line end.
-        width = len(first) - all(row[-1] == "" for row in fields)
-        layout = {"header": None, "names": [f"Column {i}" for i in range(1, width + 1)]}
-    elif sep == r"\s+" and len(first) > max(map(len, fields[1:]), default=len(first)):
-        raise RuntimeError("The CSV file has more names than columns: names with spaces need another separator.")
-    else:
-        layout = {"header": 0}
-
-    with warnings.catch_warnings():
-        # With index_col=False pandas drops surplus values and only warns.
-        warnings.simplefilter("error", pd.errors.ParserWarning)
-        try:
-            # low_memory=False: a text far down must not change how the numbers above it are read.
-            return pd.read_csv(path, sep=sep, engine="c", low_memory=False, encoding="utf-8-sig", index_col=False,
-                               nrows=nrows, **layout)
-        except (pd.errors.ParserWarning, pd.errors.ParserError) as exc:
-            raise RuntimeError("The CSV file has rows with more values than its first line has columns "
-                               "(lines above the table, or a decimal comma between commas?).") from exc
-
-
-@functools.lru_cache(maxsize=2)  # vibration and speed can come from two files or sheets
-def _read_table(path: str, sheet: str | None, modified_ns: int, size: int):
-    """Read a CSV file (sheet None) or an Excel sheet; time and size of the file only tell a changed file apart."""
-    return _read_csv_df(path) if sheet is None else pd.read_excel(path, sheet_name=sheet, header=0, engine="calamine")
-
-
-def _table_column(path: str, sheet: str | None, name: str) -> np.ndarray:
-    stat = os.stat(path)
-    df = _read_table(path, sheet, stat.st_mtime_ns, stat.st_size)
-    if name not in df.columns:
-        raise KeyError(f"Column not found: {name}")
-    return _series_to_numeric_array(df[name]).copy()  # the caller may change it, the kept table must not
-
-
-def _series_to_numeric_array(series) -> np.ndarray:
-    s = series if isinstance(series, pd.Series) else pd.Series(series)
-    if pd.api.types.is_numeric_dtype(s):
-        return pd.to_numeric(s, errors="coerce").to_numpy(dtype=np.float64, copy=False)
-
-    s2 = s.astype(str).str.strip().str.replace("\u00a0", "", regex=False)
-    has_comma = s2.str.contains(",", regex=False, na=False).any()
-    has_dot = s2.str.contains(".", regex=False, na=False).any()
-    if has_comma and not has_dot:
-        s2 = s2.str.replace(",", ".", regex=False)
-    return pd.to_numeric(s2, errors="coerce").to_numpy(dtype=np.float64, copy=False)
-
-
 def detect_file_type(path: str) -> str:
     ext = os.path.splitext(path)[1].lower()
     if ext in [".xlsx", ".xls"]:
@@ -1150,10 +1065,9 @@ def read_source_container_names(path: str, file_type: str):
     if file_type == "tdms":
         if not _HAVE_TDMS:
             raise RuntimeError("npTDMS is not available. Install with: pip install npTDMS")
-        tdms = TdmsFile.read_metadata(path) if hasattr(TdmsFile, "read_metadata") else TdmsFile.read(path)
-        names = [g.name for g in tdms.groups()]
+        names = list(dict.fromkeys(ch.group for ch in read_tdms_channels(path)))
         if not names:
-            raise RuntimeError("No groups found in the TDMS file.")
+            raise RuntimeError("No channels found in the TDMS file.")
         return names
 
     if file_type == "csv":
@@ -1167,28 +1081,24 @@ def read_source_container_names(path: str, file_type: str):
 
 def read_source_signal_names(path: str, file_type: str, container_name: str):
     if file_type == "excel":
-        df0 = pd.read_excel(path, sheet_name=container_name, header=0, nrows=0)
-        cols = list(df0.columns)
+        cols = column_names(path, container_name)
         if not cols:
             raise RuntimeError("No columns found in the selected sheet.")
-        return [str(c) for c in cols]
+        return cols
 
     if file_type == "tdms":
         if not _HAVE_TDMS:
             raise RuntimeError("npTDMS is not available. Install with: pip install npTDMS")
-        tdms = TdmsFile.read_metadata(path) if hasattr(TdmsFile, "read_metadata") else TdmsFile.read(path)
-        group = tdms[container_name]
-        ch_names = [ch.name for ch in group.channels()]
+        ch_names = [ch.name for ch in read_tdms_channels(path) if ch.group == container_name]
         if not ch_names:
-            raise RuntimeError("No channels found in the TDMS file.")
+            raise RuntimeError(f"There is no group named '{container_name}' in the TDMS file.")
         return ch_names
 
     if file_type == "csv":
-        df0 = _read_csv_df(path, nrows=0)
-        cols = list(df0.columns)
+        cols = column_names(path, None)
         if not cols:
             raise RuntimeError("No columns found in the CSV file.")
-        return [str(c) for c in cols]
+        return cols
 
     if file_type == "unv":
         names = [ch.name for ch in read_channels(path)[0] if ch.group == container_name]
@@ -1200,9 +1110,11 @@ def read_source_signal_names(path: str, file_type: str, container_name: str):
 
 
 def read_source_info(path: str, file_type: str, container_name: str) -> dict:
-    """What the file itself says about a sheet/group: "fs" in Hz, "start" in s, a "note" for the user; or nothing."""
+    """What the file itself says about a sheet/group: "fs" in Hz and "start" in s if it has them, a "note"."""
+    if file_type == "tdms":
+        return group_info([ch for ch in read_tdms_channels(path) if ch.group == container_name])
     if file_type != "unv":
-        return {}
+        return {"note": table_note(path, container_name if file_type == "excel" else None)}
     channels, n_not_listed = read_channels(path)
     note = (f"{n_not_listed} of {len(channels) + n_not_listed} functions in {os.path.basename(path)} are not evenly "
             "sampled time signals and are not listed.") if n_not_listed else ""
@@ -1217,19 +1129,18 @@ def file_name_for(name: str) -> str:
 
 def read_signal_from_source(path: str, file_type: str, container_name: str, signal_name: str) -> np.ndarray:
     if file_type == "excel":
-        return _table_column(path, container_name, signal_name)
+        return read_column(path, container_name, signal_name)
 
     if file_type == "tdms":
         if not _HAVE_TDMS:
             raise RuntimeError("npTDMS is not available. Install with: pip install npTDMS")
-        tdms = TdmsFile.read(path)
-        group = tdms[container_name]
-        if signal_name not in group:
-            raise KeyError(f"Channel not found in group '{container_name}': {signal_name}")
-        return np.asarray(group[signal_name][:], dtype=np.float64)
+        for ch in read_tdms_channels(path):
+            if (ch.group, ch.name) == (container_name, signal_name):
+                return read_tdms_data(path, ch)
+        raise KeyError(f"Channel not found in group '{container_name}': {signal_name}")
 
     if file_type == "csv":
-        return _table_column(path, None, signal_name)
+        return read_column(path, None, signal_name)
 
     if file_type == "unv":
         for ch in read_channels(path)[0]:
@@ -2072,7 +1983,7 @@ def crop_and_zero_align(y: np.ndarray, fs: float, t0: float, t1: float,
     if i1 <= i0:
         return np.array([], dtype=np.float64)
 
-    return np.nan_to_num(y[i0:i1], nan=0.0, posinf=0.0, neginf=0.0).astype(np.float64, copy=False)
+    return y[i0:i1]
 
 
 def export_cropped_tdms(output_path: str,
@@ -2156,7 +2067,9 @@ def export_cropped_tdms(output_path: str,
         # Merge any source properties (preserve unit_string etc.)
         src_p = source_properties.get(ch_name, {})
         for k, v in src_p.items():
-            if k not in ("wf_increment", "wf_start_offset", "wf_start_time"):
+            # The samples are written scaled: with the NI_Scal... properties a reader would scale them again.
+            if k not in ("wf_increment", "wf_start_offset", "wf_start_time") and not k.startswith(
+                    ("NI_Scal", "NI_Number_Of_Scales")):
                 ch_props[k] = v
 
         ch_obj = TdmsChannelObject(group_name, ch_name, cropped, properties=ch_props)
@@ -4515,13 +4428,13 @@ class PlotWorker(QObject):
 
         return y[i0:i1]
 
-    def _prep_signal_with_fs(self, y: np.ndarray, fs: float) -> np.ndarray:
+    def _prep_signal_with_fs(self, y: np.ndarray, fs: float, name: str, gaps_allowed: bool = False) -> np.ndarray:
         crop = bool(self.cfg["crop"])
         t0 = float(self.cfg["t0"])
         t1 = float(self.cfg["t1"])
         skip_first = bool(self.cfg["skip_first"])
 
-        y = np.asarray(y)
+        y = self._without_padding(np.asarray(y, dtype=np.float64))
 
         if skip_first and y.size > 0:
             y = y[1:]
@@ -4529,10 +4442,25 @@ class PlotWorker(QObject):
         if crop:
             y = self._slice_by_time_window(y, fs, t0, t1)
 
-        return np.nan_to_num(y, nan=0.0, posinf=0.0, neginf=0.0).astype(np.float64, copy=False)
+        if not gaps_allowed:
+            self._check_no_gaps(y, fs, name, t0 if crop else 0.0)
+        return y
 
-    def _prep_signal(self, y: np.ndarray) -> np.ndarray:
-        return self._prep_signal_with_fs(y, float(self.cfg["fs"]))
+    @staticmethod
+    def _without_padding(y: np.ndarray) -> np.ndarray:
+        """Leave out the NaN after the last sample: a table fills its shorter columns with them."""
+        if y.size == 0 or not np.isnan(y[-1]):
+            return y
+        numbers = np.flatnonzero(~np.isnan(y))
+        return y[:numbers[-1] + 1] if numbers.size else y[:0]
+
+    @staticmethod
+    def _check_no_gaps(y: np.ndarray, fs: float, name: str, start_s: float) -> None:
+        """Raise for missing samples: a number in their place would read as an impact."""
+        missing = np.flatnonzero(~np.isfinite(y))
+        if missing.size:
+            raise ValueError(f"'{name}' contains {missing.size} NaN or infinite samples, the first at "
+                             f"{start_s + missing[0] / fs:.4g} s; crop to a window without them.")
 
     def _time_stats_text(self, name: str, y: np.ndarray, signal_kind: str) -> str:
         unit = self._signal_unit_short(signal_kind)
@@ -4596,9 +4524,10 @@ class PlotWorker(QObject):
         else:
             wn = f1 / nyq
 
-        y0 = np.nan_to_num(y, nan=0.0, posinf=0.0, neginf=0.0).astype(np.float64, copy=False)
+        if not np.all(np.isfinite(y)):
+            raise ValueError("The RPM record has missing samples: it cannot be Butterworth filtered.")
         sos = butter(order, wn, btype=btype, output="sos")
-        return sosfiltfilt(sos, y0)
+        return sosfiltfilt(sos, y)
 
     def _apply_butterworth_zero_phase(self, y: np.ndarray, fs: float) -> np.ndarray:
         if not bool(self.cfg["filter_enabled"]):
@@ -4635,12 +4564,12 @@ class PlotWorker(QObject):
         spectrum[1:] /= 2j * np.pi * freqs[1:]
         return np.fft.irfft(spectrum, n=acc_g.size) * G0 * VEL_SCALE
 
-    def _get_processed_signal(self, raw: np.ndarray) -> np.ndarray:
+    def _get_processed_signal(self, raw: np.ndarray, name: str) -> np.ndarray:
         fs = float(self.cfg["fs"])
         signal_kind = self.cfg["signal_kind"]
         use_filtered = bool(self.cfg["use_filtered"])
 
-        y = self._prep_signal(raw)
+        y = self._prep_signal_with_fs(raw, fs, name)
 
         if signal_kind == "acc":
             return self._apply_butterworth_zero_phase(y, fs) if use_filtered else y
@@ -4963,8 +4892,8 @@ class PlotWorker(QObject):
             acc_raw = raw_signals[acc_name]
             rpm_raw = raw_signals[rpm_name]
 
-        acc = self._prep_signal_with_fs(acc_raw, fs_acc)
-        rpm = self._prep_signal_with_fs(rpm_raw, fs_rpm)
+        acc = self._prep_signal_with_fs(acc_raw, fs_acc, acc_name)
+        rpm = self._prep_signal_with_fs(rpm_raw, fs_rpm, rpm_name, gaps_allowed=True)  # clean_rpm_signal fills them
 
         acc = self._maybe_apply_filter_target(acc, "acc", fs_value=fs_acc)
         rpm = self._maybe_apply_filter_target(rpm, "rpm", fs_value=fs_rpm)
@@ -5376,8 +5305,7 @@ class PlotWorker(QObject):
         group_or_sheet = self.cfg["group_or_sheet"]
         file_base = os.path.splitext(os.path.basename(self.cfg["file_path"]))[0]
         raw = self._load_selected_signals()[name]
-        y = self._prep_signal_with_fs(np.asarray(raw), fs)
-        y = np.nan_to_num(y, nan=0.0, posinf=0.0, neginf=0.0).astype(np.float64, copy=False)
+        y = self._prep_signal_with_fs(np.asarray(raw), fs, name)
         if y.size < 16:
             raise RuntimeError("Envelope/Kurtogram analysis needs at least 16 samples after preprocessing.")
 
@@ -5450,14 +5378,12 @@ class PlotWorker(QObject):
         """Return the cropped samples of the selected channel, the time of the first one and the record length (s)."""
         fs = float(self.cfg["fs"])
         name = self.cfg["names"][0]
-        y = np.asarray(self._load_selected_signals()[name], dtype=np.float64)
+        y = self._without_padding(np.asarray(self._load_selected_signals()[name], dtype=np.float64))
         t0, record_s = 0.0, y.size / fs
         if self.cfg["crop"]:
             y = self._slice_by_time_window(y, fs, float(self.cfg["t0"]), float(self.cfg["t1"]))
             t0 = np.floor(float(self.cfg["t0"]) * fs) / fs
-        # Not zero-filled like the other routes: the step into a gap would read as an impact.
-        if not np.all(np.isfinite(y)):
-            raise ValueError(f"'{name}' contains NaN or infinite samples; crop to a window without them.")
+        self._check_no_gaps(y, fs, name, t0)
         return y, t0, record_s
 
     def _build_vmd_state(self):
@@ -5613,7 +5539,7 @@ class PlotWorker(QObject):
         overlap_pct = float(self.cfg["overlap_pct"])
 
         for nm in names:
-            y = self._get_processed_signal(np.asarray(raw_signals[nm]))
+            y = self._get_processed_signal(np.asarray(raw_signals[nm]), nm)
             proc_title = self._processing_title(use_filtered, signal_kind)
             base_key = f"{signal_kind}|{group_or_sheet}|{nm}"
 
@@ -6868,12 +6794,11 @@ class MainWindow(QMainWindow):
         self._fill_channel_list(result["names"], result.get("prefer_index", 0))
         info = result["info"]
         self._apply_source_info("main", info)
-        if info:
-            self.lbl_stats.setText(info["note"])
+        self.lbl_stats.setText(info["note"])
         self._refresh_enabled_state()
 
     def _apply_source_info(self, source: str, info: dict):
-        """Put the sampling rate a file carries (UNV) into the fs fields of `source`; the next file without one gets
+        """Put the sampling rate a file carries into the fs fields of `source`; the next file without one gets
         the rates back that the user had typed."""
         self._source_info[source] = info
         # The fields of the tabs come last: they follow the main one, but only when its value changes.
@@ -6885,7 +6810,7 @@ class MainWindow(QMainWindow):
             typed[spin] = before if spin.value() == from_file else spin.value()
         for spin in spins:
             spin.setValue(info.get("fs", typed[spin]))
-        if not info:
+        if "fs" not in info:
             return
         self._typed_fs.update({spin: (typed[spin], spin.value()) for spin in spins})
         fs_spin = spins[0]
@@ -9629,24 +9554,10 @@ on top of the result.</p>
 
         # ── Read raw signals and collect source metadata ──
         try:
-            raw_channels = {}
-            source_properties = {}
-
-            for nm in selected_names:
-                raw_channels[nm] = read_signal_from_source(
-                    self.file_path, self.file_type, group_or_sheet, nm
-                )
-
-                # Try to read original TDMS properties if source is TDMS
-                if self.file_type == "tdms" and _HAVE_TDMS:
-                    try:
-                        tdms = TdmsFile.read(self.file_path)
-                        grp = tdms[group_or_sheet]
-                        if nm in grp:
-                            ch = grp[nm]
-                            source_properties[nm] = dict(ch.properties)
-                    except Exception:
-                        pass
+            raw_channels = {nm: read_signal_from_source(self.file_path, self.file_type, group_or_sheet, nm)
+                            for nm in selected_names}
+            source_properties = {ch.name: ch.properties for ch in read_tdms_channels(self.file_path)
+                                 if ch.group == group_or_sheet} if self.file_type == "tdms" else {}
 
             info = export_cropped_tdms(
                 output_path=output_path,

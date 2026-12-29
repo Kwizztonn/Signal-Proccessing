@@ -23,7 +23,8 @@ python -m coverage erase
   suite tests/plot_resolution_validation.py --no-show; } &
 { suite tests/wavelet_validation.py --no-show; suite wavelet_validation_v2.py
   suite tests/vmd_validation.py --no-show; suite tests/csv_import_validation.py --no-show
-  suite tests/unv_import_validation.py --no-show; suite tests/basic_calculations_validation.py --no-show
+  suite tests/unv_import_validation.py --no-show; suite tests/tdms_import_validation.py --no-show
+  suite tests/basic_calculations_validation.py --no-show
   suite tests/matlab_comparison.py --no-show
   suite rotating_machinery_validation.py; suite Son_wth_logo_alphav1.py --self-test; } &
 wait

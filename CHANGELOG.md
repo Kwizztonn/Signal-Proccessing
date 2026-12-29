@@ -2,6 +2,19 @@
 
 ## 2026-12-29
 
+- Reading files, phase 1 of `docs/specs/roadmap.md` ("no wrong number without a warning"):
+  - Fix: TDMS files are drawn with the sampling rate they carry (`wf_increment`), no longer with the 10 000 Hz of the field. A file without a rate
+    says so. Channels of one group with different rates or start times are listed as separate groups ("G, 51200 Hz").
+  - Fix: acceleration in m/s² is read in g, from TDMS (`unit_string`) and from tables (line of units, or "Acc [m/s2]"). A unit that is neither, and
+    a missing one, is named in the status line. This was the rule for UNV only; the line "Birimler" of `AGENTS.md` changed with it.
+  - Fix: a `.tdms_index` file beside the TDMS file is no longer used. An old one hid samples without a word.
+  - Fix: numbers such as `1.234,50` in a CSV file or sheet became zeros or gaps; now the column and the number are named in an error.
+  - Fix: a line of units below the names was the first sample of the table. An Excel sheet without names lost its first row, and a column named
+    with a number could not be read.
+  - Fix: missing samples were drawn as zeros in the spectrum, STFT, Waterfall and Envelope; now they are an error that gives the time of the first
+    one, as in the Wavelet and VMD tabs. The end of a shorter table column is no gap. Gaps of the speed record are still filled.
+  - Fix: the cropped TDMS export applied the scaling of a scaled integer channel twice, and wrote gaps as zeros.
+  - The CSV and Excel functions of the main file moved to `file_io/table_reader.py`; new `file_io/tdms_reader.py` and `file_io/units.py`.
 - Fix: after zooming into a waterfall map, a strip at its edge could stay white until the next zoom. The map asked pyqtgraph for the visible range
   and got the one from before the zoom, because `setImage` and `setRect` do not clear that cached value. Came with the higher map resolution of
   2026-12-28. Test: `test_waterfall_without_gaps` in `tests/plot_resolution_validation.py` (fails on the old code).

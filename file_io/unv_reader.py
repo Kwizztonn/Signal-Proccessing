@@ -33,16 +33,16 @@ from dataclasses import dataclass, replace
 import numpy as np
 from numpy.typing import NDArray
 
+from file_io.units import acceleration_in_g
+
 __all__ = ["UnvChannel", "UnvError", "read_channels", "read_data"]
 
-G0_M_S2 = 9.80665  # standard gravity, BIPM SI brochure
 N_HEADER_LINES = 11
 ITEM_BYTES = {2: 4, 4: 8, 5: 8, 6: 16}  # record 7, field 1: real single / double, complex single / double
 REAL_TYPES = (2, 4)
 TIME_FUNCTIONS = (0, 1)  # record 6, field 1: general, time response
 TIME_AXIS = 17  # records 8-11, field 1
 SECONDS = ("s", "sec", "second", "seconds")
-ACCELERATION_SI = ("m/s2", "m/sec2", "m/s/s")
 
 # A line with -1 opens and closes a dataset; the next line of an opening one starts with the dataset number.
 _DATASET = re.compile(rb"\s*-1[ \t]*\r?\n[ \t]*(\d+b?)\b([^\r\n]*)\r?(?:\n|\Z)")
@@ -206,10 +206,8 @@ def _unit_and_divisor(unit: str, per: str) -> tuple[str, float]:
     """Unit to show and the number that brings the samples to it; `per` is the unit of the ordinate denominator."""
     if per:  # an impulse response in m/s^2 per N is no acceleration
         return f"{unit or 'unit ?'}/{per}", 1.0
-    plain = re.sub(r"\s|\^|\*\*", "", unit).replace("²", "2").lower()
-    if plain in ACCELERATION_SI:
-        return "g", G0_M_S2
-    return "g" if plain == "g" else unit or "unit ?", 1.0
+    shown, divisor = acceleration_in_g(unit)
+    return shown or "unit ?", divisor
 
 
 def _binary_dtype(tag_fields: bytes, ordinate: int, label: str) -> str:

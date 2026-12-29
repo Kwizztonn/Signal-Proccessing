@@ -209,7 +209,8 @@ this file.
 - Eksikler: kritik fonksiyon listesi henüz seçilmedi (röportaj), `scripts/check_*.py` yalnız
   `claude/project-rules` dalında, test/kaynak oranı 0,23 (kural > 1), `mypy --strict` ve `lint-imports` kurulmadı.
 - Birimler: kanal verisi kaynaktaki birimiyle taşınır (ivme g, hız mm/s, frekans Hz, devir rpm).
-  Tek istisna: UNV'deki m/s² okurken g'ye çevrilir.
+  Tek istisna: m/s² her dosya türünde okurken g'ye çevrilir (`file_io/units.py`) ve ekranda söylenir.
+  Örnekleme hızı UNV ve TDMS'te dosyadan gelir; dosyada yoksa program bunu söyler, kutudaki değer geçerlidir.
 - UNV dosyalarını program `file_io/unv_reader.py` ile kendisi açar (`docs/specs/unv-reading.md`). `main` dalındaki ve
   Kwizztonn/Dosyalar'daki UNV2TDMS'in okuyucusu bunun düzeltilmemiş ilk sürümüdür: bazı ikili dosyalarda kanal atlar.
   `main`'e yazılmaz.

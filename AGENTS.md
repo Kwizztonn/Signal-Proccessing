@@ -197,7 +197,7 @@ this file.
   sürümler (`TRDSP*.py`, `Son*.py`, `Last*.py`, `Go_Here*.py` ...) eski ve PyQt5'li: değiştirme, içlerinden kod
   alma, kullanıcı istemeden silme.
 - Yerleşim: hesap `dsp_core/` (Qt ve dosya okuma yok), dosya okuyucular `file_io/`, arayüz parçaları `gui_widgets/`, testler `tests/`.
-  `rotating_machinery_core.py` henüz arayüze bağlı değil. Ana dosya ~9.800 satır; bu, modül boyu kuralının
+  `rotating_machinery_core.py` henüz arayüze bağlı değil. Ana dosya ~9.900 satır; bu, modül boyu kuralının
   belgelenmiş istisnası: bağlantı satırları dışında yeni kod bu klasörlere yazılır. Dosyanın bölünmesi ayrı iş (önce röportaj).
 - Arayüz beğeniliyor: istenmeyen hiçbir görünüm değişikliği yapma. Görünümü değiştirmemesi gereken her değişiklikte
   `tests/ui_snapshot.py` farkı 0 olmalı; fark varsa iki görüntüyü göster ve sor.
@@ -205,9 +205,12 @@ this file.
   Geçme ölçütü sonuç görülmeden yazılır. Ölçümü bulunmayan durumlar (fazı bilinen kalkış gibi) için `.claude/skills/rotor-simulation/SKILL.md`;
   ROSS'un çatlak, sürtme ve eksen kaçıklığı modelleri referans sayılmaz.
 - Kontroller: `.claude/skills/trdsp-verify/SKILL.md` (bütün testler, dal kapsamı, ekran görüntüsü karşılaştırması).
-  Kapsam tabanı %75 (29 Aralık 2026 ölçümü: %76,41), yalnız yukarı gider.
+  Testlerin tamamı `bash tests/run_all.sh`; aynısını GitHub her push'ta çalıştırır (`.github/workflows/tests.yml`).
+  Kapsam tabanı %76 (29 Aralık 2026 ölçümü: %76,70), yalnız yukarı gider.
+- Sürüm numarası yalnız ana dosyadaki `__version__`; yol haritasında bir faz bitince artar. Bağımlılıkların sürümü `pyproject.toml`'da
+  sabittir; sürüm değişikliği testlerin tamamı geçince yapılır.
 - Eksikler: kritik fonksiyon listesi henüz seçilmedi (röportaj), `scripts/check_*.py` yalnız
-  `claude/project-rules` dalında, test/kaynak oranı 0,23 (kural > 1), `mypy --strict` ve `lint-imports` kurulmadı.
+  `claude/project-rules` dalında, test/kaynak oranı 0,63 (29 Aralık 2026; kural > 1), `mypy --strict` ve `lint-imports` kurulmadı.
 - Birimler: kanal verisi kaynaktaki birimiyle taşınır (ivme g, hız mm/s, frekans Hz, devir rpm).
   Tek istisna: m/s² her dosya türünde okurken g'ye çevrilir (`file_io/units.py`) ve ekranda söylenir.
   Örnekleme hızı UNV ve TDMS'te dosyadan gelir; dosyada yoksa program bunu söyler, kutudaki değer geçerlidir.

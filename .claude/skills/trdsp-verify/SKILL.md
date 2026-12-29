@@ -13,24 +13,11 @@ Run everything from the repository root. Linux without a display also needs
 The real-data suites download the published recordings into `real_data_cache/` on their first run.
 
 ```bash
-export QT_QPA_PLATFORM=offscreen MPLBACKEND=Agg
-suite() { python -m coverage run "$@" > "$(mktemp)" 2>&1 && echo "ok   $1" || echo "FAIL $1"; }
-python -m coverage erase
-{ suite tests/gui_validation.py --no-show; suite tests/envelope_validation.py --no-show
-  suite tests/waterfall_validation.py --no-show; } &
-{ suite tests/vmd_real_data_validation.py --no-show; suite tests/diagnosis_validation.py --no-show; } &
-{ suite tests/real_data_validation.py; suite tests/wavelet_real_data_validation.py
-  suite tests/plot_resolution_validation.py --no-show; } &
-{ suite tests/wavelet_validation.py --no-show; suite wavelet_validation_v2.py
-  suite tests/vmd_validation.py --no-show; suite tests/csv_import_validation.py --no-show
-  suite tests/unv_import_validation.py --no-show; suite tests/tdms_import_validation.py --no-show
-  suite tests/basic_calculations_validation.py --no-show
-  suite tests/matlab_comparison.py --no-show
-  suite rotating_machinery_validation.py; suite Son_wth_logo_alphav1.py --self-test; } &
-wait
-python -m coverage combine -q && python -m coverage report
-ruff check --select F Son_wth_logo_alphav1.py gui_widgets dsp_core file_io tests
+bash tests/run_all.sh /tmp/trdsp_logs
 ```
+
+GitHub runs the same script on each push (`.github/workflows/tests.yml`). Look at the result with
+`gh api repos/kwizztonn/signal-proccessing/commits/<sha>/check-runs`. A new suite goes into the script.
 
 `tests/matlab_comparison.py` needs MATLAB (Signal Processing Toolbox) or GNU Octave (`apt-get install -y octave
 octave-signal`); without them it prints NOT RUN and counts as failed.

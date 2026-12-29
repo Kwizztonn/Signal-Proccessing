@@ -19,6 +19,7 @@ import ast
 import gc
 import itertools
 import os
+import re
 import subprocess
 import sys
 import tempfile
@@ -44,7 +45,7 @@ from PyQt6.QtTest import QTest  # noqa: E402
 from PyQt6.QtWidgets import QApplication, QDialog, QFileDialog, QMessageBox  # noqa: E402
 
 import Son_wth_logo_alphav1 as trdsp  # noqa: E402
-from gui_widgets.error_log import start_log  # noqa: E402
+from gui_widgets.error_log import default_log_path, start_log
 from tests.envelope_validation import TestRunner  # noqa: E402
 from tests.unv_import_validation import fetch_sample, function_58  # noqa: E402
 
@@ -426,6 +427,26 @@ def test_envelope_labels(runner: TestRunner, gui: GuiSession):
     w.env_rpm_spin.setValue(0.0)
     w.env_band_low_spin.setValue(0.0)
     w.env_band_high_spin.setValue(0.0)
+
+
+def test_help_statements(runner, gui):
+    """Statements that a run of the program had shown to be wrong are gone, and the headings read as typed."""
+    w = gui.window
+    boxes = [box for box, _ in w._help_sections]
+    headings = [box.title().replace("&&", "&") for box in boxes]
+    runner.check("help headings: '&' as typed", len(headings) == 5 and not any("amp;" in h or "&" in b.title().replace("&&", "")
+                                                                               for h, b in zip(headings, boxes)), str(headings))
+    keys = re.findall(r'_help_html\("(\w+)"\)', Path(trdsp.__file__).read_text(encoding="utf-8"))
+    text = " ".join([t for _, t in w._help_sections] + [w._help_html(key).lower() for key in keys])
+    wrong = ["horizontal lines", "slope 1/60", "hidden by default", "computed order tracking", "spike-rejection option",
+             "excluded from the waterfall", "num spectra", "/ spectra /", "png/pdf/tdms", "saves selected channels",
+             "shifts the entire", "wrong values shift", "depends on the hop size", "phase characteristics",
+             "for fixed-frequency resonances", "ncode-like", "true filter", "can still be added", "filter before plotting",
+             "a unv file fills it in", "read out by interpolation"]
+    left = [phrase for phrase in wrong if phrase in text]
+    runner.check("help: no statement known to be wrong", not left, str(left))
+    runner.check("help: says where the error log is", str(default_log_path()).lower() in text)
+    runner.check("help: the order filter has its own text on the filter order", "wf_otf_order" in keys)
 
 
 def test_axes_show_plain_numbers(runner: TestRunner, gui: GuiSession):
@@ -1309,10 +1330,16 @@ trdsp.main()
                  and "KeyError: 'no such key'" in str(texts) and "from another thread" in str(texts), str(boxes))
     runner.check("The log holds every error with its lines of code, and the versions",
                  log.count("KeyError: 'no such key'") == 3 and log.count("Traceback") >= 5 and "PyQt6" in log
+                 and f"TRDSP {trdsp.__version__} started" in log
                  and "no such file.tdms" in log, log[-300:])
     blocked = os.path.join(gui.work_dir, "a file")
     Path(blocked).write_text("")
     runner.check("A folder that cannot be written does not stop the program", not start_log(Path(blocked) / "TRDSP" / "trdsp.log"))
+
+
+def test_version_is_shown(runner: TestRunner, gui: GuiSession):
+    version = getattr(trdsp, "__version__", "")
+    runner.check("The title bar shows the version", version != "" and version in gui.window.windowTitle(), gui.window.windowTitle())
 
 
 def test_self_test_flag(runner: TestRunner, gui: GuiSession):
@@ -1336,12 +1363,12 @@ def main() -> int:
                      test_repeated_waterfalls_free_their_memory, test_dialogs, test_mouse, test_envelope_tab,
                      test_wavelet_tab, test_vmd_tab, test_vmd_reports, test_rate_and_unit_from_tdms, test_missing_samples,
                      test_names_of_saved_files, test_settings_without_effect, test_no_channel_selected, test_waterfall_choices_stay,
-                     test_envelope_inputs, test_envelope_labels, test_axes_show_plain_numbers, test_export_button_of_a_tab,
+                     test_envelope_inputs, test_envelope_labels, test_help_statements, test_axes_show_plain_numbers, test_export_button_of_a_tab,
                      test_bearing_lines_follow_the_speed, test_canvas_guard, test_csv_file,
                      test_unv_file, test_unv_rate_and_the_other_fields, test_unv_waterfall, test_unv_start_times,
                      test_unv_start_times_of_different_files, test_close_during_a_calculation,
                      test_plot_before_the_last_one_is_cleaned_up,
-                     test_internal_errors_are_seen_and_logged, test_self_test_flag):
+                     test_internal_errors_are_seen_and_logged, test_version_is_shown, test_self_test_flag):
             print(f"\n{test.__name__}")
             try:
                 test(runner, gui)

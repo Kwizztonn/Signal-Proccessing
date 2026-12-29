@@ -118,6 +118,8 @@ from gui_widgets.vmd_widget import VmdWidget, build_vmd_figure, vmd_panels
 from file_io.table_reader import column_names, read_column, sheet_names, table_note
 from file_io.unv_reader import read_channels, read_data
 
+__version__ = "0.2.0"  # the only place: pyproject.toml reads it from here
+
 # Plot kinds with their own canvas; every other kind but "waterfall" uses InteractivePlotWidget.
 DEDICATED_CANVAS = {
     "kurtogram": EnvelopeKurtogramWidget,
@@ -5635,7 +5637,7 @@ class PlotWorker(QObject):
 class MainWindow(QMainWindow):
     def __init__(self):
         super().__init__()
-        self.setWindowTitle("TRDSP — TRMOTOR Digital Signal Processor")
+        self.setWindowTitle(f"TRDSP {__version__} — TRMOTOR Digital Signal Processor")
         try:
             self.setWindowIcon(QIcon(resource_path("logo.png")))
         except Exception:
@@ -8018,7 +8020,7 @@ class MainWindow(QMainWindow):
         self._help_sections = []   # list of (QGroupBox, full_text_lower)
 
         def _section(title: str, html: str) -> QGroupBox:
-            gb = QGroupBox(title)
+            gb = QGroupBox(title.replace("&", "&&"))  # a single & marks a shortcut key in Qt
             gb.setStyleSheet(
                 "QGroupBox { font-weight: bold; font-size: 10pt; border: 1px solid #aaa;"
                 " border-radius: 4px; margin-top: 6px; padding: 6px; }"
@@ -8041,22 +8043,22 @@ class MainWindow(QMainWindow):
   <li><b>Open a file</b> — click <i>Open File</i> and select an Excel, TDMS, CSV, or UNV file.</li>
   <li><b>Select sheet / group</b> — choose the sheet or TDMS group from the drop-down.</li>
   <li><b>Select channel(s)</b> — pick one or more columns from the channel list.</li>
-  <li><b>Set fs</b> — enter the correct <i>sampling frequency</i> in Hz. This is the most critical parameter. A UNV file fills it in.</li>
+  <li><b>Set fs</b> — enter the correct <i>sampling frequency</i> in Hz. This is the most critical parameter. A UNV or TDMS file that carries it fills it in.</li>
   <li><b>Choose signal type</b> — Acceleration or Velocity. This selects the physical signal only.</li>
   <li><b>Configure FFT settings</b> — Buffer Size (NFFT), Overlap, Output, Scale, Amplitude convention.</li>
   <li><b>Click Plot</b> — the Plot View creates Time-domain, Averaged Spectrum, and Spectrogram panels together.</li>
   <li><b>Inspect</b> — zoom, pan, click to annotate. Use the Plot View tab for axis/color controls.</li>
-  <li><b>Export</b> — use the Export button for PNG/PDF/TDMS output.</li>
+  <li><b>Export</b> — <i>Export Current Plot</i> saves a picture (PNG, PDF or SVG); <i>Export Cropped TDMS</i> in the Controls tab saves the data.</li>
 </ol>
 <p><b>Normal Plot View:</b> used only for Time-domain, Averaged Spectrum, and Spectrogram panels.
 One normal Plot request creates those three plot families for the selected channels.</p>
 <p><b>Waterfall workflow:</b> Switch to the <i>Waterfall</i> tab, open your acceleration and RPM files
-(can be the same file or different files), configure NFFT / Overlap / Spectra / Buffers, then click
+(can be the same file or different files), configure NFFT / Overlap / Num Buffers, then click
 <i>Plot Waterfall</i>. Waterfall opens in the dedicated <i>Waterfall View</i> tab and
 <b>does not populate</b> the normal Time-domain / Averaged Spectrum / Spectrogram mini panels.</p>""")
 
         # ── 2. Signal & FFT Parameters ─────────────────────────────────
-        _section("2 · Signal &amp; FFT Parameters", """
+        _section("2 · Signal & FFT Parameters", """
 <table width="100%" cellspacing="4">
 <tr><td width="28%"><b>fs — Sampling frequency (Hz)</b></td>
     <td>The number of samples recorded per second. <i>Wrong fs = wrong frequency axis.</i>
@@ -8086,7 +8088,7 @@ One normal Plot request creates those three plot families for the selected chann
 </table>""")
 
         # ── 3. Waterfall & Order Tracking ──────────────────────────────
-        _section("3 · Waterfall &amp; Order Tracking", """
+        _section("3 · Waterfall & Order Tracking", """
 <p><b>Waterfall View display:</b> waterfall configuration stays in the Waterfall tab, while computed results open in the dedicated
 Waterfall View tab, separate from normal Plot View. The upper plot is a <b>Frequency vs RPM</b> heatmap with colorbar and order cursors;
 the lower plot is an extracted <b>Amplitude vs RPM</b> order-trace display for active orders such as 1.00x and 2.00x.
@@ -8105,7 +8107,8 @@ on top of the result.</p>
 <tr><td><b>Display density vs true resolution</b></td>
     <td>The picture is interpolated between the raw frames, so its rows are finer than the measurement.
     Num Buffers controls spectral smoothing in the raw data.
-    True RPM resolution depends on the hop size: ΔRPM ≈ (RPM range) / (number of raw frames).</td></tr>
+    The overlap sets how close the rows are. The true RPM resolution is the speed change during one FFT window
+    (NFFT / fs seconds): a slower run-up or a smaller NFFT improves it, more overlap does not.</td></tr>
 <tr><td><b>RPM label method</b></td>
     <td>How a single RPM value is assigned to each FFT frame:<br>
     <i>Window-weighted (Hanning)</i>: weighted by the same Hann window as the FFT — recommended for run-up.<br>
@@ -8119,31 +8122,23 @@ on top of the result.</p>
     <i>Trim only (same fs)</i>: signals must have identical fs; only lengths are trimmed to match.</td></tr>
 <tr><td><b>Frequency Waterfall</b></td>
     <td>Classic waterfall: X-axis = frequency (Hz), Y-axis = RPM, color = amplitude/power.
-    Constant-frequency features appear as horizontal lines.
+    Features of constant frequency appear as vertical lines.
     Order-related features (which scale with RPM) appear as diagonal lines.</td></tr>
 <tr><td><b>Order Tracking Filter</b> (primary)</td>
-    <td>nCode-like adaptive band-pass / band-stop centered on f<sub>c</sub>(t) = k · RPM(t) / 60.
-    For each FFT frame a Butterworth-shaped frequency mask is applied so that only the
-    chosen order k (1x, 2x, …) is <i>extracted/isolated</i> in the displayed waterfall —
-    every other order ridge is suppressed.  This is the recommended way to look at a
+    <td>Band-pass / band-stop centered on f<sub>c</sub>(t) = k · RPM(t) / 60, so that only the
+    chosen order k (1x, 2x, …) stays (or is removed) in the displayed waterfall.
+    <i>Frequency-domain order mask</i> multiplies each finished spectrum by the band;
+    <i>Time-domain adaptive order filter</i> filters the signal itself before the FFT.  This is the recommended way to look at a
     single order.  Set target order in the Waterfall tab.</td></tr>
 <tr><td><b>Order Cursor</b> (visual only)</td>
     <td><i>Not a filter.</i> A diagonal line drawn at f = order · RPM/60 over the existing
-    waterfall, used as a visual guide.  Amplitude is read out by interpolation along the
-    line — the underlying spectrum is unchanged.  Order cursors are an advanced/optional
-    overlay; if needed they can still be added via the waterfall detail toolbar.</td></tr>
-<tr><td><b>Computed Order Tracking (COT)</b> (advanced)</td>
-    <td>Different concept from the Order Tracking Filter: acceleration is resampled from
-    uniform time to uniform shaft-angle (θ = ∫ω dt) and an order-domain FFT is computed
-    in the angle domain.  Hidden by default — kept for advanced users.  Requires a clean,
-    monotonic RPM signal.  <b>Do not confuse with the Order Tracking Filter.</b></td></tr>
-<tr><td><b>Order Waterfall</b> (advanced)</td>
-    <td>Converts each frame from Hz to order axis. Hidden by default — the standard Frequency
-    Waterfall plus the Order Tracking Filter usually does what you want.</td></tr>
+    waterfall, used as a visual guide.  The lower plot shows the amplitude along the line, by default
+    the RMS of a narrow band around it — the underlying spectrum is unchanged.  1x and 2x are always drawn; <i>Add order</i>
+    in the Waterfall View adds others.</td></tr>
 </table>""")
 
         # ── 4. Amplitude & Scale Conventions ───────────────────────────
-        _section("4 · Amplitude &amp; Scale Conventions", """
+        _section("4 · Amplitude & Scale Conventions", """
 <ul>
   <li><b>Peak amplitude</b> of a pure sine A·sin(2πft): the value A itself.</li>
   <li><b>RMS</b> of a pure sine: A / √2 ≈ 0.707·A.</li>
@@ -8157,19 +8152,18 @@ on top of the result.</p>
 (4th-order Butterworth, zero-phase) to remove drift, and given in mm/s.</p>""")
 
         # ── 5. Best Practices & Warnings ───────────────────────────────
-        _section("5 · Best Practices &amp; Warnings", """
+        _section("5 · Best Practices & Warnings", """
 <ul>
-  <li><b>Wrong fs</b> shifts the entire frequency axis — always verify fs matches your hardware setting.</li>
+  <li><b>Wrong fs</b> stretches or shrinks the entire frequency axis — always verify fs matches your hardware setting.</li>
   <li><b>Large Num Buffers</b> smooths neighboring frames and may hide sharp spectral peaks — use sparingly.</li>
   <li><b>STFT vs Waterfall:</b> STFT is Frequency vs Time; Waterfall is Frequency vs RPM and appears only in the dedicated Waterfall View tab.</li>
   <li><b>Too much overlap</b> (e.g. 95 %) creates very many frames but does not improve frequency resolution.</li>
-  <li><b>RPM = 0 or NaN in data</b> is treated as an invalid frame and excluded from the waterfall.</li>
-  <li><b>RPM spikes</b> can corrupt order analysis — use the spike-rejection option (MAD-based).</li>
-  <li><b>1X</b> typically relates to shaft rotational fundamental. In a waterfall it appears as a diagonal line with slope 1/60.</li>
+  <li><b>RPM = 0 or NaN in data</b> is filled in from the neighboring speeds; only the parts before the first and after the last valid speed are left out.</li>
+  <li><b>RPM spikes</b> are removed automatically before the analysis and filled in from the neighboring speeds. If an order line still jumps, check the speed channel.</li>
+  <li><b>1X</b> typically relates to shaft rotational fundamental. In a waterfall it appears as a slanted line, f = RPM / 60.</li>
   <li><b>2X</b> may indicate misalignment, looseness, or harmonic distortion — interpret in machine context.</li>
-  <li><b>Order Waterfall</b> is most useful for run-up / coast-down data where RPM changes significantly.</li>
-  <li><b>Computed Order Tracking</b> requires a clean, monotonic RPM signal — large gaps or spikes degrade results.</li>
   <li><b>dB dynamic range</b>: the color bar clamps to (peak − dyn_range_dB). Increase dyn_range_dB to see weaker features.</li>
+  <li><b>Unexpected errors</b> are written to """ + str(default_log_path()) + """ — send this file with your report.</li>
 </ul>""")
 
         vlay.addStretch(1)
@@ -8192,31 +8186,32 @@ on top of the result.</p>
 
     def _help_html(self, key: str) -> str:
         help_map = {
-            "fs": "<b>Sampling frequency fs</b><br><br>Samples per second in Hz. It sets the frequency axis for FFT, averaged spectra, STFT, and velocity integration. If fs is too high or too low, every frequency feature shifts by the same ratio.<br><br><b>Start with:</b> the acquisition hardware sample rate or file metadata. Verify before interpreting orders or resonances.",
+            "fs": "<b>Sampling frequency fs</b><br><br>Samples per second in Hz. It sets the frequency axis for FFT, averaged spectra, STFT, and velocity integration. If fs is too high or too low, every frequency is multiplied by the same ratio.<br><br><b>Start with:</b> the acquisition hardware sample rate or file metadata. Verify before interpreting orders or resonances.",
             "nfft": "<b>Buffer Size / NFFT</b><br><br>Number of samples in each FFT window. Frequency spacing is Δf = fs / NFFT. Larger NFFT gives finer frequency bins but longer time/RPM averaging per frame; smaller NFFT follows transients better but has coarser frequency resolution.<br><br><b>Start with:</b> 4096 or 8192 for many vibration run-up datasets, then adjust from the displayed Δf.",
             "overlap": "<b>Overlap %</b><br><br>How much adjacent FFT windows overlap. More overlap creates more frames and a smoother-looking STFT/waterfall, but it does not improve true frequency resolution.<br><br><b>Too high:</b> slower processing and highly correlated frames. <b>Start with:</b> 50–67%; use 75–90% only when you need denser display during rapid changes.",
             "output": "<b>Output: Amplitude vs Power</b><br><br>Amplitude shows one-sided spectral magnitude in physical units using the selected Peak/RMS/P-P convention. Power stores RMS² per bin and averages in the power domain, which is often better for energy comparisons.<br><br><b>Use Amplitude</b> for peak readouts; <b>use Power</b> for energy/noise comparisons.",
             "scale": "<b>Scale: Linear vs dB</b><br><br>Linear keeps physical values. dB compresses the dynamic range so small components near large peaks are visible. Amplitude dB uses 20·log10(value); Power dB uses 10·log10(value).<br><br><b>Warning:</b> do not compare amplitude-dB and power-dB as if they use the same reference.",
             "amp": "<b>Amplitude conversion</b><br><br>Peak is the sinusoid amplitude A, RMS is A/√2 for a pure sine, and Peak-to-Peak is 2A. This affects amplitude spectra and waterfall levels when Output is Amplitude.<br><br><b>Start with:</b> RMS for vibration severity comparisons; Peak for component amplitude readouts.",
             "window": "<b>Window type: Periodic vs Symmetric Hann</b><br><br>Periodic Hann is recommended for FFT/STFT/Welch-style spectral analysis and matches MATLAB hann(N,'periodic') / many analyzer conventions. Symmetric Hann matches numpy.hanning() and some legacy scripts.<br><br><b>Start with:</b> Periodic unless you must reproduce older symmetric-window results.",
-            "data_source": "<b>Data source: Unfiltered vs Filtered</b><br><br>Selects whether normal plotting uses the raw channel or the Butterworth-filtered signal. Filtered is useful for focusing on a band or removing low-frequency drift before spectra.<br><br><b>Warning:</b> filtering changes amplitudes and phase characteristics; document it when exporting plots.",
-            "filter_enable": "<b>Butterworth filter enable</b><br><br>Applies a zero-phase forward/backward Butterworth filter before plotting. Zero-phase avoids time shift but doubles the effective filtering action.<br><br><b>Use when:</b> removing drift, isolating a band, or rejecting unwanted content. Avoid filtering unless it supports the analysis question.",
+            "data_source": "<b>Data source: Unfiltered vs Filtered</b><br><br>Selects whether normal plotting uses the raw channel or the Butterworth-filtered signal. Filtered is useful for focusing on a band or removing low-frequency drift before spectra.<br><br><b>Warning:</b> filtering changes the amplitudes near and beyond the cutoffs, not the time position (zero-phase); say so when you export plots.",
+            "filter_enable": "<b>Butterworth filter enable</b><br><br>Prepares a zero-phase forward/backward Butterworth filter. In the Controls tab the plots use it only when <b>Data Source</b> is <i>Filtered</i>; in the Waterfall tab they use it only for the channels chosen in <b>Apply filter to</b>. Zero-phase avoids time shift but doubles the effective filtering action.<br><br><b>Use when:</b> removing drift, isolating a band, or rejecting unwanted content. Avoid filtering unless it supports the analysis question.",
             "filter_type": "<b>Filter type</b><br><br>Low-pass keeps content below Cutoff 1; High-pass keeps content above Cutoff 1; Band-pass keeps between Cutoff 1 and Cutoff 2; Band-reject removes that band.<br><br><b>Check:</b> cutoff values must be below Nyquist (fs/2) and ordered correctly for band filters.",
             "filter_order": "<b>Filter order</b><br><br>Higher order makes a steeper transition around the cutoff, but can increase ringing and edge artifacts. Because the app uses zero-phase filtering, the effective slope is stronger than a one-pass filter.<br><br><b>Start with:</b> 2–4; increase only when the transition band must be sharper.",
             "cutoffs": "<b>Cutoff 1 / Cutoff 2</b><br><br>Frequency limits in Hz for the Butterworth filter. Single-cutoff filters use Cutoff 1. Band-pass and Band-reject use Cutoff 1 as the lower edge and Cutoff 2 as the upper edge.<br><br><b>Warning:</b> cutoffs at or above Nyquist (fs/2) are invalid and very low cutoffs can require long signals to behave well.",
             "crop": "<b>Crop time window</b><br><br>Restricts analysis to Start–End seconds before plotting/export. This is useful for steady operating regions or a chosen run-up segment.<br><br><b>Too narrow:</b> may leave too few samples for NFFT or produce unstable low-frequency results. Start with a window that contains several FFT buffers.",
             "signal_type": "<b>Signal type: Acceleration vs Velocity</b><br><br>Acceleration plots measured vibration in g. Velocity integrates acceleration, removes drift with a high-pass and displays velocity in mm/s.<br><br><b>Use Acceleration</b> for high-frequency bearing/gear content; <b>use Velocity</b> for many machine-vibration severity standards and lower-frequency motion.",
-            "export_tdms": "<b>Export cropped TDMS</b><br><br>Saves selected channels after the current crop settings, zero-aligning the time axis and preserving useful metadata where possible.<br><br><b>Check before export:</b> fs, selected channels, crop start/end, and whether Skip first sample is intended.",
-            "wf_acc_fs": "<b>Waterfall Acc fs</b><br><br>Sample rate of the acceleration signal. It defines the FFT frequency axis unless you choose to resample acceleration to the RPM timebase.<br><br><b>Start with:</b> the actual accelerometer acquisition rate; wrong values shift all waterfall frequencies and order-filter locations.",
+            "export_tdms": "<b>Export cropped TDMS</b><br><br>Opens a window where you choose the channels (all are selected at first) and the time range, then saves them with the time axis starting at zero and the metadata preserved. A long record with many channels takes a while.<br><br><b>Check before export:</b> fs, selected channels, crop start/end, and whether Skip first sample is intended.",
+            "wf_acc_fs": "<b>Waterfall Acc fs</b><br><br>Sample rate of the acceleration signal. It defines the FFT frequency axis unless you choose to resample acceleration to the RPM timebase.<br><br><b>Start with:</b> the actual accelerometer acquisition rate; a wrong value multiplies all waterfall frequencies by the same ratio, so the orders no longer lie on their lines.",
             "wf_rpm_fs": "<b>Waterfall RPM fs</b><br><br>Sample rate of the RPM/tach signal. The app aligns RPM with acceleration before assigning an RPM to each FFT frame.<br><br><b>Start with:</b> the tach acquisition rate. If RPM is sparse/noisy, use linear interpolation and inspect the stats/status text.",
             "wf_resample": "<b>Resample mode</b><br><br>Controls which signal is interpolated so acceleration and RPM share a timebase. Resample RPM → Acc timebase usually preserves the vibration waveform and is recommended when acceleration is sampled faster.<br><br><b>Use Trim only</b> only when both files already share fs and timing.",
             "wf_interp": "<b>Interpolation mode</b><br><br>Linear interpolation is smooth and usually best for RPM because speed changes continuously. Nearest preserves original samples but can create stair-step RPM labels.<br><br><b>Start with:</b> Linear for run-up/coast-down data.",
             "wf_rpm_label": "<b>RPM label method</b><br><br>Assigns one RPM value to each FFT frame. Center sample is simple, Median rejects spikes, and Window-weighted Hann matches the FFT window weighting.<br><br><b>Start with:</b> Window-weighted (Hanning) for run-up/coast-down data.",
             "wf_buffers": "<b>Num Buffers</b><br><br>Number of neighboring FFT frames averaged (as power) into each row before display. Larger values reduce random noise but blur narrow peaks and fast speed transitions.<br><br><b>Start with:</b> 1 (no smoothing), then 3–5 only if the waterfall is very noisy.",
-            "wf_otf_enable": "<b>Order Tracking Filter enable</b><br><br>Enables a true filter around the selected order trajectory f = order × RPM / 60. This changes the displayed waterfall data; it is not merely a cursor overlay.<br><br><b>Use when:</b> isolating one order family or rejecting it with band-stop mode.",
+            "wf_otf_enable": "<b>Order Tracking Filter enable</b><br><br>Keeps or removes the band around f = order × RPM / 60. The frequency-domain mask does this on the finished spectra, the time-domain filter on the signal before the FFT. Both change the displayed waterfall data, unlike an order cursor.<br><br><b>Use when:</b> isolating one order family or rejecting it with band-stop mode.",
             "wf_target_order": "<b>Target order k</b><br><br>The shaft order to isolate or reject. For example 1.0x follows f = RPM/60, 2.0x follows twice running speed.<br><br><b>Start with:</b> 1.0 for running speed, then known gear/blade/bearing orders as needed.",
             "wf_half_bw": "<b>Half-bandwidth</b><br><br>Width on either side of the target order trajectory. Too narrow can miss smeared or speed-varying energy; too wide includes neighboring orders/noise.<br><br><b>Start with:</b> a small order bandwidth (such as 0.05–0.10 order) or a Hz width matched to expected speed variation.",
-            "wf_bw_unit": "<b>Bandwidth unit: Order vs Hz</b><br><br>Order bandwidth scales with RPM, keeping a proportional band around k×RPM/60. Hz bandwidth stays fixed in frequency regardless of RPM.<br><br><b>Use Order</b> for rotating-order phenomena; <b>use Hz</b> for fixed-frequency resonances.",
+            "wf_bw_unit": "<b>Bandwidth unit: Order vs Hz</b><br><br>Order bandwidth scales with RPM, keeping a proportional band around k×RPM/60. Hz keeps the same width at every RPM. In both cases the center follows k×RPM/60, so the band never stays on a fixed frequency.<br><br><b>Use Order</b> in most cases; <b>use Hz</b> when the line has the same width at every speed. For a fixed-frequency resonance use the Butterworth band-pass.",
+            "wf_otf_order": "<b>Order Tracking Filter: filter order</b><br><br>Steepness of the band edges around the target order. The frequency-domain mask multiplies each spectrum once, so it cannot ring; the time-domain filter works on the signal itself.<br><br><b>Start with:</b> 4; increase it only when a neighboring order still shows.",
             "wf_otf_type": "<b>Band-pass vs Band-stop</b><br><br>Band-pass keeps only the selected-order neighborhood. Band-stop removes that order neighborhood while leaving other content visible.<br><br><b>Warning:</b> either mode changes the data, unlike visual order cursors.",
             "wf_open_3d": "<b>Open 3D waterfall</b><br><br>Automatically opens a 3D standalone waterfall view after computation. Useful for presentations and shape inspection, but the 2D heatmap is usually better for precise cursor reading.<br><br><b>Tip:</b> leave off during iterative parameter tuning.",
             "wf_open_2d": "<b>Open 2D Standalone</b><br><br>Opens the waterfall heatmap in a separate Matplotlib window using the current colormap, color limits, zoom viewport, and order cursors when available.<br><br><b>Use for:</b> publication-style export or comparing a standalone view with the main GUI.",
@@ -9174,7 +9169,7 @@ on top of the result.</p>
         row_wf_otf.addWidget(self._make_help_button("Order Filter Type — Explanation", self._help_html("wf_otf_type"), "Band-pass vs Band-stop"))
         row_wf_otf.addWidget(QLabel("Filter order:"))
         row_wf_otf.addWidget(self.wf_otf_filter_order_spin)
-        row_wf_otf.addWidget(self._make_help_button("Order Filter Order — Explanation", self._help_html("filter_order"), "Order Tracking Filter order"))
+        row_wf_otf.addWidget(self._make_help_button("Order Filter Order — Explanation", self._help_html("wf_otf_order"), "Order Tracking Filter order"))
         row_wf_otf.addSpacing(8)
         row_wf_otf.addStretch(1)
         lay.addLayout(row_wf_otf)
@@ -9846,7 +9841,7 @@ def main():
     log_path = default_log_path()
     reporter = ErrorReporter(log_path if start_log(log_path) else None)
     sys.excepthook = reporter.report
-    LOG.info("TRDSP started: Python %s, PyQt6 %s, %s", sys.version.split()[0], PYQT_VERSION_STR,
+    LOG.info("TRDSP %s started: Python %s, PyQt6 %s, %s", __version__, sys.version.split()[0], PYQT_VERSION_STR,
              ", ".join(f"{m.__name__} {m.__version__}" for m in (np, pd, pg) if m))
     if sys.platform == "win32":
         app.setStyle("windowsvista")

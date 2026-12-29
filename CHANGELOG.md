@@ -21,6 +21,11 @@
   - Fix: a signal shorter than NFFT is named in the status line; it was filled with zeros without a word.
   - Change: axes show plain numbers, without a multiplier such as "(x0.001)" beside the name. Test: `test_axes_show_plain_numbers`.
   - Change: the envelope and kurtogram plots have one title, and the names of the bearing lines no longer overlap. Test: `test_envelope_labels`.
+  - Fix: 20 wrong or outdated statements of the help texts, such as "horizontal lines" for constant frequencies, and "&amp;" in the headings. The
+    help on "COT" and "Order Waterfall" is gone, because their controls are never shown. Test: `test_help_statements`.
+  - New: version number, 0.2.0, in the title bar and the log (`__version__` of the main file; `pyproject.toml` reads it). Test: `test_version_is_shown`.
+  - Change: `pyproject.toml` pins the versions the suites passed with; they need Python 3.12 or newer. The coverage floor rises from 75 to 76 %.
+  - New: `tests/run_all.sh` runs every suite; GitHub runs it on each push (`.github/workflows/tests.yml`). `AGENTS.md`: new ratio, floor and check.
 - Reading files, phase 1 of `docs/specs/roadmap.md` ("no wrong number without a warning"):
   - Fix: TDMS files are drawn with the sampling rate they carry (`wf_increment`), no longer with the 10 000 Hz of the field. A file without a rate
     says so. Channels of one group with different rates or start times are listed as separate groups ("G, 51200 Hz").

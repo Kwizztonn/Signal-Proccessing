@@ -47,7 +47,7 @@ Bitti sayılması için:
 - [x] 22. Her waterfall yaklaşık 1 GB bellek bırakıyor (önemli)
 - [x] 23. Hızlı art arda çizimde program kapanabiliyor (ben tekrarlayamadım) (önemli)
 - [x] 24. İç hatalar ekranda görünmüyor, günlük dosyası yok (önemli)
-- [ ] 25. Yardımda 18 yanlış ifade (önemli)
+- [x] 25. Yardımda 18 yanlış ifade (önemli)
 - [x] 27. Etkisiz düğmeler: extracted trace, Num Spectra (küçük)
 - [x] 28. Seçim temizlenince Plot yine ilk kanalı çiziyor (küçük)
 - [x] 29. Mertebe izi eksen yazısı kesik (küçük)
@@ -59,10 +59,10 @@ Bitti sayılması için:
 - [x] 35. Kısa sinyal sıfırla doldurulurken söylenmiyor (küçük)
 - [x] 36. Zarf ve kurtogram: çift başlık, üst üste adlar (küçük)
 - [x] 37. (x0.001) çarpanı kolay gözden kaçıyor (küçük)
-- [ ] 38. Yardım başlıklarında "amp;" yazısı (küçük)
+- [x] 38. Yardım başlıklarında "amp;" yazısı (küçük)
 - [x] 39. .xls sunuluyor ama açılamıyor (küçük)
 - [ ] Testler GitHub'da her push'ta çalışır, paket sürümleri sabitlenir, sürüm numarası programda görünür.
-- [ ] AGENTS.md "This repo" bölümündeki eski sayılar yenilenir (test/kaynak oranı 0,58 ölçüldü).
+- [x] AGENTS.md "This repo" bölümündeki eski sayılar yenilenir (test/kaynak oranı 0,58 ölçüldü).
 
 Bitti sayılması için: art arda 20 waterfall (30 s, 51,2 kHz) sonunda bellek, ilk çizimden sonrakinin 1,5 katını geçmez; otomatik kontrol yeşil.
 

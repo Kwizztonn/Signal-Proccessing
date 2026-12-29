@@ -1,36 +1,37 @@
 # Dependencies of the TRDSP program (Son_wth_logo_alphav1.py): python -m pip install .
-# Tested with Python 3.13.18, PyQt6 6.12.2, pyqtgraph 0.14.0, matplotlib 3.11.2, numpy 2.5.3,
-# scipy 1.18.1, pandas 3.0.5, npTDMS 1.14.0, PyWavelets 1.10.0, openpyxl 3.1.5,
-# python-calamine 0.11.0.
+# The versions are the ones the test suites passed with, on Python 3.13; the GitHub check runs the same ones.
 [build-system]
 requires = ["setuptools>=61"]
 build-backend = "setuptools.build_meta"
 
 [project]
 name = "trdsp"
-version = "0.1.0"
+dynamic = ["version"]
 description = "TRMOTOR Digital Signal Processor: vibration analysis of rotating machinery"
-requires-python = ">=3.10"
+requires-python = ">=3.12"  # NumPy, SciPy and PyWavelets of these versions need it
 dependencies = [
-    "PyQt6",
-    "pyqtgraph",
-    "matplotlib",
-    "numpy",
-    "scipy",
-    "pandas",
-    "npTDMS",
-    "PyWavelets",
-    "openpyxl",
-    "python-calamine",
+    "PyQt6==6.12.2",
+    "pyqtgraph==0.14.0",
+    "matplotlib==3.11.2",
+    "numpy==2.5.3",
+    "scipy==1.18.1",
+    "pandas==3.0.5",
+    "npTDMS==1.14.0",
+    "PyWavelets==1.10.0",
+    "openpyxl==3.1.5",
+    "python-calamine==0.11.0",
 ]
 
 # Needed only by the test suites: vmdpy is the published VMD code the own one is compared with.
 [project.optional-dependencies]
-test = ["vmdpy==0.2", "coverage", "ruff"]
+test = ["vmdpy==0.2", "coverage==7.18.0", "ruff==0.17.8"]
 
 # The program runs from this folder, so nothing is packaged.
 [tool.setuptools]
 packages = []
+
+[tool.setuptools.dynamic]
+version = { attr = "Son_wth_logo_alphav1.__version__" }
 
 # Measured by .claude/skills/trdsp-verify: every suite writes its own data file, `coverage combine` joins them.
 [tool.coverage.run]
@@ -46,4 +47,4 @@ include = [
 
 [tool.coverage.report]
 show_missing = true
-fail_under = 75  # measured 76.41 % on 2026-12-29; raise it, never lower it
+fail_under = 76  # measured 76.70 % on 2026-12-29; raise it, never lower it

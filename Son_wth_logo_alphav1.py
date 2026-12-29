@@ -3620,6 +3620,30 @@ class WaterfallPlotWidget(QWidget):
             out.append({"order": float(c.order), "color": c.color})
         return out
 
+    def order_trace_labels(self) -> tuple[str, str]:
+        """Labels of the RPM and the amplitude axis of the order traces, for the screen and for the exported figure."""
+        if not self.state:
+            return "RPM", "Amplitude"
+        mode = self.state.get("order_extract_mode", "Interpolated")
+        bw = float(self.state.get("order_bw", 0.0) or 0.0)
+        unit = self.state.get("order_bw_unit", "Hz")
+        base_label = self.state.get("colorbar_label", "Amplitude")
+        if mode == "Peak in band" and bw > 0:
+            lower_label = f"Peak in ±{bw:g} {unit} band — {base_label}"
+        elif mode == "RMS band power" and bw > 0:
+            lower_label = f"RMS band power ±{bw:g} {unit} — {base_label}"
+        else:
+            lower_label = f"Interpolated order trace — {base_label}"
+
+        rpm_label = "RPM"
+        rpms = self.rpms_trace if self.rpms_trace.size else self.rpms
+        if self.freqs_analysis.size > 1 and rpms.size:
+            # The line of a steady speed is 4 frequency bins wide with a Hann window: closer orders add up.
+            overlap_rpm = 4.0 * 60.0 * float(np.median(np.diff(self.freqs_analysis)))
+            if float(np.nanmin(rpms)) < overlap_rpm:
+                rpm_label += f" (below {overlap_rpm:.0f} rpm neighbouring orders overlap: raise NFFT)"
+        return rpm_label, lower_label
+
     def _extract_order_trace(self, order_value: float):
         """Extract order trace using configured interpolation/peak/RMS-band mode.
 
@@ -3671,6 +3695,7 @@ class WaterfallPlotWidget(QWidget):
                     values[i] = float(np.nanmax(S_lin[i, m]))
             elif mode == "RMS band power" and bw > 0.0:
                 hb = bw * rpm_i / 60.0 if bw_unit.lower().startswith("order") else bw
+                hb = max(hb, 2.0 * df)  # a Hann line is 2 bins wide on each side; less would lose part of it
                 m = (freqs_src >= fc - hb) & (freqs_src <= fc + hb)
                 if np.any(m):
                     band = np.maximum(S_lin[i, m], 0.0)
@@ -3748,20 +3773,8 @@ class WaterfallPlotWidget(QWidget):
             self._legend = None
         self._legend = self.lower_item.addLegend(offset=(10, 10))
 
-        self.lower_item.setLabel("bottom", "RPM")
-        if self.state:
-            mode = self.state.get("order_extract_mode", "Interpolated")
-            bw = float(self.state.get("order_bw", 0.0) or 0.0)
-            unit = self.state.get("order_bw_unit", "Hz")
-            base_label = self.state.get("colorbar_label", "Amplitude")
-            if mode == "Peak in band" and bw > 0:
-                lower_label = f"Peak in ±{bw:g} {unit} band — {base_label}"
-            elif mode == "RMS band power" and bw > 0:
-                lower_label = f"RMS band power ±{bw:g} {unit} — {base_label}"
-            else:
-                lower_label = f"Interpolated order trace — {base_label}"
-        else:
-            lower_label = "Amplitude"
+        rpm_label, lower_label = self.order_trace_labels()
+        self.lower_item.setLabel("bottom", rpm_label)
         self.lower_item.setLabel("left", lower_label)
 
         rpms_src = self.rpms_trace if self.rpms_trace.size else self.rpms
@@ -7696,8 +7709,10 @@ class MainWindow(QMainWindow):
                     except Exception:
                         pass
 
-                lower_label = state.get("colorbar_label", "Amplitude")
-                ax1.set_xlabel("RPM")
+                rpm_label, lower_label = "RPM", state.get("colorbar_label", "Amplitude")
+                if hasattr(self._active_canvas, "order_trace_labels"):
+                    rpm_label, lower_label = self._active_canvas.order_trace_labels()
+                ax1.set_xlabel(rpm_label)
                 ax1.set_ylabel(lower_label)
                 ax1.grid(True)
 
@@ -8879,19 +8894,22 @@ on top of the result.</p>
         self.wf_order_bw_spin = QDoubleSpinBox()
         self.wf_order_bw_spin.setRange(0.0, 1000.0)
         self.wf_order_bw_spin.setDecimals(3)
-        self.wf_order_bw_spin.setValue(0.0)
+        self.wf_order_bw_spin.setValue(0.4)
         self.wf_order_bw_spin.setToolTip(
             "Order-trace extraction bandwidth.\n"
-            "0 = single interpolated bin (current behavior).\n"
+            "0 = single interpolated bin.\n"
             ">0 = use peak-in-band or RMS-band-power within ±BW around the order line."
         )
 
         self.cmb_wf_order_bw_unit = QComboBox()
         self.cmb_wf_order_bw_unit.addItems(["Hz", "Order"])
+        self.cmb_wf_order_bw_unit.setCurrentText("Order")
         self.cmb_wf_order_bw_unit.setToolTip("Unit for the extraction bandwidth.")
 
         self.cmb_wf_order_extract_mode = QComboBox()
         self.cmb_wf_order_extract_mode.addItems(["Interpolated", "Peak in band", "RMS band power"])
+        # A single bin reads a line that moves during the frame too low (2x at 500 rpm/s: 42 %).
+        self.cmb_wf_order_extract_mode.setCurrentText("RMS band power")
         self.cmb_wf_order_extract_mode.setToolTip(
             "Interpolated: single-bin linear interpolation at f=order*RPM/60.\n"
             "Peak in band: maximum amplitude within the bandwidth window.\n"

@@ -16,6 +16,10 @@
   - Fix: the cropped TDMS export applied the scaling of a scaled integer channel twice, and wrote gaps as zeros.
   - Fix: a file name typed without its extension replaced an existing image or TDMS file without a question, and a plot saved as PDF or SVG that
     way became a PNG. Test: `test_names_of_saved_files`.
+  - Change: the order trace shows the "RMS band power" within ±0.4 orders, no longer one interpolated bin. One bin read up to 15 % low at a steady
+    speed and 42 % low at 500 rpm/s (2x). On the measured run-up of doi:10.5281/zenodo.23187169 the 1x peak is now 4.5 % low (before: 22 %) against
+    the keyphasor. The band is never narrower than the line itself, the RPM axis says below which speed neighbouring orders overlap, and the
+    exported figure has the same labels as the screen. Test: `test_order_trace_of_a_run_up`.
   - The CSV and Excel functions of the main file moved to `file_io/table_reader.py`; new `file_io/tdms_reader.py` and `file_io/units.py`.
 - Fix: after zooming into a waterfall map, a strip at its edge could stay white until the next zoom. The map asked pyqtgraph for the visible range
   and got the one from before the zoom, because `setImage` and `setRect` do not clear that cached value. Came with the higher map resolution of

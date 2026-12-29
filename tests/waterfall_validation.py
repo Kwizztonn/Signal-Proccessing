@@ -185,6 +185,32 @@ def test_band_power(runner: TestRunner, gui: gui_tests.GuiSession):
     runner.check("RMS band power: the line of 10 g reads 10 g", off < 0.01, f"off by {100 * off:.2f} %")
 
 
+def test_order_trace_of_a_run_up(runner: TestRunner, gui: gui_tests.GuiSession):
+    """With the settings of a new window, 1x and 2x of 1 g peak read 1 g at any speed rate."""
+    fs = 10000.0
+    # 293 rpm is 4 frequency lines (10000 / 8192 Hz each) between 1x and 2x; a steady line is 4 wide, so below it they overlap.
+    # From 300 to 366 rpm, 0.4 orders are less than the 2 lines on each side that hold all of a steady line.
+    for low, high, rate in ((1500.0, 1900.0, 20.0), (1500.0, 6040.0, 227.0), (1500.0, 9500.0, 500.0), (300.0, 500.0, 10.0),
+                            (60.0, 400.0, 10.0)):
+        t = np.arange(int((high - low) / rate * fs)) / fs
+        rpm = low + rate * t
+        phase = 2 * np.pi * (low * t + rate * t * t / 2.0) / 60.0
+        st = waterfall(gui, np.sin(phase) + np.sin(2 * phase), rpm, fs, fs, nfft=8192)
+        view = trdsp.WaterfallPlotWidget()
+        view.set_state(st)
+        label = view.lower_item.getAxis("bottom").labelText
+        runner.check(f"Order trace from {low:g} rpm: overlapping orders are named only where they are",
+                     ("below 293 rpm" in label) == (low < 293.0), label)
+        for order in (1.0, 2.0) if low > 293.0 else ():
+            trace = view._extract_order_trace(order)
+            trace = trace[np.isfinite(trace)]
+            off = float(np.max(np.abs(trace - 1.0))) if trace.size else np.inf
+            # Up to 500 rpm/s 2 %: limit of docs/specs/roadmap.md, written before the change.
+            runner.check(f"Order trace, {low:g} to {high:g} rpm at {rate:g} rpm/s, {order:g}x", trace.size > 20 and off <= 0.02,
+                         f"{trace.size} speeds, off by up to {100 * off:.1f} %")
+        view.close()
+
+
 def test_averaging(runner: TestRunner, gui: gui_tests.GuiSession):
     """'Num Buffers' averages exactly that many frames, as power, in every spectrum type; so does a constant speed."""
     path = gui_tests.fetch_sample("dataset58b_with_wrong_CRLF_before-1.uff")
@@ -345,7 +371,7 @@ def main() -> int:
     runner = TestRunner()
     with tempfile.TemporaryDirectory() as work_dir:
         gui = gui_tests.GuiSession(work_dir)
-        for test in (test_resample_band_limited, test_no_false_lines, test_measured_record, test_order_trace_in_db,
+        for test in (test_resample_band_limited, test_no_false_lines, test_measured_record, test_order_trace_in_db, test_order_trace_of_a_run_up,
                      test_band_power, test_averaging, test_speed_turning_index, test_speed_cleaning, test_mixed_directions):
             print(f"\n{test.__name__}")
             try:

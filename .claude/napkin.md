@@ -13,6 +13,8 @@
    Do instead: follow `.claude/skills/trdsp-verify/SKILL.md` after any change to the program.
 3. **[2026-12-22] Unpushed commits are lost when the cloud container is replaced**
    Do instead: push right after each commit.
+4. **[2026-12-29] `7z` crashes on the Paderborn .rar archives and leaves truncated files**
+   Do instead: extract with `bsdtar -xf <archive>`.
 
 ## Domain Behavior Guardrails
 1. **[2026-12-22] On a nearly noise-free signal the kurtogram band misses the resonance, even with ideal filters**
@@ -43,3 +45,5 @@
    Do instead: find an open dataset with a documented fault first (Zenodo works from the cloud), assert on it in `tests/real_data_validation.py`, and fix the pass criterion before looking at the results.
 4. **[2026-12-22] Correctness decides which version to build on, not recency; uploads on `main` are unrelated to TRDSP**
    Do instead: build on `claude/trdsp-diagnostic-suite-YYwxr` with `Son_wth_logo_alphav1.py`. Never propose writing to `main` (2026-12-28): code needed from there comes into this branch and is fixed here. UNV files are opened by TRDSP itself, not by a separate converter: "Benim istediğim daha çok unv okuma kısmının da trdsp içine gelmesi".
+5. **[2026-12-28] A design question in technical A/B terms could not be answered: "A mı B mi sorusu ... bunu bilemedim"**
+   Do instead: ask in everyday words, show what the screen would say in each case, and name one recommendation.

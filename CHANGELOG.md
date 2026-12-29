@@ -1,5 +1,17 @@
 # Changelog
 
+## 2026-12-29
+
+- Diagnosis rules (not in the interface yet), changed after the exam and decided by Burak (`docs/specs/diagnosis.md`, "İkinci kural"):
+  - The rows Unbalance and Misalignment are now "1× vibration" and "2×-6× vibration": they name the sign and list its possible causes, because
+    the exam showed that one sensor cannot tell the faults apart. 2×-6× is `Check` if 2× rose or at least two of 3×-6×.
+  - Looseness, Rub and Crack are always `No verdict`. A ½× line is still shown with its height, but no longer decides anything.
+  - The bearing score comes from the squared envelope spectrum of the whitened signal (`whitened_envelope_spectrum`), no longer from the kurtogram
+    band; its limit is 0.75, was 0.80. The Kurtogram tab is unchanged. The 4096 samples the kurtogram needed are no longer required.
+  - `diagnose(..., rpm_measured=True)`: a speed from a sensor counts as confirmed for the bearing rows and is used there as it is.
+  - Tests that expected the old rows, limit or sample count now expect the new ones. Test signals whose bearing lines were strictly periodic
+    use modulated noise, because whitening removes strictly periodic lines. `kurtogram_band_spectrum` moved to `tests/real_data_validation.py`.
+
 ## 2026-12-28
 
 - Diagnosis rules (not in the interface yet), decided by Burak before the exam on held-out recordings:

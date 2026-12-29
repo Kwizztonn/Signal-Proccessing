@@ -69,10 +69,12 @@ REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 if REPO_ROOT not in sys.path:
     sys.path.insert(0, REPO_ROOT)
 
-from dsp_core.bearing_score import SCORE_SECONDS, kurtogram_band_spectrum, line_score
-from dsp_core.envelope_kurtogram import compute_envelope_spectrum, extract_bearing_fault_frequencies
+from dsp_core.bearing_score import SCORE_SECONDS, line_score
+from dsp_core.envelope_kurtogram import (compute_envelope_spectrum, compute_fast_kurtogram,
+                                         extract_bearing_fault_frequencies)
 from tests.envelope_validation import TestRunner
 
+N_LEVELS = 5  # kurtogram depth: the default of the application
 ZENODO_FILE = "https://zenodo.org/api/records/{record}/files/{name}/content"
 TIMEOUT_S = 60
 CWRU_FS_HZ = 12000.0  # rate at which every record is scored
@@ -228,6 +230,24 @@ def torino_recordings(cache_dir: str, channel: int,
         shaft_hz = _torino_shaft_hz(data, float(name.split("_")[1]))
         x = data[: int(SCORE_SECONDS * TORINO_FS_HZ), channel]
         yield f"Torino {name}", truth, x, TORINO_FS_HZ, _fault_frequencies(shaft_hz, TORINO_BEARING), shaft_hz
+
+
+def kurtogram_band_spectrum(x: NDArray[np.float64], fs: float) -> tuple[NDArray[np.float64], NDArray[np.float64]]:
+    """
+    Return the envelope spectrum of the band with the highest kurtosis [SmithRandall2015].
+
+    Parameters
+    ----------
+    x : signal, in the unit of its source.
+    fs : sampling rate [Hz].
+
+    Returns
+    -------
+    Frequencies [Hz] and envelope amplitudes [unit of ``x``].
+    """
+    best = compute_fast_kurtogram(x, fs, n_levels=N_LEVELS)["best_band"]
+    envelope = compute_envelope_spectrum(x, fs, band=(best["f_low"], best["f_high"]))
+    return envelope["freqs"], envelope["spectrum"]
 
 
 def full_band_spectrum(x: FloatArray, fs: float) -> tuple[FloatArray, FloatArray]:

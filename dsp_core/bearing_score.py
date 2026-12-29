@@ -11,7 +11,9 @@ References (keys of docs/references.bib)
 - [SmithRandall2015] W. A. Smith and R. B. Randall, "Rolling element bearing
   diagnostics using the Case Western Reserve University data", Mech. Syst.
   Signal Process. 64-65, 2015, 100-131, doi:10.1016/j.ymssp.2015.04.021
-  (envelope lines at the fault frequencies, shifted by slip).
+  (envelope lines at the fault frequencies, shifted by slip; method 2 is the prewhitening).
+- [Borghesani2013a] doi:10.1016/j.ymssp.2012.11.001 proposed the prewhitening for bearings.  The paper was not
+  read; the method is taken from [SmithRandall2015].
 - One slip common to the three harmonics, the limit and the record length were
   measured in this repository: docs/specs/diagnosis.md.
 """
@@ -20,42 +22,47 @@ from __future__ import annotations
 
 import numpy as np
 from numpy.typing import NDArray
-
-from dsp_core.envelope_kurtogram import compute_envelope_spectrum, compute_fast_kurtogram
+from scipy import fft
 
 __all__ = [
     "BEARING_LIMIT",
     "HALF_WIDTH",
-    "N_LEVELS",
     "SCORE_SECONDS",
     "SLIP",
-    "kurtogram_band_spectrum",
     "line_score",
+    "whitened_envelope_spectrum",
 ]
 
 SLIP = 0.015  # fraction of the fault frequency: rolling elements slip, real lines sit up to ~1-2 % off
-BEARING_LIMIT = 0.80  # log10 ratio: highest healthy score of the tuning records, 0.764, rounded up to 0.05
+BEARING_LIMIT = 0.75  # log10 ratio: highest healthy score of the tuning records, 0.731, rounded up to 0.05
 SCORE_SECONDS = 10.0  # s: the score grows with the record length, so the limit holds only up to this
-N_LEVELS = 5  # kurtogram depth: the default of the application
 HALF_WIDTH = 0.01  # fraction of the shaft speed: half width skipped beside shaft harmonics, at least 2 frequency steps
 
 
-def kurtogram_band_spectrum(x: NDArray[np.float64], fs: float) -> tuple[NDArray[np.float64], NDArray[np.float64]]:
+def whitened_envelope_spectrum(x: NDArray[np.float64], fs: float) -> tuple[NDArray[np.float64], NDArray[np.float64]]:
     """
-    Return the envelope spectrum of the band with the highest kurtosis [SmithRandall2015].
+    Return the squared envelope spectrum of the cepstrum-prewhitened signal, full band [SmithRandall2015] method 2.
+
+    Every line of the spectrum is divided by its own magnitude, which leaves only the phases: a strong shaft or gear
+    line then weighs no more than any other.  First proposed by [Borghesani2013a].
 
     Parameters
     ----------
-    x : signal, in the unit of its source.
+    x : signal, any unit.
     fs : sampling rate [Hz].
 
     Returns
     -------
-    Frequencies [Hz] and envelope amplitudes [unit of ``x``].
+    Frequencies [Hz] and amplitudes (no unit, they do not depend on the scale of ``x``).
     """
-    best = compute_fast_kurtogram(x, fs, n_levels=N_LEVELS)["best_band"]
-    envelope = compute_envelope_spectrum(x, fs, band=(best["f_low"], best["f_high"]))
-    return envelope["freqs"], envelope["spectrum"]
+    spectrum = fft.rfft(x - x.mean())
+    magnitude = np.abs(spectrum)
+    white = np.divide(spectrum, magnitude, out=np.zeros_like(spectrum), where=magnitude > 0)
+    white[0] = 0  # rounding noise of the removed mean
+    if x.size % 2 == 0:
+        white[-1] = 0  # the line at half the rate has no phase
+    envelope = np.abs(fft.ifft(white, x.size)) ** 2  # without negative frequencies the signal is analytic
+    return np.arange(x.size // 2 + 1) * fs / x.size, np.abs(fft.rfft(envelope - envelope.mean()))
 
 
 def line_score(freqs: NDArray[np.float64], spectrum: NDArray[np.float64], fault_hz: float,

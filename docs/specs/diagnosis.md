@@ -1,7 +1,8 @@
 # Teşhis sekmesi (Diagnosis)
 
 Durum: sınav yapıldı, 1, 3, 5, 10, 11 ve 12 tutmadı ("Sonuçlar"). Kural bu yüzden değişiyor: "İkinci kural" bölümünü Burak 2026-12-29'da
-onayladı; kodlanana kadar "Kurallar" bölümü ve kod eski hâlindedir. 2026-12-27'de yağ girdabı satırı çıkarılarak onaylandı; aynı gün planı yazarken bulunanlarla düzeltildi ("Onaydan
+onayladı ve aynı gün kodlandı: "Ekranda ne görünür", "Kurallar" ve "Bilinen sınırlar" yeni kuralı anlatır, yeni sınav henüz yapılmadı.
+"Onaydan sonra değişenler"den "Kod denetiminden sonra değişenler"e kadarki bölümler, 1-13. ölçütler ve "Sonuçlar" ilk kuralla yazıldı. 2026-12-27'de yağ girdabı satırı çıkarılarak onaylandı; aynı gün planı yazarken bulunanlarla düzeltildi ("Onaydan
 sonra değişenler"). Plan incelemesinden ve Bently ve Hatch 2002'den gelen beş değişiklik 2026-12-28'de onaylandı.
 Kural kodunun denetimi beş kuralı daha değiştirdi ("Kod denetiminden sonra değişenler"); Burak bunları ve 4. ölçütün ek denetimindeki
 0 yerine 48 sınırını 2026-12-28'de, sınavdan önce onayladı. Aynı gün, yine sınavdan önce üç karar daha onaylandı: "arttı" için 1,3 yerine
@@ -21,16 +22,16 @@ sekmelerdeki gibi Plot View'da açılır ve dışa aktarılır. Örnek (sayılar
 
 | Fault | Result | Evidence |
 |---|---|---|
-| Bearing, outer race | Found | BPFO 107.3 Hz: score 1.12, limit 0.80. Also: race waviness, wear, ... |
-| Bearing, inner race | No sign | BPFI 162.1 Hz: score 0.31, limit 0.80 |
+| Bearing, outer race | Found | BPFO 107.3 Hz: score 1.12, limit 0.75. Also: race waviness, wear, ... |
+| Bearing, inner race | No sign | BPFI 162.1 Hz: score 0.31, limit 0.75 |
 | Bearing, ball | No verdict | 2×BSF 141.4 Hz: score 0.35. Not reliable enough to judge |
-| Unbalance | Check | 1× 0.42 g (peak), healthy 0.18, limit 0.36. Also: misalignment, bow, rub, ... |
-| Misalignment | No sign | 2× 0.05 g (peak), healthy 0.05, limit 0.10. Misalignment may raise only 1×, or show in the axial direction |
-| Looseness | Check | 1× 0.42 g (peak), healthy 0.18, limit 0.36; ...; line at 0.500×, 9 times its surroundings. Also: rub, ... |
-| Rub | Check | Untested. 3× ...; line at 0.500×, 9 times its surroundings. Also: looseness, ... |
-| Crack | No verdict | 1× 0.42 g (peak); 2× 0.05 g (peak); 3× 0.02 g (peak). No tested rule; a crack may change only 1× |
+| 1× vibration | Check | 1× 0.42 g (peak), healthy 0.18, limit 0.36. Possible causes: unbalance, looseness, misalignment, bow, rub, ... |
+| 2×-6× vibration | No sign | 2× 0.05 g (peak), healthy 0.05, limit 0.10; 3× ...; 6× .... Misalignment may raise only 1×, or show in the axial direction |
+| Looseness | No verdict | Line at 0.500×, 9 times its surroundings; healthy machines show it too. Needs phase or orbit |
+| Rub | No verdict | Line at 0.500×, 9 times its surroundings; healthy machines show it too. Needs phase or orbit |
+| Crack | No verdict | Cannot be told apart from one sensor's spectrum; needs phase or orbit |
 
-Sonuçlar: `Found` (yalnız rulman), `Check` (iz var, tek nedeni bu değil), `No sign` (bu sensörde iz yok; arıza yok
+Sonuçlar: `Found` (yalnız rulman), `Check` (iz var, nedeni tek değil), `No sign` (bu sensörde iz yok; arıza yok
 demek değildir), `No verdict` (bu girdiyle karar verilemez, nedeni yazar).
 
 ## Girdiler
@@ -38,7 +39,8 @@ demek değildir), `No verdict` (bu girdiyle karar verilemez, nedeni yazar).
 - Bir ivme kanalı, örnekleme hızı, kırpma aralığı: öbür sekmelerdeki aynı grup.
 - Mil devri (rpm). 1× çizgisi girilen değerin ±%2'sinde aranır: çevresinin en az 5 katı ve ±0,1 mertebedeki en güçlü çizginin en
   az %5'i olmalıdır. Bulunursa mertebeler ona göre hesaplanır. Bulunamazsa girilen değer kullanılır, ama devir doğrulanmamış
-  sayılır: hiçbir satır `Found` veya `No sign` yazmaz. Kullanılan devir ekranda yazar.
+  sayılır: hiçbir satır `Found` veya `No sign` yazmaz. Kullanılan devir ekranda yazar. Devir ölçülmüşse (RPM kanalı) rulman satırları
+  çizgiye bakmadan onu kullanır ve doğrulanmış sayar; mertebe satırları yine 1× çizgisini arar.
 - İsteğe bağlı rulman bilgisi: bilye sayısı, çaplar ve temas açısı. Boşsa rulman satırları `No verdict` olur.
 - İsteğe bağlı sağlam kayıtlar: aynı makine, sensör, devir, yük ve ısınma durumu (yük, genlikleri eksen kaçıklığından çok
   değiştirebilir: Szewczyk 2025), en az iki ayrı günden. Program günü denetleyemez, ekranda önerir. Dosyalarda aynı grup ve kanal adı aranır; bulunmazsa hata verilir.
@@ -46,18 +48,16 @@ demek değildir), `No verdict` (bu girdiyle karar verilemez, nedeni yazar).
 ## Kurallar
 
 Genlikler Hann pencereli spektrumdan, k× çevresinde ±0,01·k mertebedeki en yüksek tepedir (tepe yoksa en büyük değer).
-Her ölçüm, yapıldığı kayıt parçasının kendi 1× çizgisini kullanır: rulman satırları ilk 10 s'nin, genlikler karşılaştırılan ortak
-boyun, ½× bütün kaydın devrini.
+Her ölçüm, yapıldığı kayıt parçasının kendi 1× çizgisini kullanır: rulman satırları ilk 10 s'nin (devir ölçülmüşse ölçülen devri),
+genlikler karşılaştırılan ortak boyun, ½× bütün kaydın devrini.
 
 | Satır | Kural |
 |---|---|
-| Rulman, dış/iç bilezik | Kurtogram bandının zarf spektrumunda BPFO/BPFI'nin ilk üç katının puanı (log10 çizgi / çevre medyanı, ortalama) 0,80 sınırını geçer ve iki bilezik arasında en yükseğidir → `Found`. Üç kat aynı kayma oranında aranır; kaydın en çok ilk 10 s'si kullanılır. Sınırı geçip öbüründen düşük kalan bilezik `Check` olur; öbür bileziğin puanı hesaplanamıyorsa veya devir doğrulanmadıysa da en çok `Check` |
+| Rulman, dış/iç bilezik | Önbeyazlatılmış sinyalin bütün bandındaki kare zarf spektrumunda BPFO/BPFI'nin ilk üç katının puanı (log10 çizgi / çevre medyanı, ortalama) 0,75 sınırını geçer ve iki bilezik arasında en yükseğidir → `Found`. Üç kat aynı kayma oranında aranır; kaydın en çok ilk 10 s'si kullanılır. Sınırı geçip öbüründen düşük kalan bilezik `Check` olur; öbür bileziğin puanı hesaplanamıyorsa veya devir doğrulanmadıysa da en çok `Check` |
 | Rulman, bilye | 2×BSF puanı yalnız gösterilir, `No verdict`: CWRU'da 12 bilye arızasının hiçbiri bulunamadı, 3'ü iç bilezik gibi göründü; bilye arızası BPFO/BPFI çizgisi de verebilir (Smith ve Randall 2015) |
-| Balanssızlık | 1× sağlam kayda göre arttı → `Check`. "Also": misalignment, bow, rub, looseness, crack, coupling fault, loose rotating part, weak foundation, load, resonance, electrical (motor or mains), nearby machine |
-| Eksen kaçıklığı | 2× arttı → `Check`. "Also": looseness, crack, rub, bow, coupling fault, pipe strain or soft foot, load, resonance, electrical (motor or mains), another shaft. `No sign` yanında "misalignment may raise only 1×, or show in the axial direction" yazar |
-| Sürtme | 3×-6× mertebelerinden en az ikisi arttı ya da ½× çizgisi var → `Check`. "Also": looseness, blade pass, gear error, load, electrical (motor or mains); ½× için looseness, fluid whirl or whip, another shaft. `No sign` yanında "rub may change only 1× or 2×, and may come and go" yazar |
-| Gevşeklik | İki izden biri yeter → `Check`: (a) 1×, 2× ve 3×'in üçü de arttı ("Also": rub, bearing wear, gear error, load, electrical (motor or mains)), (b) ½× çizgisi ("Also": rub, fluid whirl or whip, internal friction, another shaft; sağlam kayıt gerekmez). `No sign` yanında "looseness may change only 1×, or show only at some speeds" yazar |
-| Çatlak | 1×, 2× ve 3× değişimi gösterilir, her zaman `No verdict`. "A crack may change only 1×" yazar |
+| 1× titreşimi | 1× sağlam kayda göre arttı → `Check`. "Possible causes": unbalance, looseness, misalignment, bow, rub, crack, coupling fault, loose rotating part, weak foundation, load, resonance, electrical (motor or mains), nearby machine |
+| 2×-6× titreşimi | 2× arttı ya da 3×-6×'in en az ikisi arttı → `Check`. "Possible causes": misalignment, looseness, unbalance, rub, bearing defect, crack, bow, coupling fault, pipe strain or soft foot, blade pass, gear error, load, resonance, electrical (motor or mains), another shaft. `No sign` yanında "Misalignment may raise only 1×, or show in the axial direction" yazar |
+| Gevşeklik, sürtme, çatlak | Her zaman `No verdict`: "Cannot be told apart from one sensor's spectrum; needs phase or orbit". ½× çizgisi varsa gevşeklik ve sürtme satırına yüksekliğiyle yazılır, sonucu değiştirmez |
 
 - **"Arttı" ne demek.** N sağlam kaydın genlik logaritmasından tek yanlı %99 öngörü sınırı:
   ortalama + t(0,99; N-1) · s · √(1 + 1/N). Kayıt hem bu sınırı hem de sağlam ortalamanın 2,0 katını geçmelidir.
@@ -75,11 +75,12 @@ boyun, ½× bütün kaydın devrini.
   ortalamanın 39 standart sapma üstüne çıkar, yani 10 kat artış bile "artmadı" görünür. En az 3 gerekir (8,0 standart sapma); 5 veya
   fazlası önerilir (4,1) ve ekranda yazar.
 - **½× çizgisi.** 0,49-0,51 mertebe arasında bir tepe; çevresinin en az 5 katı ve 0,25-0,75 mertebedeki en güçlü çizginin en az %5'i.
-  1/3× ve 1/4× aranmaz, ekranda yazar.
+  Yalnız bulunursa gevşeklik ve sürtme satırına yazılır. 1/3× ve 1/4× aranmaz.
 - **1× bulunamadıysa** (sınananda veya bir sağlam kayıtta) "artmadı" kararı verilmez; sınananda bulunamadıysa "½× yok" kararı da
   verilmez: yanlış yerde aranıp bulunamayan çizgi, olmayan çizgi demek değildir. "Arttı" kararı kalır. Neden ve kayıt adı ekranda yazar.
   1×'i bulunamayan sağlam kaydın genlikleri sınananın bulunan devrinde ölçülür; o da yoksa girilen devirde.
-- **`No sign` yalnız satırın bütün izleri aranabildiyse** yazılır; biri aranamadıysa sonuç `No verdict` olur ve eksik olanı söyler.
+- **Karar verilemeyen mertebe artmış da olabilir.** `No sign` yalnız, açık kalan mertebeler artmış olsa bile satırın koşulu
+  sağlanamıyorsa yazılır (3×-6×'ten yalnız biri açık, 2× ve öbürleri artmamış gibi); sağlanabiliyorsa sonuç `No verdict` olur ve nedeni yazar.
 - **Çakışma.** Rulman çizgisi hesaplanan frekansın ±%1,5'inde aranır; bu aralıkta tam k× çizgisinin ±0,01 mertebe
   (en az iki frekans adımı) yakını atlanır. Hesaplanan frekansın kendisi atlanan yere düşerse, ya da puan yalnız atlanan yerdeki
   çizgilerle sınırı geçiyorsa satır `No verdict` olur. Bu yakınlık sık görülür: 6309 rulmanında 3,037× ve 4,963×.
@@ -89,7 +90,7 @@ boyun, ½× bütün kaydın devrini.
 - **Çevre.** 1× için ±0,1 mertebe, 0,5× için 0,25-0,75 mertebe arasındaki medyan; aranan çizginin kendi aralığı
   sayılmaz.
 - **Kısa kayıt.** ½× çizgisini 0,48× ve altındaki yağ girdabı çizgisinden ayırmak için en az 150 tur gerekir; altında ½×
-  aranmaz ve ekranda yazar. 0,49×'teki yağ girdabı veya kırbaçlaması tek sensörle ayrılamaz, bu yüzden "Also" listesindedir. 50 turdan
+  aranmaz ve ekranda yazar. 0,49×'teki yağ girdabı veya kırbaçlaması tek sensörle ayrılamaz. 50 turdan
   kısa kayıt hata verir.
 - **Kayıt boyu.** Genlikler, seçilen bütün kayıtların en kısası kadar süreyle karşılaştırılır: 60 s'lik sağlam kayıtlara karşı
   6 s'lik kayıtta gürültü, arıza yokken sınavların %78'inde "arttı" dedirtti; eşit boyda %0.
@@ -194,27 +195,32 @@ Aşağıdakiler tasarımın boşluklarıydı. Sınav kayıtlarına bakılmadı; 
 
 ## Bilinen sınırlar
 
-Görülmüş kayıtlarda ve 0,80 ile: 14 iç bilezik sinyalinin 1'i (Torino) dış, 28 CWRU dış bilezik kaydının 1'i iç
-bilezik diye çıktı; 5'i bulunamadı. CWRU'nun 0,007 inçlik iç ve dış bilezik kayıtlarının sekizinde de iki bilezik sınırı geçiyor;
-bu yüzden ekranda ikincisi `Check` yazar. İki turda bir vuran sürtme zarfta (k+½)× çizgileri bırakır; üç katından biri bunlara denk gelen
-rulmanlar sentetik sinyalde sınandı (20'şer deneme): yalnız gürültünün 20 katı darbede ve 3,17×, 3,83×, 4,17×, 5,83× gibi
-mertebelerde denemelerin %5-20'si sınırı yanlış geçti, kalanında hiç geçmedi. Bunun için kural eklenmedi.
+Görülmüş kayıtlarda (`tests/real_data_validation.py`): 14 iç bilezik sinyalinin 13'ünde iç bilezik yüksek puanlı çıktı, 1'inde (Torino) hiçbir
+bilezik sınırı geçmedi; 4 dış bilezik kaydının hepsi doğru. Bu 18 sinyalin 3'ünde öbür bilezik de sınırı geçiyor; bu yüzden ekranda ikincisi
+`Check` yazar. Geniş kümeler "Görülmüş kayıtlarda ne veriyor" bölümünde.
 
-Denetimde bulunan ve kural eklenmeyen durumlar (hepsi sentetik sinyalde):
+Yapay sinyalde ölçülen ve kural eklenmeyen durumlar (yeni puanla, 2026-12-29):
 
-- İlk 10 s içinde rulman darbeleri kadar güçlü tek bir vuruş (kapı, çekiç) kurtogram bandını kaydırıp `Found`'u `No sign` yapabilir; gürültüsüz yapay sinyalde
-  tek örneklik, 2 standart sapmalık bir sıçrama bile yetti (puan 2,26'dan 0,30'a). Kayıt
+- İlk 10 s içindeki tek bir güçlü vuruş (kapı, çekiç) arızayı gizleyebilir: rulman darbesinin 10 katı bir vuruş `Found`'u `No sign` yaptı, 2 katı
+  yapmadı. Tek örneklik sıçramada 10 standart sapma `Found`'u bozmadı (puan 1,5-1,7'den 0,8-0,9'a), 100 standart sapma `No sign` verdi. Kayıt
   vuruşsuz bir aralıktan kırpılmalıdır.
-- Devir ilk 10 s'nin içinde yaklaşık %0,15'ten çok değişirse ve milde turda bir güçlü darbe varsa, çizgileri mil katlarına yakın sağlam
-  rulman (6309 gibi) yine `Found` olabilir: 1× kadar güçlü darbede 8'er denemenin %0,08'de 0'ı, %0,17'de 5'i, %0,25 ve %0,33'te 8'i;
-  onda biri kadar darbede hiçbiri (30 Hz mil).
-- Turda bir darbe 1× kadar veya daha güçlüyse, çizgileri mil katlarına yakın sağlam rulman devir sabitken ve tam bilinirken de `Found`
-  olabilir: 6309, 30 s, 1× kadar darbede 100 makinenin 6'sı, 4 katı darbede 15'i.
+- Turda bir, hep aynı biçimde vuran darbe gürültüden çok güçlüyse, çizgileri mil katlarına yakın sağlam rulman devir sabitken ve tam
+  bilinirken de `Found` olabilir: 6309, 30 s, 100 makine. Darbe 1× kadar (gürültünün 20 katı): 2'si sınırı geçti, 1'i `Found`. 1×'in 4 katı
+  (gürültünün 80 katı): 48'i ve 37'si; **eski puanda aynı sinyallerle 43 ve 21'di, burada yeni puan daha kötü.** Aynı darbede gürültü 4 kat artınca 8 ve 3,
+  20 kat artınca 0. Darbe her turda aynı biçimde değil de gürültü patlamasıysa hiçbiri geçmedi.
+- Devir ilk 10 s'nin içinde %0,33 değişir ve milde turda bir, 1× kadar güçlü darbe varsa aynı rulmanda 8 denemenin 8'i sınırı geçti, hepsi `Check`
+  kaldı; %0,08, %0,17 ve %0,25'te hiçbiri. Onda biri kadar darbede %0,5'e kadar hiçbiri (30 Hz mil).
+- İki turda bir vuran sürtme zarfta (k+½)× çizgileri bırakır. Üç katından biri bunlara denk gelen rulmanlarda (3,17×, 3,83×, 4,17×, 5,83×; 20'şer
+  deneme, darbe gürültünün 3 ve 20 katı) hiçbir deneme sınırı geçmedi; eski puanda 80 denemenin 6'sı geçiyordu.
+- Önbeyazlatma tam periyotlu her şeyi bastırır, kaymasız rulman darbesini de: darbe aralığı hiç oynamayan yapay sinyalde puan 0,2-0,3, %0,2 oynamada
+  1,1-1,2. Gerçek rulman kayar; kaymasız üretilmiş bir sinyalle sınama yanıltır.
 - Karşılaştırılan sürenin içinde yavaşça değişen devir sınanan kaydın çizgilerini yayar, tepeler alçalır ve ekranda uyarı çıkmaz. Bütün
-  mertebeler 3 kat artmışken 60 s'de %0,3 değişim (1800 rpm'de 5 rpm): Balanssızlık `Check`, öbür üç mertebe satırı `No sign`; 60 s'de %0,2:
-  Gevşeklik ve Sürtme `No sign`. 10 s'lik kayıtlar %0,5'e kadar doğru kalır.
-- Yaklaşık 300 rpm'in altında ilk 10 s'de 50 turdan az vardır; 1× orada seçilemezse gerçek rulman arızası `Found` yerine `Check` olur.
+  mertebeler 3 kat artmışken 60 s'de %0,3 değişim (1800 rpm'de 5 rpm): 1× satırı `Check`, 2×-6× satırı `No sign`; 60 s'de %0,2: iki satır da
+  `Check`, ama 3×-6× artmamış görünür. 10 s'lik kayıtta %0,5'te iki satır da `Check` kalır.
+- Yaklaşık 300 rpm'in altında ilk 10 s'de 50 turdan az vardır; 1× orada seçilemezse gerçek rulman arızası `Found` yerine `Check` olur;
+  devir ölçülmüşse `Found` kalır (240 rpm'de denendi).
 - Girilen devrin ±%2'sinde mil çizgisinden güçlü bir başka çizgi varsa 1× o sanılır; ekranda yalnız ikinci çizgi uyarısı çıkar.
+  Devir ölçülmüşse rulman satırları bundan etkilenmez, mertebeler etkilenir.
 - Sağlam kayıtta bir mertebe aralığının en büyüğü başka kaynağın çizgisiyse sınır ona göre kurulur; o mertebenin çizgisi yabancı çizgiyi
   geçip sınırın altında kaldıysa `No sign` yazar.
 - Başka kaynağın çizgisinin hemen yanında (0,02-0,03 mertebe) ve onun %2,7'sinden zayıf olan mertebe, sağlam kayıtta olduğundan yüksek

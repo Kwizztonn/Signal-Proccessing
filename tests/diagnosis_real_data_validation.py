@@ -71,7 +71,8 @@ REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 if REPO_ROOT not in sys.path:
     sys.path.insert(0, REPO_ROOT)
 
-from dsp_core.bearing_score import BEARING_LIMIT, SCORE_SECONDS, kurtogram_band_spectrum, line_score  # noqa: E402
+from dsp_core.bearing_score import (BEARING_LIMIT, SCORE_SECONDS, line_score,  # noqa: E402
+                                    whitened_envelope_spectrum)
 from dsp_core.diagnostic_rules import (_ORDER_ROWS, MAX_LIMIT_RATIO, Diagnosis, _order_finding, diagnose,  # noqa: E402
                                        healthy_limit)
 from dsp_core.order_lines import ORDERS, amplitude_spectrum, order_amplitudes  # noqa: E402
@@ -221,15 +222,16 @@ def check_complete(runner: TestRunner, title: str, diagnoses: Iterable[Diagnosis
 
 
 def test_bearing_limit(runner: TestRunner, cache_dir: str) -> None:
-    """The limit follows from the healthy signals that were seen before: CWRU and Torino at 500 N."""
+    """The limit follows from the healthy signals that were seen before: CWRU and Torino at every load."""
     print("\nBearing limit on the tuning records")
     healthy = {name: truth for name, truth in TORINO_RECORDS.items() if truth == "healthy"}
+    healthy |= dict.fromkeys(TORINO_HEALTHY, "healthy")
     signals = [recording for recordings in (cwru_recordings(cache_dir),
                                             *(torino_recordings(cache_dir, c, healthy) for c in TORINO_CHANNELS))
                for recording in recordings if recording[1] == "healthy"]
     scores = []
     for _, _, x, fs, fault_hz, shaft_hz in signals:
-        spectrum = kurtogram_band_spectrum(x, fs)
+        spectrum = whitened_envelope_spectrum(x, fs)
         scores += [line_score(*spectrum, fault_hz[race], shaft_hz) for race in ("outer", "inner")]
     highest = max(score for score, reason in scores if not reason)
     # Rounded up to 0.05; 1e-9 only absorbs the rounding of the division.

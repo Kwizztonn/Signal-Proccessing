@@ -643,6 +643,11 @@ Okunamayan kayıt ölçütün aleyhine sayılır. 20, 22 veya 23 tutmazsa bilezi
 oranı yardımda yazar. Log puanı 21'de ikinci kuralınkinden az rulman bulursa ikinci kuralın puanına dönülür. 0 yanlış alarm bile 20 rulmanda gerçek oranın %14'e kadar
 olabileceği anlamına gelir (%95 güven).
 
+**Sınavdan hemen önce görülenler (2026-12-30; titreşim sütunu açılmadı).** 60 dosyanın özeti yayımlananla aynı. Devir sütununda kayıt başına tek sayı var; aynı
+sayı bir rulmanın birkaç kaydında tekrarlanıyor (rulman 1'in üç kaydında 1819), yani her kayıtta yeniden ölçülmemiş olabilir. `O_7_2`'de 2190 yazıyor, aynı rulmanın öbür
+kayıtlarında 1880, anma devri 1750. Ölçütler ve "ölçülmüş devir" kararı değişmedi. Aynı sayının "girilmiş devir" sayıldığı sonuç da yalnız rapor olarak yazılır.
+Test: `tests/diagnosis_third_exam.py`.
+
 ## Adımlar
 
 Ayrıntılı uygulama planı: `docs/specs/diagnosis-plan.md`.

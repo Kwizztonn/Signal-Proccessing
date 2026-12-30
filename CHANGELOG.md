@@ -1,5 +1,12 @@
 # Changelog
 
+## 2026-12-30
+
+- Diagnosis: the missed Torino criterion (10 of 24, 12 required) was traced and stays a known miss; the rule and its limit are unchanged. Ten of the
+  14 missed signals ran without load and show no fault line, two are smeared by a 0.2 % speed drift, two lie 1.9 % off the calculated frequency.
+  Three corrections were tried against marks written beforehand and each missed one of them; the last one reached 12 of 24 but lost 1 of the 291
+  Paderborn hits. Files: `docs/specs/diagnosis.md`, `docs/specs/roadmap.md`.
+
 ## 2026-12-29
 
 - Stability and daily use, phase 2 of the roadmap:

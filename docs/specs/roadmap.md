@@ -77,8 +77,9 @@ Dayanak: Zenodo 14388093'te toplam titreşimi sağlamın en az 2 katı olan 285 
 kontrol sinyallerinde 2 kat artış 192'de 0. Tek düzenek ve görülmüş veri: satır, başka düzeneklerin sağlam kayıtlarında yanlış
 alarm yönünden de sınanır.
 
-Önce gereken: Torino ölçütü (24'te 10, hedef 12) için karar; UORED'in 60 `.mat` dosyası; mümkünse kendi makinelerimizden en az iki
-farklı günde alınmış en az 5 sağlam kayıt.
+Torino ölçütü (24'te 10, hedef 12): üç düzeltme denendi, üçü de önceden yazılan koşullardan kaldı (`diagnosis.md`, 2026-12-30); kural değişmedi.
+
+Önce gereken: UORED'in 60 `.mat` dosyası; mümkünse kendi makinelerimizden en az iki farklı günde alınmış en az 5 sağlam kayıt.
 
 ## Faz 4. Faz araçları
 

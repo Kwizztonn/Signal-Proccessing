@@ -575,6 +575,57 @@ kanıt sayılmaz. Yalnız rulman puanına bağlı satırlar değişti: 4, 5, 7, 
 - **2 neden tutmuyor.** Yukarıdaki 17 / 34, ayar verisindeki 10 sinyali de sayar: onlarda 7, ölçütün saydığı 24 sinyalde 10. İkinci kuralda 21, 9 + 12 idi. Geçme
   sınırı değiştirilmedi ve `KNOWN MISS` diye işaretlenmedi: test bu ölçütte kalır, betik hata koduyla biter. Ne yapılacağına Burak karar verir.
 
+### Torino ölçütü için düzeltme (2026-12-30)
+
+**Neden kaçırılıyor.** Ölçütün 24 sinyalinden 10'u bulunuyor. Kaçan 14 sinyal üç ayrı nedene ayrılıyor:
+
+- **Yüksüz çalışan 10 sinyal** (`_000_`): zarf spektrumunda iç bilezik çizgisi yok, puan 0,37-0,47; sağlam kayıtlar da bu aralıkta. Titreşim yüklü olanın 4-10'da biri.
+- **300 Hz, 898 mV'luk 2 sinyal** (puan 0,68 ve 0,70): devir 10 s içinde %0,18 artıyor. Çizgi bu yüzden onlarca frekans adımına yayılıyor, tepesi düşüyor.
+- **400 Hz, 702 mV'luk 2 sinyal** (0,44 ve 0,40): çizgi keskin ama hesaplanan yerin %1,9 üstünde; kural ±%1,5 içinde arıyor.
+
+**Denenecek iki değişiklik**, ayrı ayrı: (A) devrin yavaş kayması 1× çizgisinin fazından ölçülür ve zarfın logaritması eşit mil açısına çevrilir; (B) kayma payı %1,5
+yerine %2 olur.
+
+**Geçme koşulları** (öbür kayıtların sonucu görülmeden yazıldı). Bir değişiklik ancak hepsini tutarsa kalır:
+
+- Torino: iç bilezik ≥ 12 / 24, dış bilezik ≤ 1.
+- Görülmüş hiçbir sağlam sinyal 0,70'i geçmez; sınır yükseltilmez, düşürülmez.
+- Doğru bulunanlar azalmaz: CWRU 36 / 40, Paderborn 12 / 22 rulman ve 863 kayıt, pompa 14 / 17. Yanlış bilezik artmaz.
+- UORED ölçütleri (20-24) değişmez. Torino artık ayar verisidir: burada tutması kanıt değildir.
+
+**İlk deneme: ikisi de kaldı.** A Torino'yu 12'ye çıkardı ama Paderborn'da doğru bulunan kayıt 863'ten 818'e indi; B Torino'da tek başına yetmedi,
+Paderborn'da 862 verdi. A'nın Paderborn'da ölçtüğü kaymalar %11'e varıyor: 1× çizgisi zayıfken fazdaki gürültü kayma sanılıyor.
+
+**İkinci deneme (A2, sonucu görülmeden yazıldı).** Kayma ancak fazdaki eğilme, eğrinin çevresindeki dağılımın (etkin değer) en az 3 katıysa düzeltilir; yoksa
+zarf olduğu gibi kalır. 3 değeri taranmadı. Paderborn'da devir ölçülüdür ve kural orada 1× çizgisine bakmaz, yani A2 oraya hiç uygulanmaz; yine de koşul orada
+da 1× çizgisinden ölçerek sınanır, çünkü devri ölçülmemiş zayıf çizgili bir kayıt böyle görünür.
+
+**A2 de kaldı.** 1× çizgisi olan 706 Paderborn kaydında doğru bulunan 291'den 262'ye indi. Deney düzeneğinin ölçtüğü kaymanın ortancası %0,03; "güvenilir" sayılan
+kestirimlerinki %0,76, yani kestirim orada milin kaymasını ölçmüyor. Fazın düzgün eğilmesi tek başına güvence değil.
+
+**Üçüncü ve son deneme (A3, Paderborn sonucu görülmeden yazıldı).** Mil kayıyorsa bütün katları aynı yüzdeyle kayar. Kayma 1×, 2× ve 3×'ten ayrı ayrı ölçülür;
+ancak üçü de ortalamalarının %10'u içindeyse düzeltilir. Torino'da (ayar verisi) kayan kayıtlarda bu üçü birbirini %1-2 içinde tutuyor; %10 taranmadı. Koşul:
+706 kayıtta 291 azalmaz, sağlamlarda 0,70 aşılmaz. Bu da kalırsa kural değişmez ve ölçüt "bilinen eksik" olarak durur.
+
+**A3 bir kayıtla kaldı; kural değişmedi.** Aynı kayıtlarda, sınır 0,70:
+
+| Görülmüş set | Şimdiki kural | A3 | Koşul |
+|---|---|---|---|
+| Torino, iç bilezik / dış bilezik (24 sinyal) | 10 / 0 | 12 / 0 | tuttu |
+| CWRU geniş (40 bilezik arızalı kayıt), doğru | 36 | 36 | tuttu |
+| Pompa, zarfı puanlanan 272 arızalı parça, doğru / yanlış | 234 / 38 | 234 / 38 | tuttu |
+| Paderborn, devri 1× çizgisinden ölçülen 706 kayıt, doğru | 291 | **290** | **tutmadı** |
+| Sağlamda yanlış `Found` | 0 | 0 | tuttu |
+
+- Kazanılan 2 sinyal tek ölçümün iki kanalıdır (`C1A_300_898_2`; puan 0,68 → 0,83 ve 0,70 → 0,92). Ölçüt dışındaki 500 N sınıfında da
+  1 sinyal kazanılıyor (`C1A_300_502_2`, 2. kanal; 0,67 → 0,74).
+- Kaybedilen kayıt Paderborn `N15_M01_F10_KI16_1`: düzeneğin ölçtüğü kayma %0,17, 1×-3× çizgilerinden kestirilen %0,56; puan 0,73'ten 0,66'ya indi.
+- Koşul sonuç görülmeden yazıldığı için sonradan gevşetilmedi. İki ölçümden gelen kazanç da kuralı büyütmeye yetecek kanıt değil. 2. ölçüt "bilinen
+  eksik" olarak 10 / 24'te durur.
+
+**Kullanıcı için anlamı.** Yüksüz çalışan rulmanda arıza bulunmayabilir. Devir ölçüm boyunca kayıyorsa ya da çizgi hesaplanan yerden %1,5'ten fazla uzaksa
+arıza kaçabilir. `No verdict` "sağlam" demek değildir; yardıma böyle yazılır.
+
 ### Üçüncü sınavın ölçütleri
 
 Aşağıdaki kayıtların sinyallerine bakılmadan yazıldı; bir kez koşturulur. Sayım kayda değil **rulmana** göredir.

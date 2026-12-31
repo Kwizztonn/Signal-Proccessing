@@ -28,6 +28,9 @@ DATA (keys of docs/references.bib; raw files are never committed)
 
 HOW THE RESULTS ARE COUNTED
 ---------------------------
+- A race "Found" is one that ``names_race`` in diagnosis_validation.py accepts: above the
+  limit, higher than the other race, speed confirmed.  The rules wrote "Found" there
+  until the third exam and write Check now; the counts are the same.
 - Pump: every 12 s part is judged like a record of its own.  A case has the
   result that more than half of the parts of one sensor give.  A part with NaN,
   or constant over the 10 s that ``diagnose`` looks at, is dropped; a part that
@@ -96,7 +99,7 @@ from dsp_core.bearing_score import (BEARING_LIMIT, SCORE_SECONDS, line_score,  #
 from dsp_core.diagnostic_rules import (_ORDER_ROWS, MAX_LIMIT_RATIO, Diagnosis, _order_finding, diagnose,  # noqa: E402
                                        healthy_limit)
 from dsp_core.order_lines import ORDERS, amplitude_spectrum, order_amplitudes  # noqa: E402
-from tests.diagnosis_validation import BASE, machine, raised  # noqa: E402
+from tests.diagnosis_validation import BASE, machine, names_race, raised  # noqa: E402
 from tests.envelope_validation import TestRunner  # noqa: E402
 from tests.real_data_validation import (TORINO_BEARING, TORINO_CHANNELS, TORINO_RECORDS, FloatArray,  # noqa: E402
                                         cwru_recordings, fetch_zip_member, torino_recordings)
@@ -284,9 +287,9 @@ def test_torino(runner: TestRunner, cache_dir: str) -> None:
                 print(f"    {name:30s} {truth:7s} | "
                       + " | ".join(f"{result:10s} {text.split('. ')[0]}" for result, text in races))
     check_complete(runner, "Torino", found["healthy"] + found["inner"])
-    false = sum(gives(d, OUTER, "Found") or gives(d, INNER, "Found") for d in found["healthy"])
+    false = sum(names_race(d, OUTER) or names_race(d, INNER) for d in found["healthy"])
     runner.check("1: healthy signals with a race Found, at most 1", false <= 1, f"{false} of {len(found['healthy'])}")
-    inner, outer = (sum(gives(d, race, "Found") for d in found["inner"]) for race in (INNER, OUTER))
+    inner, outer = (sum(names_race(d, race) for d in found["inner"]) for race in (INNER, OUTER))
     runner.check("2: inner-race dent, inner race Found, at least 12", inner >= 12, f"{inner} of {len(found['inner'])}")
     runner.check("2: inner-race dent, outer race Found, at most 1", outer <= 1, f"{outer} of {len(found['inner'])}")
 
@@ -437,7 +440,7 @@ def count_races(found: Mapping[PumpJob, list[Diagnosis | None]], jobs: Iterable[
     own = other = 0
     for job in jobs:
         parts = found[job]
-        outer, inner = ([gives(d, race, "Found") for d in parts] for race in (OUTER, INNER))
+        outer, inner = ([names_race(d, race) for d in parts] for race in (OUTER, INNER))
         print(f"    {job.motor:12s} {job.case:15s} Found in outer {sum(outer)}, inner {sum(inner)} of "
               f"{len(parts)} parts, {parts.count(None)} without a result")
         own += majority(outer if "bpfo" in job.case else inner)
@@ -462,7 +465,7 @@ def test_pump_bearing(runner: TestRunner, cache_dir: str) -> None:
     count_races(found, healthy)
     empty = [(job.motor, job.case) for job in healthy if not any(found[job])]
     judged = [d for job in healthy for d in found[job] if d]
-    false = sum(gives(d, OUTER, "Found") or gives(d, INNER, "Found") for d in judged)
+    false = sum(names_race(d, OUTER) or names_race(d, INNER) for d in judged)
     runner.check("3: healthy parts with a race Found, at most 5 %", not empty and false <= 0.05 * len(judged),
                  f"{false} of {len(judged)}" + (f", no judged part in {empty}" if empty else ""))
 
@@ -622,10 +625,10 @@ def test_mafaulda(runner: TestRunner, cache_dir: str) -> None:
     known_miss("12: healthy signals with a ½× line", half[True] <= 9,
                f"{half[True]} of {len(signals)}", "at most 9",
                f"searched and judged in {half[True] + half[False]}; the rows it decided are closed")
-    named = sum(all(gives(d, race, "No verdict") and "shaft harmonic" in finding(d, race)[1] for race in (OUTER, INNER))
-                for d in signals)
-    runner.check("13: both races No verdict because of a shaft harmonic, all signals", named == len(signals),
-                 f"{named} of {len(signals)}")
+    hidden = sum(all(gives(d, race, "No verdict") and "shaft harmonic" in finding(d, race)[1] for race in (OUTER, INNER))
+                 for d in signals)
+    runner.check("13: both races No verdict because of a shaft harmonic, all signals", hidden == len(signals),
+                 f"{hidden} of {len(signals)}")
 
 
 # ── The helpers above on made data ──────────────────────────────────────────

@@ -19,7 +19,7 @@
   `ORDER_WIDTH = 0.01`, `SAME_LINE = 0.002`. `diagnostic_rules.py`: `RAISED_RATIO = 2.0`, `MAX_LIMIT_RATIO = 3.0`, `CONFIDENCE = 0.99`, `MIN_HEALTHY = 3`,
   `MIN_REVOLUTIONS = 50`, `MAX_SAMPLES = 2**23`.
 - Tur sayısı = kayıt süresi × girilen devir / 60.
-- `Found` yalnız rulman bileziklerinde. Aranamayan bir iz hiçbir zaman `No sign` olmaz.
+- `Found` yalnız rulman bileziklerinde; üçüncü sınavdan sonra (2026-12-30) hiçbir satırda, bilezikler en çok `Check`. Aranamayan bir iz hiçbir zaman `No sign` olmaz.
 - Kod, yorum, ekran metni, test ve commit iletisi İngilizce. Her docstring birim ve kaynak yazar; kaynak anahtarı `docs/references.bib`'te.
 - Hazır yardımcılar kullanılır: `extract_bearing_fault_frequencies`,
   `get_window_and_corrections`, `single_sided_spectrum`, `get_amp_conv_factor_label`, `_err`. Yeni pencere, genlik tanımı veya hata yolu yok.
@@ -578,7 +578,7 @@ def whitened_envelope_spectrum(x, fs) -> tuple[NDArray, NDArray]   # now of the 
 - [ ] **Step 7: Denetim.** `diagnosis_validation.py` geçer; `ruff` temiz; üç teşhis modülünde satır ve dal %100; `diagnostic_rules.py` 400 satırı geçmez. Elle mutasyon (logaritma, taban, sınır, `No verdict`, her kontrol cümlesinin
   doğru satırda olması); yaşayan her mutasyon ya teste ya gerekçeye bağlanır. Commit: `Score bearings on the log envelope and say what to check`.
 
-### Task 10: Üçüncü sınavın testi
+### Task 10: Üçüncü sınavın testi (yapıldı, `69cb0fa`)
 
 **Files:** Create: `tests/diagnosis_third_exam.py`. Modify: `docs/references.bib`, `CHANGELOG.md`
 
@@ -586,7 +586,7 @@ Burak'ın indireceği 60 `.mat` dosyası gelince başlar; `<cache-dir>/uored/` a
 veri makalesinden (doi:10.1016/j.dib.2023.109327) alınır. Ölçütler 20-24 spec'teki gibi, ölçülmüş devirle (`rpm_measured=True`); sayımın kenarları, eksik ve bozuk dosya yapay verili denetimlerle sınanır.
 Bu taskın ayrıntılı adımları dosyaların yapısı görülünce yazılır.
 
-### Task 11: Üçüncü sınav
+### Task 11: Üçüncü sınav (yapıldı, 2026-12-30; sonuç `diagnosis.md`)
 
 - [ ] **Step 1:** Task 9 ve 10'un denetimi temiz, commit'ler itilmiş, 60 dosyanın yayımlanan özeti tutuyor.
 - [ ] **Step 2: Bir kez koştur.** Çıktı saklanır; kural, sınır ve ölçüt bundan sonra değişmez.
@@ -613,7 +613,7 @@ State: `kind "diagnosis"`, `key f"diagnosis|{group}|{name}"`, `name`, `short_tit
 | `Clear` | sonuç kapanır, durum yazısı `Diagnosis result cleared.` |
 | zoom, reset, dikdörtgen zoom | hata yok |
 | `.png`, `.pdf` | dosya var; şekilde her hücre metni kendi hücresinin içinde (`get_window_extent`), 40 `Note` satırıyla da |
-| devir RPM kanalından, 1× yok, arızalı bilezik | `Found`; başlıkta `(measured)` |
+| devir RPM kanalından, 1× yok, arızalı bilezik | `Check`, "speed not confirmed" yazmaz; başlıkta `(measured)` |
 | devir kanalı penceredeki %1 ve %99'luk değerleri arasında ortalamanın %2'sinden çok değişiyor | bir hata; `The speed varies by 5.0 % in the window, at most 2 % is possible; crop it` |
 | devir kanalı seçili değil | VMD sekmesindeki ileti |
 | rpm 0 | bir hata iletisi, `rpm` geçer; önceki sonuç yerinde kalır (öbür sekmelerdeki gibi) |

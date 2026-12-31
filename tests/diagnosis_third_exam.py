@@ -3,8 +3,11 @@ diagnosis_third_exam.py
 ─────────────────────────────────────────────────────────────────────────────
 Third exam of ``dsp_core.diagnostic_rules``: the bearing rows on the UORED-VAFCLS recordings [Sehri2023].
 
+It was run once, on 2026-12-30.  Criterion 20 missed (8 of 20 healthy bearings, at most 1), so the bearing rows write
+Check instead of "Found" since then.  Today's numbers of this file are a regression check: the exit code stays 1.
+
 The criteria 20-24 and their pass marks (docs/specs/diagnosis.md, "Üçüncü sınavın ölçütleri") were written before the
-recordings were here, and this script before any vibration signal of them was opened.  Only the names, the sizes and the
+recordings were here, and this script before any vibration signal of them was opened, and pushed as commit 69cb0fa.  Only the names, the sizes and the
 speed column had been read.
 
 Units: Hz, s, rpm, vibration in the unit of the source; the bearing score does not depend on it.
@@ -20,6 +23,7 @@ HOW THE RESULTS ARE COUNTED
 ---------------------------
 - One recording per bearing and state, so bearings are counted.  A recording without a result counts against every
   criterion: as a false alarm (20, 23), as not found (21) and as the wrong race Found (22).
+- A race "Found" is one that ``names_race`` in diagnosis_validation.py accepts: what the rules called "Found" at the exam.
 - The criteria take the number of the speed column as measured.  Reported beside them, without a pass mark: the same
   number taken as entered, so that the 1x line is searched near it, and the score of the second rule.
 
@@ -48,9 +52,9 @@ if REPO_ROOT not in sys.path:
     sys.path.insert(0, REPO_ROOT)
 
 from dsp_core.diagnostic_rules import Diagnosis, diagnose  # noqa: E402
-from tests.diagnosis_real_data_validation import INNER, OUTER, NotRun, finding, gives, run_suite  # noqa: E402
+from tests.diagnosis_real_data_validation import INNER, OUTER, NotRun, finding, run_suite  # noqa: E402
 from tests.diagnosis_second_exam import attempt, made_race, quiet  # noqa: E402
-from tests.diagnosis_validation import race_rates  # noqa: E402
+from tests.diagnosis_validation import names_race, race_rates  # noqa: E402
 from tests.envelope_validation import TestRunner  # noqa: E402
 from tests.real_data_validation import FloatArray  # noqa: E402
 
@@ -111,13 +115,13 @@ def race_text(diagnosis: Diagnosis) -> str:
 
 def count_right(found: Mapping[str, Diagnosis | None], names: Sequence[str]) -> int:
     """Count the race-damaged bearings whose own race is Found."""
-    return sum(gives(found[name], {"I": INNER, "O": OUTER}[name[0]], "Found") for name in names if name[0] in "IO")
+    return sum(names_race(found[name], {"I": INNER, "O": OUTER}[name[0]]) for name in names if name[0] in "IO")
 
 
 def count_wrong(found: Mapping[str, Diagnosis | None], names: Sequence[str]) -> int:
     """Count the bearings with a race Found that is not damaged, and those without a result."""
     undamaged = {"I": (OUTER,), "O": (INNER,)}
-    return sum(found[name] is None or any(gives(found[name], race, "Found")
+    return sum(found[name] is None or any(names_race(found[name], race)
                                           for race in undamaged.get(name[0], (OUTER, INNER))) for name in names)
 
 
@@ -219,8 +223,8 @@ def test_files(runner: TestRunner) -> None:
             savemat(os.path.join(folder, f"{name}.mat"), {name: record})
         judged, _ = quiet(judge_file, folder, "good")
         runner.check("inner race found by all three", isinstance(judged, Judged) and judged.rule.rpm == 1800
-                     and all(gives(d, INNER, "Found") for d in (judged.rule, judged.second_rule))
-                     and gives(judged.speed_entered, INNER, "Check"), f"{judged!r:.200}")  # it has no 1x line
+                     and all(names_race(d, INNER) for d in (judged.rule, judged.second_rule))
+                     and not names_race(judged.speed_entered, INNER), f"{judged!r:.200}")  # it has no 1x line
         runner.check("limits of both rules", isinstance(judged, Judged) and "limit 0.70" in race_text(judged.rule)
                      and "limit 0.75" in race_text(judged.second_rule))
         for name, reason in (("speeds", "more than one number"), ("dead", "constant"), ("short", "shape"),

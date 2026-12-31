@@ -23,7 +23,7 @@ sekmelerdeki gibi Plot View'da açılır ve dışa aktarılır. Örnek (sayılar
 
 | Fault | Result | Evidence |
 |---|---|---|
-| Bearing, outer race | Found | BPFO 107.3 Hz: score 1.12, limit 0.70. Also: race waviness, wear, ... |
+| Bearing, outer race | Check | BPFO 107.3 Hz: score 1.12, limit 0.70. Also: race waviness, wear, bad mounting, ball defect. Healthy bearings can show it too |
 | Bearing, inner race | No verdict | BPFI 162.1 Hz: score 0.31, limit 0.70. No defect line seen; this does not clear the bearing. Check: noise, bearing temperature, the trend against earlier recordings |
 | Bearing, ball | No verdict | 2×BSF 141.4 Hz: score 0.35. Not reliable enough to judge. Check: noise, bearing temperature, the trend against earlier recordings |
 | 1× vibration | Check | 1× 0.42 g (peak), healthy 0.18, limit 0.36. Possible causes: unbalance, looseness, misalignment, bow, rub, ... |
@@ -32,7 +32,7 @@ sekmelerdeki gibi Plot View'da açılır ve dışa aktarılır. Örnek (sayılar
 | Rub | No verdict | Line at 0.500×, 9 times its surroundings; healthy machines show it too. Check: 1× phase over time at constant speed, run-up against run-down, orbit |
 | Crack | No verdict | Check: 1× and 2× amplitude and phase over weeks at the same speed and load, run-down against an earlier run-down |
 
-Sonuçlar: `Found` (yalnız rulman), `Check` (iz var, nedeni tek değil), `No sign` (yalnız iki mertebe satırı: genlik
+Sonuçlar (`Found` üçüncü sınavdan sonra kalktı): `Check` (iz var, nedeni tek değil), `No sign` (yalnız iki mertebe satırı: genlik
 artmadı; arıza yok demek değildir), `No verdict` (karar verilemez; nedeni, arıza satırlarında neyin kontrol edileceği yazar).
 
 ## Girdiler
@@ -40,7 +40,7 @@ artmadı; arıza yok demek değildir), `No verdict` (karar verilemez; nedeni, ar
 - Bir ivme kanalı, örnekleme hızı, kırpma aralığı: öbür sekmelerdeki aynı grup.
 - Mil devri (rpm). 1× çizgisi girilen değerin ±%2'sinde aranır: çevresinin en az 5 katı ve ±0,1 mertebedeki en güçlü çizginin en
   az %5'i olmalıdır. Bulunursa mertebeler ona göre hesaplanır. Bulunamazsa girilen değer kullanılır, ama devir doğrulanmamış
-  sayılır: hiçbir satır `Found` veya `No sign` yazmaz. Kullanılan devir ekranda yazar. Devir ölçülmüşse (RPM kanalı) rulman satırları
+  sayılır: rulman satırına "speed not confirmed" eklenir, hiçbir satır `No sign` yazmaz. Kullanılan devir ekranda yazar. Devir ölçülmüşse (RPM kanalı) rulman satırları
   çizgiye bakmadan onu kullanır ve doğrulanmış sayar; mertebe satırları yine 1× çizgisini arar.
 - İsteğe bağlı rulman bilgisi: bilye sayısı, çaplar ve temas açısı. Boşsa rulman satırları `No verdict` olur.
 - İsteğe bağlı sağlam kayıtlar: aynı makine, sensör, devir, yük ve ısınma durumu (yük, genlikleri eksen kaçıklığından çok
@@ -54,7 +54,7 @@ genlikler karşılaştırılan ortak boyun, ½× bütün kaydın devrini.
 
 | Satır | Kural |
 |---|---|
-| Rulman, dış/iç bilezik | Önbeyazlatılmış sinyalin bütün bandındaki kare zarfın logaritmasının spektrumunda BPFO/BPFI'nin ilk üç katının puanı (log10 çizgi / çevre medyanı, ortalama) 0,70 sınırını geçer ve iki bilezik arasında en yükseğidir → `Found`. Üç kat aynı kayma oranında aranır; kaydın en çok ilk 10 s'si kullanılır. Sınırı geçip öbüründen düşük kalan bilezik `Check` olur; öbür bileziğin puanı hesaplanamıyorsa veya devir doğrulanmadıysa da en çok `Check`. Sınırın altında, devir doğrulanmış olsa da `No verdict`: "No defect line seen; this does not clear the bearing" ve kontrol cümlesi. Çizgiye bakılamadıysa (mil katı, fs/2 ...) nedeni ve yalnız kontrol cümlesi |
+| Rulman, dış/iç bilezik | Önbeyazlatılmış sinyalin bütün bandındaki kare zarfın logaritmasının spektrumunda BPFO/BPFI'nin ilk üç katının puanı (log10 çizgi / çevre medyanı, ortalama) 0,70 sınırını geçer → `Check`; sağlam rulman da geçebilir (üçüncü sınav). Üç kat aynı kayma oranında aranır; kaydın en çok ilk 10 s'si kullanılır. Sınırı geçip öbüründen düşük kalan bilezik `Check` olur; öbür bileziğin puanı hesaplanamıyorsa veya devir doğrulanmadıysa da en çok `Check`. Sınırın altında, devir doğrulanmış olsa da `No verdict`: "No defect line seen; this does not clear the bearing" ve kontrol cümlesi. Çizgiye bakılamadıysa (mil katı, fs/2 ...) nedeni ve yalnız kontrol cümlesi |
 | Rulman, bilye | 2×BSF puanı yalnız gösterilir, `No verdict`: CWRU'da 12 bilye arızasının hiçbiri bulunamadı, 3'ü iç bilezik gibi göründü; bilye arızası BPFO/BPFI çizgisi de verebilir (Smith ve Randall 2015). Aynı kontrol cümlesi yazar |
 | 1× titreşimi | 1× sağlam kayda göre arttı → `Check`. "Possible causes": unbalance, looseness, misalignment, bow, rub, crack, coupling fault, loose rotating part, weak foundation, load, resonance, electrical (motor or mains), nearby machine |
 | 2×-6× titreşimi | 2× arttı ya da 3×-6×'in en az ikisi arttı → `Check`. "Possible causes": misalignment, looseness, unbalance, rub, bearing defect, crack, bow, coupling fault, pipe strain or soft foot, blade pass, gear error, load, resonance, electrical (motor or mains), another shaft. `No sign` yanında "Misalignment may raise only 1×, or show in the axial direction" yazar |
@@ -647,6 +647,33 @@ olabileceği anlamına gelir (%95 güven).
 sayı bir rulmanın birkaç kaydında tekrarlanıyor (rulman 1'in üç kaydında 1819), yani her kayıtta yeniden ölçülmemiş olabilir. `O_7_2`'de 2190 yazıyor, aynı rulmanın öbür
 kayıtlarında 1880, anma devri 1750. Ölçütler ve "ölçülmüş devir" kararı değişmedi. Aynı sayının "girilmiş devir" sayıldığı sonuç da yalnız rapor olarak yazılır.
 Test: `tests/diagnosis_third_exam.py`.
+
+### Üçüncü sınavın sonucu (2026-12-30, bir kez koşturuldu, commit `69cb0fa`)
+
+| Ölçüt | Sınır | Sonuç | |
+|---|---|---|---|
+| 20. Sağlam rulmanda bir bilezik `Found` | ≤ 1 / 20 | **8 / 20** | **tutmadı** |
+| 21. İlerlemiş arızada doğru bilezik | ≥ 5 / 10 | 8 / 10 | sayıca tuttu, aşağıya bakın |
+| 22. Aynı 10 rulmanda yanlış bilezik | ≤ 1 / 10 | 1 / 10 | tuttu |
+| 23. Bilye ve kafes arızasında bir bilezik | ≤ 2 / 10 | 0 / 10 | tuttu |
+| 21. İkinci kuraldan az değil | ≥ 8 | 8 | tuttu |
+
+24, yalnız rapor. Başlangıç kayıtları: doğru 7 / 10, yanlış 0 / 10. İkinci kural: sağlamda 6 / 20, öbürleri aynı. Devir "girilmiş" sayılırsa: sağlamda 8 / 20, doğru
+2 / 10, yanlış 2 / 10.
+
+**Uygulanan sonuç.** Önceden yazıldığı gibi bilezik satırları artık `Found` demez, en çok `Check` der; kanıt cümlesine "Healthy bearings can show it too" eklendi.
+Eski sınavların testleri aynı koşulu `names_race` ile saymayı sürdürür, eşikleri değişmedi.
+
+**Sınavdan sonra bakılanlar** (ölçütü değiştirmez):
+
+- **Devir sütunu yanlış.** Titreşimdeki 1× çizgisi kayıtların çoğunda 1768-1785 rpm; sütunda 1700-2190 yazıyor. `O_7` ve `O_8` bu yüzden aranan yerde değildi.
+- **21'deki 5 iç bilezik kanıt sayılmaz.** Bulunan çizgiler milin tam 5, 10 ve 15 katında (BPFI 4,95×). Kural mil katlarını dışarıda bırakır, ama devir %1 yanlış olunca
+  bırakamadı. Kesin sayılabilecek olanlar 3 dış bilezik (`O_6`, `O_9`, `O_10`; puan 1,9-2,0).
+- **Sağlam rulmanlardaki çizgiler gerçek bilezik çizgisi.** Dış ≈ 3,09× ve iç ≈ 4,91×; toplamları 8, bilye sayısı. Sağlamda puan 1,11'e çıkıyor, `I_2_2`'de arıza 0,84.
+  Yani sorun sınırın yeri değil: bilezik çizgisinin varlığı tek başına arıza demek değildir. Aynı makinenin sağlam kaydıyla karşılaştırma gerekir.
+- Çizgiler hesaplanan yerin %2,05 üstüne kadar çıkıyor (`O_6_2`); kayma payı %1,5.
+
+Bu kayıtlar artık görülmüş veridir; yeni bir kural için sınav olamaz.
 
 ## Adımlar
 

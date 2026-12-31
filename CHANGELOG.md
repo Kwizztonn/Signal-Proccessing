@@ -2,6 +2,13 @@
 
 ## 2026-12-30
 
+- Diagnosis: the third exam (UORED-VAFCLS, 20 bearings) was run once. 8 of 20 healthy bearings passed the limit, at most 1 was allowed, so the
+  bearing rows write Check instead of "Found", as decided beforehand, and say "Healthy bearings can show it too". The damaged race came out in 8 of
+  10, but five of these lines lie on 5x the shaft speed because the speeds in the files are wrong. New: `tests/diagnosis_third_exam.py`, source
+  `Sehri2023`. The older exams count the same condition with `names_race`; no pass mark was changed.
+- Two reviews by third parties (versions 6a2b001 and 69cb0fa) and a package of sources: findings checked in `docs/specs/external-review.md`, the
+  confirmed ones listed as phase 2b of the roadmap (R1-R14). No code was changed for them yet.
+
 - Diagnosis: the missed Torino criterion (10 of 24, 12 required) was traced and stays a known miss; the rule and its limit are unchanged. Ten of the
   14 missed signals ran without load and show no fault line, two are smeared by a 0.2 % speed drift, two lie 1.9 % off the calculated frequency.
   Three corrections were tried against marks written beforehand and each missed one of them; the last one reached 12 of 24 but lost 1 of the 291

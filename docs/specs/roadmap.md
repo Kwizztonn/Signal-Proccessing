@@ -1,6 +1,6 @@
 # Yol haritası
 
-29 Aralık 2026, incelenen commit `87af195`. Durum: **onay bekliyor.** Her fazın sonunda sonuçlar gösterilir, onay alınmadan
+29 Aralık 2026, incelenen commit `87af195`. Durum (31 Aralık): Faz 1 ve 2 bitti; Faz 2b ve Faz 3 onay bekliyor. Her fazın sonunda sonuçlar gösterilir, onay alınmadan
 sonraki faza geçilmez. Geçme ölçütleri işe başlamadan yazıldı. Her hata düzeltmesi önce onu yakalayan bir testle başlar.
 Görünüm yalnız onaylanan yerde değişir (`tests/ui_snapshot.py` farkı başka yerde 0).
 
@@ -66,12 +66,34 @@ Bitti sayılması için:
 
 Bitti sayılması için: art arda 20 waterfall (30 s, 51,2 kHz) sonunda bellek, ilk çizimden sonrakinin 1,5 katını geçmez; otomatik kontrol yeşil.
 
+## Faz 2b. Ölçüm zinciri (dış incelemeden, onay bekliyor)
+
+Kaynak: `docs/specs/external-review.md`. Hepsi bende de aynı sayılarla tekrarlandı. Yeni özellik yok.
+
+- [ ] R1. Devir kaydındaki uzun boşluk sessizce dolduruluyor (kritik)
+- [ ] R2. "Trim only" yolunda sıfır ve eksi devir geçiyor (önemli)
+- [ ] R3. TDMS'in mutlak başlangıç zamanı (`wf_start_time`) okunmuyor (önemli)
+- [ ] R4. Mertebe izinin birimi PSD ve ASD'de yanlış yazıyor (önemli)
+- [ ] R5. Mertebe süzgeci, kaydın bir bölümünde Nyquist'i aşan mertebeyi de döndürüyor (önemli)
+- [ ] R6. CSV: g ve m/s² sütunları aynı ada düşünce hata; baştaki ve sondaki bozuk hücre ile boş satır sessizce atılıyor (önemli)
+- [ ] R7. Kırpılmış TDMS eski `wf_samples` ve `original_crop_start_s` değerlerini taşıyor (küçük)
+- [ ] R8. RMS seçiliyken 0 Hz ve Nyquist çizgileri √2'ye bölünüyor (küçük)
+- [ ] R9. Zarf bandının Nyquist'te kesilen üst ucu istenen değerle yazılıyor (küçük)
+- [ ] R10. Zarf ve kurtogram dışa aktarması ekrandaki yakınlaştırmayı taşımıyor (küçük)
+- [ ] R11. Hız modunda mil 600 rpm'in altındaysa 10 Hz süzgeci 1×'i bastırıyor, uyarı yok (önemli)
+- [ ] R12. UNV ya da CSV'den kırpılan TDMS'e birim yazılmıyor (küçük)
+- [ ] R13. Dosya açılırken ilerleme çubuğu erken kayboluyor (küçük)
+- [ ] R14. 1× çizgisinin komşusu tam 0 ise frekans NaN çıkıyor (küçük)
+
 ## Faz 3. Teşhis sekmesi
 
 - [ ] 4. Teşhis tablosu iki kat titreşimde sessiz kalabiliyor (kritik)
 - [ ] "Toplam titreşim (RMS)" satırı: sınır aşılınca "Kontrol et" der, arıza adı vermez.
 - [ ] Teşhis tablosu arayüzde (`docs/specs/diagnosis-plan.md`, Task 4 ve 5).
-- [ ] UORED-VAFCLS sınavı, bir kez (Task 10 ve 11; ölçütler planda).
+- [x] UORED-VAFCLS sınavı, bir kez. Sağlam 20 rulmanın 8'inde yanlış alarm: bilezik satırları artık `Found` demez, en çok `Check` (`diagnosis.md`).
+- [ ] Ölçülen devir ile bulunan 1× çizgisi ayrı yazılır, uyuşmazlarsa uyarılır; 3×-6×'te tek başına yükselen mertebe de görünür.
+- [ ] Rulman puanı, aynı makinenin sağlam kaydındaki puanla yan yana gösterilir.
+- [ ] Sabit sinyal denetimi bütün kayda bakar: 10 s'den sonra susan sensör bugün yakalanmıyor.
 
 Dayanak: Zenodo 14388093'te toplam titreşimi sağlamın en az 2 katı olan 285 arızalı sinyalin 187'sinde tablo uyarmıyor; sağlam
 kontrol sinyallerinde 2 kat artış 192'de 0. Tek düzenek ve görülmüş veri: satır, başka düzeneklerin sağlam kayıtlarında yanlış
@@ -79,11 +101,11 @@ alarm yönünden de sınanır.
 
 Torino ölçütü (24'te 10, hedef 12): üç düzeltme denendi, üçü de önceden yazılan koşullardan kaldı (`diagnosis.md`, 2026-12-30); kural değişmedi.
 
-Önce gereken: UORED'in 60 `.mat` dosyası; mümkünse kendi makinelerimizden en az iki farklı günde alınmış en az 5 sağlam kayıt.
+Önce gereken: mümkünse kendi makinelerimizden en az iki farklı günde alınmış en az 5 sağlam kayıt.
 
 ## Faz 4. Faz araçları
 
-- [ ] Bode, polar, yörünge, 1× faz izi, yavaş dönüş (runout) düzeltmesi. İlk sınama RK-4 kitinin keyphasor'lu kaydıyla.
+- [ ] Bode, polar, yörünge, 1× faz izi, yavaş dönüş (runout) düzeltmesi. İlk sınama RK-4 kitinin keyphasor'lu kaydıyla; yazarın 1× eğrisi referans (`external-review.md`).
 - [ ] Eğrileri CSV olarak kaydetme, iki kalkışı üst üste çizme.
 - [ ] 26. Sabit bir çizginin kesişmesi rezonans gibi görünüyor (önemli)
 - [ ] 40. Gizli Order Waterfall bozuk (küçük)
@@ -97,6 +119,7 @@ Ekran tasarımı için önce kısa röportaj yapılır. Geçme ölçütleri o be
 - [ ] 42. PyQt6 lisansı ve üçüncü taraf bildirimi eksik (önemli)
 - [ ] 43. Ana dosya 9.926 satır; 40 fonksiyon aşırı karmaşık (önemli)
 - [ ] Kritik fonksiyon listesi, `mypy --strict`, `lint-imports`.
+- [ ] `.gitattributes`, `LICENSE`, README; testlerin Windows'ta ve çekme isteklerinde de koşması.
 
 ## Şimdilik yapılmayacaklar
 

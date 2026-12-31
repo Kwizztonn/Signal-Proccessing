@@ -231,6 +231,17 @@ def evidence(diagnosis: Diagnosis, fault: str) -> str:
     return {f.fault: f.evidence for f in diagnosis.findings}[fault]
 
 
+def names_race(diagnosis: Diagnosis | None, race: str) -> bool:
+    """
+    Tell whether ``race`` is above the limit and the higher of the two, both judged, at a confirmed speed.
+
+    The rules called this "Found" until the third exam; the exams still count it.
+    """
+    if diagnosis is None or results(diagnosis, (race,)) != ["Check"]:
+        return False
+    return not any(text in evidence(diagnosis, race) for text in ("(higher score)", "cannot be judged", UNCONFIRMED))
+
+
 def check_error(runner: TestRunner, name: str, words: str, call: Callable[[], object]) -> None:
     """Check that ``call`` raises a ValueError whose message contains ``words``."""
     try:
@@ -463,9 +474,9 @@ def test_unconfirmed_speed(runner: TestRunner) -> None:
 def test_measured_speed(runner: TestRunner) -> None:
     print("\nSpeed measured by a sensor")
     entered = "no clear 1× line within 2 % of 1800 rpm; the entered speed is used"
-    others = "Also: race waviness, wear, bad mounting, ball defect"
+    others = "Also: race waviness, wear, bad mounting, ball defect. Healthy bearings can show it too"
     for depth, measured, expected, ending in ((0.2, False, "Check", f"{others}. {UNCONFIRMED}"),
-                                              (0.2, True, "Found", others),
+                                              (0.2, True, "Check", others),
                                               (0.0, False, "No verdict", f"{UNSEEN}. {UNCONFIRMED}"),
                                               (0.0, True, "No verdict", UNSEEN)):
         d = diagnose(modulated(depth, 0.0, shaft=0.0), 12000.0, 1800.0, bearing=BALLS_9, rpm_measured=measured)
@@ -478,7 +489,7 @@ def test_measured_speed(runner: TestRunner) -> None:
     x = modulated(0.2, 0.0) + 3.0 * np.cos(2 * np.pi * 30.3 * np.arange(120000) / 12000.0)
     d = diagnose(x, 12000.0, 1800.0, bearing=BALLS_9, rpm_measured=True)
     # 0.5 rpm is 0.08 fs/N, far above the error of the interpolation; 1 %: the Hann loss and the noise.
-    runner.check("stronger line 1 % beside the measured speed", results(d, RACES)[0] == "Found"
+    runner.check("stronger line 1 % beside the measured speed", names_race(d, RACES[0])
                  and evidence(d, RACES[0]).startswith("BPFO 107.5 Hz") and abs(d.rpm - 1818.0) < 0.5
                  and abs(d.amplitudes[0] / 3.0 - 1) < 0.011, f"{evidence(d, RACES[0])}; {d.rpm:.1f} rpm")
     # Seen from 30.3 Hz a BPFO of 4.12 x 30 Hz would reach into the range of 4x; at the same speed it does not.
@@ -526,7 +537,7 @@ def test_speed_of_each_part(runner: TestRunner) -> None:
     lines = sum(0.2 * np.cos(2 * np.pi * k * 0.988 * race_rates(BALLS_9)[0] * phase) for k in (1, 2, 3))
     x = np.cos(2 * np.pi * phase) + (1 + lines) * noise[:phase.size]
     d = diagnose(x, fs, 1800.0, bearing=BALLS_9)
-    runner.check("outer race defect, speed change after 10 s", results(d, RACES)[0] == "Found"
+    runner.check("outer race defect, speed change after 10 s", names_race(d, RACES[0])
                  and evidence(d, RACES[0]).startswith("BPFO 107.5 Hz"), evidence(d, RACES[0]))
 
 
@@ -707,12 +718,14 @@ def test_healthy_records_differ(runner: TestRunner) -> None:
 
 def test_races(runner: TestRunner) -> None:
     print("\nBearing rows on synthetic signals")
-    cases = [((0.2, 0.1), [{"Found"}, {"Check"}]), ((0.1, 0.2), [{"Check"}, {"Found"}]),
-             ((0.2, 0.0), [{"Found"}, {"Check", "No verdict"}]), ((0.0, 0.0), [{"No verdict"}, {"No verdict"}])]
-    for depths, expected in cases:
+    check, none = {"Check"}, {"No verdict"}
+    cases = [((0.2, 0.1), [check, check], [True, False]), ((0.1, 0.2), [check, check], [False, True]),
+             ((0.2, 0.0), [check, check | none], [True, False]), ((0.0, 0.0), [none, none], [False, False])]
+    for depths, expected, higher in cases:
         d = diagnose(modulated(*depths), 12000.0, 1800.0, bearing=BALLS_9)
         rows = results(d, (*RACES, "Bearing, ball"))
-        runner.check(f"depths {depths}", all(r in e for r, e in zip(rows, [*expected, {"No verdict"}])),
+        runner.check(f"depths {depths}", all(r in e for r, e in zip(rows, [*expected, none]))
+                     and [names_race(d, race) for race in RACES] == higher,
                      f"{rows}; {evidence(d, RACES[0])}")
     ball = {"n_balls": 8, "d_ball": 9.448, "d_pitch": 40.0, "contact_angle": 0.0}  # 2xBSF 4.00x
     for name, bearing, faults in (("races", ON_HARMONICS, RACES), ("ball", ball, ("Bearing, ball",))):
@@ -737,18 +750,19 @@ def test_races(runner: TestRunner) -> None:
         noise, impact = np.random.default_rng(seed).standard_normal(phase.size), np.exp(-600.0 * since)
         for rows, x in ((single, impact * np.sin(2 * np.pi * 2000.0 * since) + 0.05 * noise),
                         (burst, (0.1 + impact) * noise)):
-            rows += results(diagnose(x + np.cos(2 * np.pi * phase), 6000.0, 1001.41, bearing=B6309), RACES)
-    runner.check("healthy 6309 with one impact per turn, 30 s", "Found" not in single, f"{single}")
-    runner.check("healthy 6309 with a burst of noise in every turn, 30 s", "Found" not in burst, f"{burst}")
+            d = diagnose(x + np.cos(2 * np.pi * phase), 6000.0, 1001.41, bearing=B6309)
+            rows += [names_race(d, race) for race in RACES]
+    runner.check("healthy 6309 with one impact per turn, 30 s", not any(single), f"{single}")
+    runner.check("healthy 6309 with a burst of noise in every turn, 30 s", not any(burst), f"{burst}")
 
     # BPFI - 0.5 % is exactly ``order`` x: the lines of the inner race cannot be told from shaft harmonics.
-    for depths, balls, order, expected in (((0.1, 0.2), 7, 5, "Check"), ((0.2, 0.1), 11, 7, "Found")):
+    for depths, balls, order, lower in (((0.1, 0.2), 7, 5, True), ((0.2, 0.1), 11, 7, False)):
         hidden = {"n_balls": balls, "d_ball": 40.0 * (order / (balls / 2 * 0.995) - 1), "d_pitch": 40.0,
                   "contact_angle": 0.0}
         d = diagnose(modulated(*depths, bearing=hidden), 12000.0, 1800.0, bearing=hidden)
-        runner.check(f"hidden inner race, depths {depths}", results(d, RACES) == [expected, "No verdict"]
+        runner.check(f"hidden inner race, depths {depths}", results(d, RACES) == ["Check", "No verdict"]
                      and evidence(d, RACES[1]).endswith(f"{HIDDEN}. {BEARING_CHECK}")
-                     and ("inner race defect (higher score)" in evidence(d, RACES[0])) == (expected == "Check"),
+                     and ("inner race defect (higher score)" in evidence(d, RACES[0])) == lower,
                      f"{evidence(d, RACES[0])}; {evidence(d, RACES[1])}")
 
 
@@ -780,17 +794,17 @@ def test_noise_free(runner: TestRunner) -> None:
 
 def test_race_rules(runner: TestRunner) -> None:
     print("\nBearing rows from given scores")
-    others = "race waviness, wear, bad mounting, ball defect"
+    others = "race waviness, wear, bad mounting, ball defect. Healthy bearings can show it too"
     unreliable = f"Not reliable enough to judge. {BEARING_CHECK}"
     ball = f"2×BSF 141.4 Hz: score 0.35. {unreliable}"
     off, hidden = "a multiple lies on a shaft harmonic", f"{HIDDEN}. {BEARING_CHECK}"
     cases = [  # scores of outer race, inner race and ball; expected results and texts
-        ((2.28, ""), (0.31, ""), (0.35, ""), "Found", f"score 2.28, limit 0.70. Also: {others}",
+        ((2.28, ""), (0.31, ""), (0.35, ""), "Check", f"score 2.28, limit 0.70. Also: {others}",
          "No verdict", f"score 0.31, limit 0.70. {UNSEEN}", ball),
         ((0.90, ""), (1.20, ""), (0.35, ""), "Check",
          f"score 0.90, limit 0.70. Also: inner race defect (higher score), {others}",
-         "Found", f"score 1.20, limit 0.70. Also: {others}", ball),
-        ((1.20, ""), (0.90, ""), (None, off), "Found", f"score 1.20, limit 0.70. Also: {others}", "Check",
+         "Check", f"score 1.20, limit 0.70. Also: {others}", ball),
+        ((1.20, ""), (0.90, ""), (None, off), "Check", f"score 1.20, limit 0.70. Also: {others}", "Check",
          f"score 0.90, limit 0.70. Also: outer race defect (higher score), {others}",
          f"2×BSF 141.4 Hz: {off}. {unreliable}"),
         ((None, NO_DATA), (1.20, ""), (0.35, ""), "No verdict", f"{NO_DATA}. {BEARING_CHECK}", "Check",
@@ -799,7 +813,7 @@ def test_race_rules(runner: TestRunner) -> None:
          f"score 1.00, limit 0.70. Also: inner race defect (higher score), {others}", "No verdict", hidden, ball),
         ((1.20, HIDDEN), (1.00, ""), (0.35, ""), "No verdict", hidden, "Check",
          f"score 1.00, limit 0.70. Also: outer race defect (higher score), {others}", ball),
-        ((1.00, ""), (0.90, HIDDEN), (1.10, HIDDEN), "Found", f"score 1.00, limit 0.70. Also: {others}",
+        ((1.00, ""), (0.90, HIDDEN), (1.10, HIDDEN), "Check", f"score 1.00, limit 0.70. Also: {others}",
          "No verdict", hidden, f"2×BSF 141.4 Hz: {HIDDEN}. {unreliable}"),
         ((0.70, ""), (0.10, ""), (0.35, ""), "No verdict", f"score 0.70, limit 0.70. {UNSEEN}",
          "No verdict", f"score 0.10, limit 0.70. {UNSEEN}", ball),
@@ -950,8 +964,9 @@ def test_scaling(runner: TestRunner) -> None:
             if d.raised != reference.raised or [f.result for f in d.findings] != [f.result for f in reference.findings]:
                 wrong.append(seed)
     runner.check("results do not depend on the unit", not wrong, f"different for seeds {wrong}")
-    races = [results(diagnose(modulated(0.2, 0.1) * c, 12000.0, 1800.0, bearing=BALLS_9), RACES) for c in (1e-3, 1e3)]
-    runner.check("a found race does not depend on the unit", races == [["Found", "Check"]] * 2, f"{races}")
+    races = [[names_race(diagnose(modulated(0.2, 0.1) * c, 12000.0, 1800.0, bearing=BALLS_9), race) for race in RACES]
+             for c in (1e-3, 1e3)]
+    runner.check("the race with the higher score does not depend on the unit", races == [[True, False]] * 2, f"{races}")
 
 
 def main(argv: list[str] | None = None) -> int:

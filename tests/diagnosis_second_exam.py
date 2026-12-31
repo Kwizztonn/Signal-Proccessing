@@ -24,6 +24,8 @@ DATA (keys of docs/references.bib; raw files are never committed)
 
 HOW THE RESULTS ARE COUNTED
 ---------------------------
+- A race "Found" is one that ``names_race`` in diagnosis_validation.py accepts; the rules write Check there since the third
+  exam.
 - A record that cannot be read or is refused by the rules has no result.  It is printed and counts against every
   criterion: as a false alarm (14, 19), as not found (15, 17, 18) and as the wrong race Found (16).
 - An archive that is missing or that tar cannot unpack says nothing about the rules: the data set is NOT RUN.  All
@@ -69,9 +71,8 @@ from dsp_core.diagnostic_rules import (_ORDER_ROWS, Diagnosis, Finding, _checked
                                        _measure_healthy, _order_finding, diagnose)
 from dsp_core.order_lines import ORDERS, Line, amplitude_spectrum, shaft_line  # noqa: E402
 from tests.diagnosis_real_data_validation import (INNER, MAFAULDA_FS_HZ, MAFAULDA_HZ, ORDER_ROWS, OUTER,  # noqa: E402
-                                                  NotRun, gives, majority, run_suite, tachometer_hz,
-                                                  test_exit_code)
-from tests.diagnosis_validation import BASE, machine, race_rates, raised  # noqa: E402
+                                                  NotRun, majority, run_suite, tachometer_hz, test_exit_code)
+from tests.diagnosis_validation import BASE, machine, names_race, race_rates, raised  # noqa: E402
 from tests.envelope_validation import TestRunner  # noqa: E402
 from tests.real_data_validation import FloatArray, fetch_file  # noqa: E402
 
@@ -170,7 +171,7 @@ def judge_archive(path: str) -> list[Diagnosis | None]:
 
 def bearing_line(code: str, records: Sequence[Diagnosis | None]) -> str:
     """Return the counts of one bearing: records judged and with each race Found, also by operating condition."""
-    outer, inner = ([gives(d, race, "Found") for d in records] for race in (OUTER, INNER))
+    outer, inner = ([names_race(d, race) for d in records] for race in (OUTER, INNER))
     conditions = ", ".join(f"{condition} {sum(outer[i:i + PADERBORN_REPEATS])}/{sum(inner[i:i + PADERBORN_REPEATS])}"
                            for condition, i in zip(PADERBORN_CONDITIONS, range(0, len(records), PADERBORN_REPEATS)))
     with_line = [sum(found and d.speed_found for found, d in zip(race, records)) for race in (outer, inner)]
@@ -185,7 +186,7 @@ def count_paderborn(runner: TestRunner, found: Mapping[str, Sequence[Diagnosis |
     right, wrong, damaged = [], [], []
     for code, records in found.items():
         truth = PADERBORN[code][0]
-        outer, inner = ([gives(d, race, "Found") for d in records] for race in (OUTER, INNER))
+        outer, inner = ([names_race(d, race) for d in records] for race in (OUTER, INNER))
         if truth == "healthy":
             false += [d is None or o or i for d, o, i in zip(records, outer, inner)]
         else:
@@ -375,8 +376,9 @@ def quiet(function: Callable[..., object], *args: object) -> tuple[object, str]:
 
 
 def made_race(outer: str = "No verdict", inner: str = "No verdict", speed_found: bool = True) -> Diagnosis:
-    """Return a diagnosis that holds only the two races."""
-    return Diagnosis((Finding(OUTER, outer, ""), Finding(INNER, inner, "")), 1500.0, speed_found, (), (), None, ())
+    """Return a diagnosis that holds only the two races; "Found" is the one with the higher score (``names_race``)."""
+    rows = {"Found": ("Check", ""), "Check": ("Check", "Also: the other defect (higher score)"), "No verdict": ("No verdict", "")}
+    return Diagnosis((Finding(OUTER, *rows[outer]), Finding(INNER, *rows[inner])), 1500.0, speed_found, (), (), None, ())
 
 
 def test_paderborn_counts(runner: TestRunner) -> None:
@@ -485,7 +487,7 @@ def test_made_archive(runner: TestRunner) -> None:
                      and re.search(r"KX01\.rar: .*tar: ", str(result)) is not None, f"{result}".replace(folder, ""))
     if isinstance(records, NotRun):
         return
-    found = {i: (gives(d, OUTER, "Found"), gives(d, INNER, "Found")) for i, d in enumerate(records) if d}
+    found = {i: (names_race(d, OUTER), names_race(d, INNER)) for i, d in enumerate(records) if d}
     runner.check("archive: the good records, each at its place", len(records) == 80
                  and found == {0: (True, False), 1: (False, True), 39: (True, False)}, f"{found}")
     runner.check("archive: speed from the file, not from a 1× line", not any(d.speed_found for d in records if d)

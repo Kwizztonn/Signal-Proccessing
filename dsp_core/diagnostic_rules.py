@@ -4,8 +4,8 @@ Diagnosis rules: which signs of a fault one vibration record of a rotating machi
 Backend only: no Qt, no file reading and no application state.  Units: frequencies in Hz, given and reported shaft
 speed in rpm, orders as multiples of the shaft speed; amplitudes are peak values in the unit of the signal.
 
-"Found" is given only for bearing races, "No sign" only for shaft orders; the other rows say what to check.  The rows
-of the shaft orders name the sign, not the fault, and list its possible causes: one sensor cannot tell them apart.
+No row says that a fault was found: 8 of 20 healthy bearings of [Sehri2023] passed the limit of the races.  "No sign" is
+given only for shaft orders; their rows name the sign and list its possible causes, one sensor cannot tell them apart.
 An order that cannot be judged counts as possibly raised.  The rules and their measurements: docs/specs/diagnosis.md.
 
 References (keys of docs/references.bib)
@@ -43,13 +43,14 @@ MAX_SAMPLES = 2**23  # samples, 168 s at 50 kHz: the spectrum of the padded sign
 
 _UNCONFIRMED = "No clear 1× line: speed not confirmed"
 _CHECK_BEARING = "Check: noise, bearing temperature, the trend against earlier recordings"
-_RACE_ALSO = "race waviness, wear, bad mounting, ball defect"  # [Matsushita2019] pp. 103, 113, [SmithRandall2015]
+# [Matsushita2019] pp. 103, 113, [SmithRandall2015]; healthy: [Sehri2023]
+_RACE_ALSO = "race waviness, wear, bad mounting, ball defect. Healthy bearings can show it too"
 _Array = NDArray[np.float64]
 
 
 @dataclass(frozen=True)
 class Finding:
-    """One row of the table; ``result`` is "Found" (races), "Check", "No sign" (shaft orders) or "No verdict"."""
+    """One row of the table; ``result`` is "Check", "No sign" (shaft orders only) or "No verdict"."""
 
     fault: str
     result: str
@@ -255,10 +256,9 @@ def _race_finding(race: str, own: tuple[str, float | None, str], other_race: str
         result, ending = "No verdict", [_CHECK_BEARING]
     elif score <= BEARING_LIMIT:
         result, ending = "No verdict", ["No defect line seen; this does not clear the bearing", _CHECK_BEARING]
-    elif other_score is None:
-        result, ending = "Check", [f"Also: {_RACE_ALSO}", f"The {other_race} cannot be judged"]
-    elif score > other_score:
-        result, ending = "Found" if speed_confirmed else "Check", [f"Also: {_RACE_ALSO}"]
+    elif other_score is None or score > other_score:
+        unknown = [f"The {other_race} cannot be judged"] if other_score is None else []
+        result, ending = "Check", [f"Also: {_RACE_ALSO}", *unknown]
     else:
         result, ending = "Check", [f"Also: {other_race} defect (higher score), {_RACE_ALSO}"]
     if not speed_confirmed:

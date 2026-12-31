@@ -377,15 +377,18 @@ def test_speed_gaps(runner: TestRunner, gui: gui_tests.GuiSession):
     acc = np.sin(2 * np.pi * 1000.0 * t)
     true = 30000.0 + 10000.0 * t  # 35000 rpm at 0.5 s, 55000 rpm at 2.5 s
     whole = np.sort(waterfall(gui, acc, true, fs, fs, nfft=4096)["frame_rpms"])
+    # Frames of 4096 samples begin every 2048 samples; the speed rises, so the sorted frames are in the order of time.
+    known = ~((t > 0.5) & (t < 2.5))
+    measured = whole[[known[start:start + 4096].all() for start in range(0, t.size - 4095, 2048)]]
     for mode in (RPM_TO_ACC, ACC_TO_RPM, TRIM):
         for label, hole in (("NaN", np.nan), ("0 rpm", 0.0), ("-1000 rpm", -1000.0)):
             st = waterfall(gui, acc, np.where((t > 0.5) & (t < 2.5), hole, true), fs, fs, nfft=4096, mode=mode)
-            rpms = np.asarray(st["frame_rpms"])
-            made_up = np.count_nonzero((rpms > 35000.0) & (rpms < 55000.0))
-            runner.check(f"2 s without speed ({label}), {mode}: no frame at a speed that was not measured",
-                         made_up == 0 and rpms.size >= 2, f"{made_up} of {rpms.size} frames")
+            rpms = np.sort(st["frame_rpms"])
+            # 1 rpm: as for the short gap below.
+            runner.check(f"2 s without speed ({label}), {mode}: only frames whose speed was measured from end to end are shown",
+                         rpms.size == measured.size and np.max(np.abs(rpms - measured)) < 1.0, f"{rpms} rpm, expected {measured}")
             runner.check(f"2 s without speed ({label}), {mode}: the title says where",
-                         "the RPM record has no valid speed between 0.50 and 2.50 s: the frames inside are left out" in st["title"],
+                         "the RPM record has no valid speed between 0.50 and 2.50 s: the frames that reach into it are left out" in st["title"],
                          st["title"][-140:])
         st = waterfall(gui, acc, np.where((t > 1.0) & (t < 1.1), np.nan, true), fs, fs, nfft=4096, mode=mode)
         rpms = np.sort(st["frame_rpms"])
@@ -393,9 +396,9 @@ def test_speed_gaps(runner: TestRunner, gui: gui_tests.GuiSession):
         runner.check(f"A gap shorter than a frame is bridged without a word, {mode}",
                      "WARNING" not in st["title"] and rpms.size == whole.size and np.max(np.abs(rpms - whole)) < 1.0,
                      f"{rpms.size} of {whole.size} frames, {st['title'][-60:]}")
-    st = waterfall(gui, acc, np.where((t > 0.5) & (t < 2.5), np.nan, true), fs, fs, nfft=4096, crop=(0.25, 3.0))
-    runner.check("With a time window the gap is named in the time of the record", "between 0.50 and 2.50 s" in st["title"], st["title"][-140:])
-    st = waterfall(gui, acc, np.where((t > 0.3) & (t < 0.9), np.nan, np.where(t > 1.5, np.nan, true)), fs, fs, nfft=4096)
+    st = waterfall(gui, acc, np.where((t > 0.75) & (t < 2.0), np.nan, true), fs, fs, nfft=4096, crop=(0.25, 3.0))
+    runner.check("With a time window the gap is named in the time of the record", "between 0.75 and 2.00 s" in st["title"], st["title"][-140:])
+    st = waterfall(gui, acc, np.where((t > 0.3) & (t < 0.9), np.nan, np.where(t > 2.0, np.nan, true)), fs, fs, nfft=4096)
     runner.check("A gap up to the end of the record is not a gap inside it", "between 0.30 and 0.90 s:" in st["title"], st["title"][-140:])
     st = waterfall(gui, acc, np.where(((t > 0.3) & (t < 0.9)) | ((t > 1.5) & (t < 2.2)), np.nan, true), fs, fs, nfft=4096)
     runner.check("Two gaps are counted", "between 0.30 and 0.90 s and in 1 more:" in st["title"], st["title"][-140:])

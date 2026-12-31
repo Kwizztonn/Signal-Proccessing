@@ -4826,7 +4826,8 @@ class PlotWorker(QObject):
         else:
             frame_rpms = np.nanmedian(rpm_segs, axis=1)
 
-        m = np.isfinite(frame_rpms)
+        # A frame is shown at one speed: that speed must have been measured over the whole frame.
+        m = np.isfinite(frame_rpms) & np.isfinite(rpm_segs).all(axis=1)
         spectra = spectra_per_frame[m]
         frame_rpms = frame_rpms[m]
         if frame_rpms.size < 2:
@@ -5268,7 +5269,7 @@ class PlotWorker(QObject):
         if acc.size == 0 or rpm.size == 0:
             raise RuntimeError("Acceleration or RPM signal is empty after preprocessing.")
 
-        # A speed that was not measured for longer than one FFT frame is not made up: the frames inside it carry none.
+        # A speed that was not measured for longer than one FFT frame is not made up: the frames that reach into it carry none.
         rpm_to_acc = resample_mode not in ("Trim only (same fs)", "Resample Acc -> RPM timebase")
         frame = int(self.cfg["nfft"]) * fs_rpm / (fs_acc if rpm_to_acc else fs_rpm)
         gaps = runs_longer_than(~np.isfinite(rpm) | (rpm <= 0.0), max(1, int(frame)))  # one sample: like a removed outlier
@@ -5280,7 +5281,7 @@ class PlotWorker(QObject):
             start = float(self.cfg["t0"]) if self.cfg["crop"] else 0.0
             more = f" and in {len(inside) - 1} more" if len(inside) > 1 else ""
             self.warnings.append(f"the RPM record has no valid speed between {start + (inside[0][0] - 1) / fs_rpm:.2f} and "
-                                 f"{start + inside[0][1] / fs_rpm:.2f} s{more}: the frames inside are left out")
+                                 f"{start + inside[0][1] / fs_rpm:.2f} s{more}: the frames that reach into it are left out")
 
         if resample_mode == "Trim only (same fs)":
             tol = max(1e-12, 1e-9 * max(fs_acc, fs_rpm))
@@ -8160,7 +8161,7 @@ on top of the result.</p>
   <li><b>Large Num Buffers</b> smooths neighboring frames and may hide sharp spectral peaks — use sparingly.</li>
   <li><b>STFT vs Waterfall:</b> STFT is Frequency vs Time; Waterfall is Frequency vs RPM and appears only in the dedicated Waterfall View tab.</li>
   <li><b>Too much overlap</b> (e.g. 95 %) creates very many frames but does not improve frequency resolution.</li>
-  <li><b>RPM = 0 or NaN in data</b>: a gap shorter than one FFT frame is filled in from the neighboring speeds. In a longer gap nobody measured the speed, so its frames are left out and the plot title says where. The parts before the first and after the last valid speed are left out as well.</li>
+  <li><b>RPM = 0 or NaN in data</b>: a gap shorter than one FFT frame is filled in from the neighboring speeds. In a longer gap nobody measured the speed, so the frames that reach into it are left out and the plot title says where. The parts before the first and after the last valid speed are left out as well.</li>
   <li><b>RPM spikes</b> are removed automatically before the analysis and filled in from the neighboring speeds. If an order line still jumps, check the speed channel.</li>
   <li><b>1X</b> typically relates to shaft rotational fundamental. In a waterfall it appears as a slanted line, f = RPM / 60.</li>
   <li><b>2X</b> may indicate misalignment, looseness, or harmonic distortion — interpret in machine context.</li>

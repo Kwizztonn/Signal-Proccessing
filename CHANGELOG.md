@@ -3,7 +3,7 @@
 ## 2026-12-31
 
 - Waterfall, phase 2b of the roadmap (findings of two outside reviews), speed chain:
-  - R1: a gap in the speed record longer than one FFT frame is no longer bridged. Its frames are left out and the title names the gap. Order
+  - R1: a gap in the speed record longer than one FFT frame is no longer bridged. Every frame that reaches into it is left out (a frame is shown only if the speed was measured over all of it) and the title names the gap. Order
     tracking over shaft angle is skipped when the record has such a gap.
   - R2: "Trim only (same fs)" cleans the speed like the other two modes; standstill and negative speeds carry no frame.
   - R5: the time-domain order filter refuses an order that passes half the sampling frequency at any speed of the record, and names the speed

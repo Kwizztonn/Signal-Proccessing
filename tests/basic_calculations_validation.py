@@ -165,6 +165,8 @@ def test_refused_input(runner: TestRunner, gui: gui_tests.GuiSession, car: np.nd
         "fs 0": (x, rpm, 0.0, 1.0, 0.25, 4), "order 0": (x, rpm, FS, 0.0, 0.25, 4), "width 0": (x, rpm, FS, 1.0, 0.0, 4),
         "filter order 0": (x, rpm, FS, 1.0, 0.25, 0), "8 revolutions for +-0.1 order": (x, rpm, FS, 1.0, 0.1, 4),
         "order above fs / 2": (x, rpm, FS, 300.0, 0.25, 4),
+        # 200 times 50 to 100 rev/s: 10 kHz at the start, 20 kHz at the end, half the sampling frequency is 12.8 kHz.
+        "order above fs / 2 at the top speed only, up to 3840 rpm": (x, np.linspace(3000.0, 6000.0, 4096), FS, 200.0, 0.25, 4),
     }
     for name, (*args, filter_order) in cases.items():
         try:
@@ -173,6 +175,7 @@ def test_refused_input(runner: TestRunner, gui: gui_tests.GuiSession, car: np.nd
             message = ""
             text = str(exc)
         runner.check(f"Refused: {name}", not message, message or text)
+    runner.check("The last message names the speed up to which the order can be followed", "3840 rpm" in text, text)
 
 
 def test_angle_spectrum(runner: TestRunner, gui: gui_tests.GuiSession, car: np.ndarray) -> None:

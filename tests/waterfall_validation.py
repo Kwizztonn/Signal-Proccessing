@@ -17,7 +17,7 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 import tests.gui_validation as gui_tests  # noqa: E402,I001  first: it selects the headless Qt platform
 import Son_wth_logo_alphav1 as trdsp  # noqa: E402
-from dsp_core.waterfall_signals import resample_band_limited, speed_turning_index  # noqa: E402
+from dsp_core.waterfall_signals import resample_band_limited, runs_longer_than, speed_turning_index  # noqa: E402
 from file_io.unv_reader import read_channels, read_data  # noqa: E402
 from nptdms import ChannelObject, TdmsWriter  # noqa: E402
 from scipy.signal import spectrogram, welch  # noqa: E402
@@ -25,6 +25,7 @@ from tests.envelope_validation import TestRunner  # noqa: E402
 
 ACC_TO_RPM = "Resample Acc -> RPM timebase"
 RPM_TO_ACC = "Resample RPM -> Acc timebase"
+TRIM = "Trim only (same fs)"
 
 
 def waterfall(gui: gui_tests.GuiSession, acc, rpm, fs_acc: float, fs_rpm: float, nfft: int = 1024,
@@ -336,7 +337,7 @@ def test_speed_cleaning(runner: TestRunner, gui: gui_tests.GuiSession):
                                            ("10 Hz tacho, nearest sample", 10.0, 90, "Nearest")):
         rpm = 3000.0 + rng.standard_normal(int(seconds * fs_rpm))
         rpm[rpm.size // 2] = 9000.0
-        worker = trdsp.PlotWorker({"waterfall_resample_mode": RPM_TO_ACC, "waterfall_resample_interp": method})
+        worker = trdsp.PlotWorker({"waterfall_resample_mode": RPM_TO_ACC, "waterfall_resample_interp": method, "nfft": 1024})
         _, got, _ = worker._align_waterfall_signals(np.zeros(int(seconds * 1024)), rpm, 1024.0, fs_rpm)
         # 5 rpm: five standard deviations of the noise.
         runner.check(f"Outlier of a {label} at 1024 Hz", np.nanmax(np.abs(got - 3000.0)) < 5.0,
@@ -344,7 +345,7 @@ def test_speed_cleaning(runner: TestRunner, gui: gui_tests.GuiSession):
 
     # Standstill before the run-up stays without a speed: it must not be labelled with the first valid one.
     rpm = np.r_[np.zeros(50), np.linspace(100.0, 3000.0, 300)]
-    worker = trdsp.PlotWorker({"waterfall_resample_mode": RPM_TO_ACC, "waterfall_resample_interp": "Linear"})
+    worker = trdsp.PlotWorker({"waterfall_resample_mode": RPM_TO_ACC, "waterfall_resample_interp": "Linear", "nfft": 1024})
     _, got, _ = worker._align_waterfall_signals(np.zeros(35 * 1024), rpm, 1024.0, 10.0)
     runner.check("Standstill carries no speed", np.all(np.isnan(got[: int(4.8 * 1024)])) and np.isfinite(got[6 * 1024]))
     for label, rpm in (("empty", []), ("one sample", [1000.0]), ("two samples", [1000.0, 1010.0]),
@@ -352,6 +353,70 @@ def test_speed_cleaning(runner: TestRunner, gui: gui_tests.GuiSession):
         got = clean(np.array(rpm, dtype=float))
         want = np.where(np.isfinite(rpm) & (np.array(rpm) > 0), rpm, np.nan) if rpm else np.array([])
         runner.check(f"Speed cleaning: {label}", np.array_equal(got, want, equal_nan=True), str(got[:4]))
+
+
+def test_speed_gaps(runner: TestRunner, gui: gui_tests.GuiSession):
+    """A speed that nobody measured is not made up: the frames in a long gap are left out, and the plot says where."""
+    runner.check("Runs of missing samples", runs_longer_than(np.array([1, 1, 0, 1, 1, 1, 0, 1], bool), 1) == [(0, 2), (3, 6)]
+                 and runs_longer_than(np.zeros(0, bool), 0) == [] and runs_longer_than(np.ones(3, bool), 0) == [(0, 3)]
+                 and runs_longer_than(np.ones(3, bool), 3) == [])
+    fs = 8192.0
+    t = np.arange(int(3 * fs)) / fs
+    acc = np.sin(2 * np.pi * 1000.0 * t)
+    true = 30000.0 + 10000.0 * t  # 35000 rpm at 0.5 s, 55000 rpm at 2.5 s
+    whole = np.sort(waterfall(gui, acc, true, fs, fs, nfft=4096)["frame_rpms"])
+    for mode in (RPM_TO_ACC, ACC_TO_RPM, TRIM):
+        for label, hole in (("NaN", np.nan), ("0 rpm", 0.0), ("-1000 rpm", -1000.0)):
+            st = waterfall(gui, acc, np.where((t > 0.5) & (t < 2.5), hole, true), fs, fs, nfft=4096, mode=mode)
+            rpms = np.asarray(st["frame_rpms"])
+            made_up = np.count_nonzero((rpms > 35000.0) & (rpms < 55000.0))
+            runner.check(f"2 s without speed ({label}), {mode}: no frame at a speed that was not measured",
+                         made_up == 0 and rpms.size >= 2, f"{made_up} of {rpms.size} frames")
+            runner.check(f"2 s without speed ({label}), {mode}: the title says where",
+                         "the RPM record has no valid speed between 0.50 and 2.50 s: the frames inside are left out" in st["title"],
+                         st["title"][-140:])
+        st = waterfall(gui, acc, np.where((t > 1.0) & (t < 1.1), np.nan, true), fs, fs, nfft=4096, mode=mode)
+        rpms = np.sort(st["frame_rpms"])
+        # 1 rpm: the frame lasts 0.5 s, the gap 0.1 s, and a straight line over it is exact for this run-up.
+        runner.check(f"A gap shorter than a frame is bridged without a word, {mode}",
+                     "WARNING" not in st["title"] and rpms.size == whole.size and np.max(np.abs(rpms - whole)) < 1.0,
+                     f"{rpms.size} of {whole.size} frames, {st['title'][-60:]}")
+    st = waterfall(gui, acc, np.where((t > 0.5) & (t < 2.5), np.nan, true), fs, fs, nfft=4096, crop=(0.25, 3.0))
+    runner.check("With a time window the gap is named in the time of the record", "between 0.50 and 2.50 s" in st["title"], st["title"][-140:])
+    st = waterfall(gui, acc, np.where((t > 0.3) & (t < 0.9), np.nan, np.where(t > 1.5, np.nan, true)), fs, fs, nfft=4096)
+    runner.check("A gap up to the end of the record is not a gap inside it", "between 0.30 and 0.90 s:" in st["title"], st["title"][-140:])
+    st = waterfall(gui, acc, np.where(((t > 0.3) & (t < 0.9)) | ((t > 1.5) & (t < 2.2)), np.nan, true), fs, fs, nfft=4096)
+    runner.check("Two gaps are counted", "between 0.30 and 0.90 s and in 1 more:" in st["title"], st["title"][-140:])
+
+    st = waterfall(gui, acc, np.repeat([-1000.0, 0.0, 60000.0], int(fs)), fs, fs, nfft=4096, mode=TRIM)
+    rpms = np.asarray(st["frame_rpms"])
+    # 1e-6 rpm: rounding of the weighted mean over a frame.
+    runner.check("Trim only: standstill and a negative speed carry no frame",
+                 np.max(np.abs(rpms - 60000.0)) < 1e-6 and "WARNING" not in st["title"],
+                 f"{rpms.min():g} to {rpms.max():g} rpm, {st['title'][-60:]}")
+
+    # A 10 Hz tacho that is silent for 3 s of a run-up from 600 rpm, 180 rpm/s: 2400 rpm at 10 s, 2940 rpm at 13 s.
+    t_rpm = np.arange(300) / 10.0
+    slow = np.where((t_rpm > 10.0) & (t_rpm < 13.0), np.nan, 600.0 + 180.0 * t_rpm)
+    st = waterfall(gui, np.zeros(30 * 1024) + 1e-3, slow, 1024.0, 10.0, nfft=1024)
+    rpms = np.asarray(st["frame_rpms"])
+    # 20 rpm: up to half a tacho sample (0.05 s, 9 rpm) beside the gap lies on the straight line between its two ends.
+    made_up = np.count_nonzero((rpms > 2420.0) & (rpms < 2920.0))
+    runner.check("10 Hz tacho, 3 s silent: no frame in between, the gap named", made_up == 0 and "between 10.00 and 13.00 s" in st["title"],
+                 f"{made_up} frames, {st['title'][-140:]}")
+    slow = np.where(t_rpm == 10.0, np.nan, 600.0 + 180.0 * t_rpm)
+    st = waterfall(gui, np.zeros(30 * 1024) + 1e-3, slow, 1024.0, 10.0, nfft=64)
+    runner.check("One missing sample of a slow tacho is bridged like a removed outlier", "WARNING" not in st["title"], st["title"][-140:])
+
+    gui.window.chk_wf_cot.setChecked(True)
+    try:
+        st = waterfall(gui, acc, np.where((t > 0.5) & (t < 2.5), np.nan, true), fs, fs, nfft=4096)
+        runner.check("Order tracking over shaft angle is not computed across a gap", "gap" in st["cot_results"].get("warning", ""),
+                     str({k: v for k, v in st["cot_results"].items() if k in ("warning", "note")}))
+        st = waterfall(gui, acc, true, fs, fs, nfft=4096)
+        runner.check("... and is computed without one", "orders" in st["cot_results"], str(list(st["cot_results"])))
+    finally:
+        gui.window.chk_wf_cot.setChecked(False)
 
 
 def test_mixed_directions(runner: TestRunner, gui: gui_tests.GuiSession):
@@ -392,7 +457,7 @@ def main() -> int:
     with tempfile.TemporaryDirectory() as work_dir:
         gui = gui_tests.GuiSession(work_dir)
         for test in (test_resample_band_limited, test_no_false_lines, test_measured_record, test_order_trace_in_db, test_order_trace_of_a_run_up, test_order_trace_after_a_speed_zoom,
-                     test_band_power, test_averaging, test_speed_turning_index, test_speed_cleaning, test_mixed_directions):
+                     test_band_power, test_averaging, test_speed_turning_index, test_speed_cleaning, test_speed_gaps, test_mixed_directions):
             print(f"\n{test.__name__}")
             try:
                 test(runner, gui)

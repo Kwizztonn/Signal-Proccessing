@@ -1,5 +1,14 @@
 # Changelog
 
+## 2026-12-31
+
+- Waterfall, phase 2b of the roadmap (findings of two outside reviews), speed chain:
+  - R1: a gap in the speed record longer than one FFT frame is no longer bridged. Its frames are left out and the title names the gap. Order
+    tracking over shaft angle is skipped when the record has such a gap.
+  - R2: "Trim only (same fs)" cleans the speed like the other two modes; standstill and negative speeds carry no frame.
+  - R5: the time-domain order filter refuses an order that passes half the sampling frequency at any speed of the record, and names the speed
+    up to which it can be followed. It used to refuse only when the order was too high at every speed.
+
 ## 2026-12-30
 
 - Diagnosis: the third exam (UORED-VAFCLS, 20 bearings) was run once. 8 of 20 healthy bearings passed the limit, at most 1 was allowed, so the

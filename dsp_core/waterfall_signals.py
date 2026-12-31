@@ -10,7 +10,7 @@ import numpy as np
 from numpy.typing import NDArray
 from scipy.signal import firwin, kaiserord, resample_poly
 
-__all__ = ["SPEED_REVERSAL", "USABLE_BAND", "resample_band_limited", "speed_turning_index"]
+__all__ = ["SPEED_REVERSAL", "USABLE_BAND", "resample_band_limited", "runs_longer_than", "speed_turning_index"]
 
 USABLE_BAND = 0.84
 """Share of the new band (half of the new rate) that keeps its amplitude; above it the lines fade out."""
@@ -59,3 +59,9 @@ def speed_turning_index(rpms: NDArray[np.float64]) -> int | None:
         y = -y
     back = int(np.argmax(np.maximum.accumulate(y) - y > limit))
     return int(np.argmax(y[:back]))
+
+
+def runs_longer_than(mask: NDArray[np.bool_], length: int) -> list[tuple[int, int]]:
+    """Return (first index, index after the last) of every run of True in ``mask`` that is longer than ``length`` samples."""
+    edges = np.flatnonzero(np.diff(np.r_[False, mask, False]))
+    return [(int(first), int(end)) for first, end in zip(edges[::2], edges[1::2]) if end - first > length]

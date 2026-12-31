@@ -30,8 +30,9 @@ def isolate_order(signal: ArrayLike, rpm: ArrayLike, fs: float, order: float, ha
         raise ValueError(f"rpm must be above zero everywhere, lowest value {speed.min():g}")
     if not (np.isfinite([order, half_width]).all() and order > 0.0 and half_width > 0.0 and filter_order >= 1):
         raise ValueError(f"order, half-bandwidth and filter order must be positive, got {order}, {half_width}, {filter_order}")
-    if order * speed.min() / 60.0 >= fs / 2.0:
-        raise ValueError(f"order {order:g} lies above half the sampling frequency {fs:g} Hz at every speed of the record")
+    if order * speed.max() / 60.0 >= fs / 2.0:
+        raise ValueError(f"order {order:g} reaches {order * speed.max() / 60.0:g} Hz at {speed.max():g} rpm, above half the sampling "
+                         f"frequency {fs:g} Hz: it can be followed up to {30.0 * fs / order:.5g} rpm")
     turns = np.concatenate([[0.0], np.cumsum(0.5 * (speed[1:] + speed[:-1]))]) / 60.0 / fs
     axis = np.arange(x.size) / fs if in_hz else turns
     if axis[-1] * half_width < 1.0:

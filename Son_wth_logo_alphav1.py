@@ -110,7 +110,7 @@ except Exception as exc:
 # --- Variational mode decomposition ---
 from dsp_core.order_filter import isolate_order
 from dsp_core.vmd_decomposition import SAMPLES_PER_REV, compute_order_vmd, compute_vmd, resample_to_orders, speed_at
-from dsp_core.waterfall_signals import resample_band_limited, speed_turning_index
+from dsp_core.waterfall_signals import resample_band_limited, runs_longer_than, speed_turning_index
 from gui_widgets.error_log import LOG, ErrorReporter, default_log_path, start_log
 from gui_widgets.plot_stack import show_plain_numbers
 from gui_widgets.peak_image import PeakImageItem, draw_peak_image, peak_per_pixel
@@ -5176,6 +5176,9 @@ class PlotWorker(QObject):
             finite_pos = np.isfinite(rpm_aligned) & (rpm_aligned > 0.0)
             if np.count_nonzero(finite_pos) < max(16, acc.size // 100):
                 return {"warning": "COT skipped: insufficient finite positive RPM samples."}
+            measured = np.flatnonzero(finite_pos)
+            if not finite_pos[measured[0]:measured[-1]].all():
+                return {"warning": "COT skipped: the RPM record has a gap, across which the shaft angle is unknown."}
             spr = int(self.cfg.get("waterfall_cot_spr", 512))
             order_max = float(self.cfg.get("waterfall_order_max", 20.0))
             orders, amp_spectrum, amp_vs_rpm, meta = compute_order_tracking_spectrum(
@@ -5239,6 +5242,20 @@ class PlotWorker(QObject):
         if acc.size == 0 or rpm.size == 0:
             raise RuntimeError("Acceleration or RPM signal is empty after preprocessing.")
 
+        # A speed that was not measured for longer than one FFT frame is not made up: the frames inside it carry none.
+        rpm_to_acc = resample_mode not in ("Trim only (same fs)", "Resample Acc -> RPM timebase")
+        frame = int(self.cfg["nfft"]) * fs_rpm / (fs_acc if rpm_to_acc else fs_rpm)
+        gaps = runs_longer_than(~np.isfinite(rpm) | (rpm <= 0.0), max(1, int(frame)))  # one sample: like a removed outlier
+        gap = np.zeros(rpm.size, dtype=bool)
+        for first, end in gaps:
+            gap[first:end] = True
+        inside = [(first, end) for first, end in gaps if first > 0 and end < rpm.size]
+        if inside:
+            start = float(self.cfg["t0"]) if self.cfg["crop"] else 0.0
+            more = f" and in {len(inside) - 1} more" if len(inside) > 1 else ""
+            self.warnings.append(f"the RPM record has no valid speed between {start + (inside[0][0] - 1) / fs_rpm:.2f} and "
+                                 f"{start + inside[0][1] / fs_rpm:.2f} s{more}: the frames inside are left out")
+
         if resample_mode == "Trim only (same fs)":
             tol = max(1e-12, 1e-9 * max(fs_acc, fs_rpm))
             if abs(fs_acc - fs_rpm) > tol:
@@ -5246,7 +5263,7 @@ class PlotWorker(QObject):
             n = min(acc.size, rpm.size)
             if n < 2:
                 raise RuntimeError("Not enough common samples for waterfall plotting.")
-            return acc[:n], rpm[:n], fs_acc
+            return self._with_clean_speed(acc[:n], rpm[:n], gap[:n], fs_acc)
 
         t_acc = np.arange(acc.size, dtype=np.float64) / float(fs_acc)
         t_rpm = np.arange(rpm.size, dtype=np.float64) / float(fs_rpm)
@@ -5255,36 +5272,30 @@ class PlotWorker(QObject):
         if not np.isfinite(t_end) or t_end <= 0.0:
             raise RuntimeError("Common time span for Acc/RPM is too short.")
 
-        if resample_mode == "Resample Acc -> RPM timebase":
+        if not rpm_to_acc:
             keep = t_rpm <= (t_end + 0.5 / max(fs_rpm, 1e-12))
             t_dst = t_rpm[keep]
-            rpm_out = rpm[:t_dst.size]
             if fs_rpm < fs_acc:
                 acc_out = resample_band_limited(acc, fs_acc, fs_rpm)[:t_dst.size]
-                rpm_out = rpm_out[:acc_out.size]
             else:
                 acc_out = self._resample_uniform_signal(acc, fs_acc, t_dst, interp_mode)
-            # acc: zero-fill NaN (FFT-safe); rpm: preserve NaN for invalid-frame exclusion
-            acc_clean = np.nan_to_num(acc_out, nan=0.0, posinf=0.0, neginf=0.0).astype(np.float64)
-            rpm_clean = clean_rpm_signal(rpm_out, mode="interpolate").astype(np.float64)
-            n_invalid = int(np.sum(~np.isfinite(rpm_clean)))
-            if n_invalid and DEBUG:
-                print(f"[TRDSP] _align_waterfall_signals: {n_invalid} RPM samples remain NaN after cleaning.")
-            return acc_clean, rpm_clean, fs_rpm
+            return self._with_clean_speed(acc_out, rpm[:acc_out.size], gap[:acc_out.size], fs_rpm)
 
         keep = t_acc <= (t_end + 0.5 / max(fs_acc, 1e-12))
         t_dst = t_acc[keep]
-        acc_out = acc[:t_dst.size]
         # Before the resampling, because it widens an outlier; what stays invalid at the ends is judged again below.
         rpm_valid = clean_rpm_signal(rpm, mode="interpolate")
         rpm = np.where(np.isfinite(rpm_valid), rpm_valid, rpm)
         rpm_out = self._resample_uniform_signal(rpm, fs_rpm, t_dst, interp_mode)
-        acc_clean = np.nan_to_num(acc_out, nan=0.0, posinf=0.0, neginf=0.0).astype(np.float64)
-        rpm_clean = clean_rpm_signal(rpm_out, mode="interpolate").astype(np.float64)
-        n_invalid = int(np.sum(~np.isfinite(rpm_clean)))
-        if n_invalid and DEBUG:
-            print(f"[TRDSP] _align_waterfall_signals: {n_invalid} RPM samples remain NaN after cleaning.")
-        return acc_clean, rpm_clean, fs_acc
+        nearest = np.minimum(np.rint(t_dst * fs_rpm).astype(np.int64), gap.size - 1)
+        return self._with_clean_speed(acc[:t_dst.size], rpm_out, gap[nearest], fs_acc)
+
+    @staticmethod
+    def _with_clean_speed(acc: np.ndarray, rpm: np.ndarray, gap: np.ndarray, fs: float):
+        """Aligned signals of the waterfall: gaps of the acceleration as zeros (FFT-safe), the speed NaN where it is unknown."""
+        rpm_clean = clean_rpm_signal(rpm, mode="interpolate").astype(np.float64)
+        rpm_clean[gap] = np.nan
+        return np.nan_to_num(acc, nan=0.0, posinf=0.0, neginf=0.0).astype(np.float64), rpm_clean, fs
 
     def _build_envelope_analysis_state(self):
         """Build Envelope/Kurtogram states in the worker thread.
@@ -8158,7 +8169,7 @@ on top of the result.</p>
   <li><b>Large Num Buffers</b> smooths neighboring frames and may hide sharp spectral peaks — use sparingly.</li>
   <li><b>STFT vs Waterfall:</b> STFT is Frequency vs Time; Waterfall is Frequency vs RPM and appears only in the dedicated Waterfall View tab.</li>
   <li><b>Too much overlap</b> (e.g. 95 %) creates very many frames but does not improve frequency resolution.</li>
-  <li><b>RPM = 0 or NaN in data</b> is filled in from the neighboring speeds; only the parts before the first and after the last valid speed are left out.</li>
+  <li><b>RPM = 0 or NaN in data</b>: a gap shorter than one FFT frame is filled in from the neighboring speeds. In a longer gap nobody measured the speed, so its frames are left out and the plot title says where. The parts before the first and after the last valid speed are left out as well.</li>
   <li><b>RPM spikes</b> are removed automatically before the analysis and filled in from the neighboring speeds. If an order line still jumps, check the speed channel.</li>
   <li><b>1X</b> typically relates to shaft rotational fundamental. In a waterfall it appears as a slanted line, f = RPM / 60.</li>
   <li><b>2X</b> may indicate misalignment, looseness, or harmonic distortion — interpret in machine context.</li>

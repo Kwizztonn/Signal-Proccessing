@@ -48,7 +48,7 @@ def build_envelope_figure(state: dict, style: dict | None, view_ranges: dict | N
         "cmap", "vmin" and "vmax" of the kurtogram; not used for an envelope spectrum.
     view_ranges : dict or None
         Visible part ((x0, x1), (y0, y1)) of the panels "kurt" and "env" in Hz and axis units.
-        None shows everything.
+        A panel that is not named shows everything, with Matplotlib's margin.
     """
     is_kurtogram = state["kind"] == "kurtogram"
     if is_kurtogram:

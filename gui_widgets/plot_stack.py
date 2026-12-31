@@ -125,6 +125,12 @@ class PlotStackWidget(QWidget):
         x_range, y_range = next(iter(self.plots.values())).viewRange()
         return tuple(x_range), tuple(y_range)
 
+    def zoomed_ranges(self) -> dict[str, tuple]:
+        """Visible ((x0, x1), (y0, y1)) of each plot that shows another part than "reset view" does."""
+        shown = {name: plot.viewRange() for name, plot in self.plots.items() if name in self._home_ranges}
+        return {name: (tuple(view[0]), tuple(view[1])) for name, view in shown.items()
+                if not np.allclose(np.ravel(view), self._home_ranges[name])}
+
     def get_export_annotations(self) -> list:
         return []
 

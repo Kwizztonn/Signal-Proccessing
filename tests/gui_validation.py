@@ -473,13 +473,17 @@ def test_envelope_export_follows_the_screen(runner: TestRunner, gui: GuiSession)
             bar.sigLevelsChangeFinished.emit(bar)  # what a drag of the bar ends with
         canvas = w._active_canvas
         full = np.array(canvas.plots["env"].viewRange())
-        canvas.zoom_axes(0.5)
         kept, original = [], trdsp.Figure.savefig
         trdsp.Figure.savefig = lambda figure, *a, **k: kept.append(figure)
         try:
+            gui.export("_whole.png")
+            canvas.zoom_axes(0.5)
             gui.export("_zoom.png")
         finally:
             trdsp.Figure.savefig = original
+        whole = kept.pop(0).axes[1 if kind == "kurtogram" else 0]
+        runner.check(f"{kind}: without a zoom the exported spectrum keeps its margin around the whole result",
+                     whole.get_xlim()[0] < full[0][0] and whole.get_ylim()[1] > full[1][1], f"{whole.get_xlim()} {whole.get_ylim()}, screen {full.tolist()}")
         panels = {"kurt": kept[0].axes[0], "env": kept[0].axes[1]} if kind == "kurtogram" else {"env": kept[0].axes[0]}
         for name, ax in panels.items():
             shown = np.array(canvas.plots[name].viewRange())

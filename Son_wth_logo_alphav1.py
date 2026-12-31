@@ -7673,9 +7673,8 @@ class MainWindow(QMainWindow):
                 # Custom colour bands are not drawn on the kurtogram canvas either.
                 style = None if state["kind"] != "kurtogram" else resolve_mpl_image_style(
                     state["kurtosis_grid"], "Linear", {**self._plot_color_cfg(), "color_mode": "Continuous"})
-                # No canvas, no zoom: the whole result.
-                shown = {name: plot.viewRange() for name, plot in getattr(self._active_canvas, "plots", {}).items()}
-                fig = build_envelope_figure(state, style, shown)
+                zoomed = self._active_canvas.zoomed_ranges() if self._active_canvas is not None else None
+                fig = build_envelope_figure(state, style, zoomed)
                 fig.savefig(path, dpi=300)
                 QMessageBox.information(self, "Export", f"Plot exported successfully:\n{path}")
                 return

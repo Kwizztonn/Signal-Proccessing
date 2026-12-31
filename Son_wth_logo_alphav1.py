@@ -115,7 +115,7 @@ from gui_widgets.error_log import LOG, ErrorReporter, default_log_path, start_lo
 from gui_widgets.plot_stack import show_plain_numbers
 from gui_widgets.peak_image import PeakImageItem, draw_peak_image, peak_per_pixel
 from gui_widgets.vmd_widget import VmdWidget, build_vmd_figure, vmd_panels
-from file_io.table_reader import column_names, read_column, sheet_names, table_note
+from file_io.table_reader import column_names, column_units, read_column, sheet_names, table_note
 from file_io.unv_reader import read_channels, read_data
 
 __version__ = "0.2.0"  # the only place: pyproject.toml reads it from here
@@ -1124,6 +1124,17 @@ def read_source_info(path: str, file_type: str, container_name: str) -> dict:
     return {"fs": channel.fs, "start": channel.start_s, "note": note}
 
 
+def read_source_properties(path: str, file_type: str, container_name: str) -> dict:
+    """Channel name -> properties to keep in a TDMS export: all of a TDMS channel, else the unit ("unit_string") if known."""
+    if file_type == "tdms":
+        return {ch.name: ch.properties for ch in read_tdms_channels(path) if ch.group == container_name}
+    if file_type == "unv":
+        units = {ch.name: ch.unit for ch in read_channels(path)[0] if ch.group == container_name}
+    else:
+        units = column_units(path, container_name if file_type == "excel" else None)
+    return {name: {"unit_string": unit} for name, unit in units.items() if unit}
+
+
 def file_name_for(name: str) -> str:
     """`name` without the characters that would split a file name or that Windows refuses."""
     return re.sub(r'[\\/:*?"<>|]', "_", name)
@@ -2073,21 +2084,18 @@ def export_cropped_tdms(output_path: str,
                 f"({raw_data.size / fs:.6g} s at fs={fs:.6g} Hz)."
             )
 
-        ch_props = {
+        # Source properties (unit_string etc.) first: what this file says about itself must not be an older file's.
+        # The samples are written scaled: with the NI_Scal... properties a reader would scale them again.
+        ch_props = {k: v for k, v in source_properties.get(ch_name, {}).items()
+                    if k != "wf_start_time" and not k.startswith(("NI_Scal", "NI_Number_Of_Scales"))}
+        ch_props.update({
             "wf_increment": wf_increment,
             "wf_start_offset": 0.0,
+            "wf_samples": int(cropped.size),
             "NI_ChannelName": ch_name,
             "original_crop_start_s": float(t0),
             "original_crop_end_s": float(t1),
-        }
-
-        # Merge any source properties (preserve unit_string etc.)
-        src_p = source_properties.get(ch_name, {})
-        for k, v in src_p.items():
-            # The samples are written scaled: with the NI_Scal... properties a reader would scale them again.
-            if k not in ("wf_increment", "wf_start_offset", "wf_start_time") and not k.startswith(
-                    ("NI_Scal", "NI_Number_Of_Scales")):
-                ch_props[k] = v
+        })
 
         ch_obj = TdmsChannelObject(group_name, ch_name, cropped, properties=ch_props)
         channel_objects.append(ch_obj)
@@ -9583,8 +9591,7 @@ on top of the result.</p>
         try:
             raw_channels = {nm: read_signal_from_source(self.file_path, self.file_type, group_or_sheet, nm)
                             for nm in selected_names}
-            source_properties = {ch.name: ch.properties for ch in read_tdms_channels(self.file_path)
-                                 if ch.group == group_or_sheet} if self.file_type == "tdms" else {}
+            source_properties = read_source_properties(self.file_path, self.file_type, group_or_sheet)
 
             info = export_cropped_tdms(
                 output_path=output_path,

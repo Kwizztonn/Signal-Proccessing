@@ -8,6 +8,15 @@
   - R2: "Trim only (same fs)" cleans the speed like the other two modes; standstill and negative speeds carry no frame.
   - R5: the time-domain order filter refuses an order that passes half the sampling frequency at any speed of the record, and names the speed
     up to which it can be followed. It used to refuse only when the order was too high at every speed.
+- Files, phase 2b:
+  - R6: CSV and Excel. An empty line between the rows of a CSV file and a text after the last number of a column are errors: both vanished
+    before, and the samples below moved up. A table with the same channel in g and in m/s² keeps two names ("Acc [g]" and "Acc [g] (from
+    m/s2)") instead of failing. `tests/csv_import_validation.py`: the Turkish-encoding test read every column of a file whose time column ends
+    with a text; it now reads the acceleration column and expects the new error for the time column.
+  - R3: TDMS. Channels whose `wf_start_time` differs are still lined up at their first sample, and the note under the file now says so. The
+    date is not used to shift or refuse channels: files converted from UNV date the channels of one measurement a second apart.
+  - R7: a cropped TDMS export writes its own `wf_samples` and crop window instead of those of a file that was cropped before.
+  - R12: a record cropped out of a UNV, CSV or Excel file keeps its units in the TDMS file (`read_source_properties`, `column_units`).
 
 ## 2026-12-30
 

@@ -1,8 +1,9 @@
 """
 Read the columns of a CSV file or an Excel sheet, with or without a line of names and a line of units below it.
 
-Acceleration in m/s^2 is returned in g. A cell that is no number stays a gap (NaN); a column whose numbers cannot be
-told apart from their thousands separators is an error. `sheet` is None for a CSV file.
+Acceleration in m/s^2 is returned in g. A cell that is no number stays a gap (NaN). Errors, because the samples would
+move or vanish without a word: a column whose numbers cannot be told apart from their thousands separators, an empty
+line between the rows of a CSV file, a text after the last number of a column. `sheet` is None for a CSV file.
 """
 import csv
 import functools
@@ -17,7 +18,7 @@ from numpy.typing import NDArray
 
 from file_io.units import acceleration_in_g, unit_note
 
-__all__ = ["column_names", "read_column", "sheet_names", "table_note"]
+__all__ = ["column_names", "column_units", "read_column", "sheet_names", "table_note"]
 
 NO_VALUE = ("", "-", "na", "n/a", "#n/a", "null", "none")
 _UNIT_IN_NAME = re.compile(r"(?<=[\[(])[^\[\]()]*(?=[\])]\s*$)")  # "Acc [m/s2]"
@@ -84,6 +85,9 @@ def _read_csv(path: str, nrows: int | None, encoding: str = "utf-8-sig") -> tupl
         if _is_units_row(fields):
             units = fields[1]
             layout["skiprows"] = [numbered[1][0]]
+    above = ("header" in layout and layout["header"] == 0) + bool(units)  # lines with text above the values
+    if nrows is None and len(numbered) > above:
+        _refuse_empty_line(path, encoding, numbered[above][0])
 
     with warnings.catch_warnings():
         # With index_col=False pandas drops surplus values and only warns.
@@ -106,6 +110,18 @@ def _read_csv_of_any_encoding(path: str, nrows: int | None) -> tuple[pd.DataFram
         except UnicodeDecodeError as exc:
             raise RuntimeError("The CSV file is neither UTF-8 nor Turkish Windows text (code page 1254): "
                                "save it as UTF-8.") from exc
+
+
+def _refuse_empty_line(path: str, encoding: str, first_row: int) -> None:
+    """Raise if an empty line follows line `first_row` (counted from 0) and values follow it: pandas would leave it out."""
+    empty = None
+    with open(path, encoding=encoding) as handle:
+        for i, line in enumerate(handle):
+            if not line.strip():
+                empty = i if empty is None and i > first_row else empty
+            elif empty is not None:
+                raise RuntimeError(f"Line {empty + 1} of the CSV file is empty: every value below it would move up by one "
+                                   "sample. Remove the line if no sample is missing there.")
 
 
 def sheet_names(path: str) -> list[str]:
@@ -140,7 +156,9 @@ def _read_table(path: str, sheet: str | None, nrows: int | None = None) -> tuple
     for name, below in itertools.zip_longest(map(str, df.columns), row[:len(df.columns)], fillvalue=""):
         in_name = _UNIT_IN_NAME.search(name)
         unit = below.strip() or (in_name.group().strip() if in_name else "")
-        names.append(_UNIT_IN_NAME.sub("g", name) if in_name and acceleration_in_g(unit)[1] != 1.0 else name)
+        shown = _UNIT_IN_NAME.sub("g", name) if in_name and acceleration_in_g(unit)[1] != 1.0 else name
+        # "Acc [g]" beside "Acc [m/s2]": two columns of one name could not be told apart.
+        names.append(f"{shown} (from {in_name.group().strip()})" if shown != name and shown in map(str, df.columns) else shown)
         units.append(unit)
     df.columns = names
     return df, units
@@ -155,6 +173,12 @@ def _kept_table(path: str, sheet: str | None, modified_ns: int, size: int) -> tu
 def column_names(path: str, sheet: str | None) -> list[str]:
     """Names of the columns, or "Column 1" ... if the first line holds numbers."""
     return list(_read_table(path, sheet, nrows=0)[0].columns)
+
+
+def column_units(path: str, sheet: str | None) -> dict[str, str]:
+    """Unit of the numbers that `read_column` returns for each column, "" if the file gives none."""
+    df, units = _read_table(path, sheet, nrows=0)
+    return {name: acceleration_in_g(unit)[0] for name, unit in zip(df.columns, units)}
 
 
 def table_note(path: str, sheet: str | None) -> str:
@@ -184,4 +208,7 @@ def _to_numbers(column: pd.Series, name: str) -> NDArray[np.float64]:
     numbers = pd.to_numeric(text.str.replace(",", ".", regex=False), errors="coerce")
     if len(numbers) and numbers.isna().all():
         raise RuntimeError(f"Column '{name}' holds no numbers. Its first cell is '{text.iloc[0]}'.")
+    if len(numbers) and np.isnan(numbers.iloc[-1]):
+        # Inside the column a text is a gap that the plots report; at the end it would be cut off as padding.
+        raise RuntimeError(f"Column '{name}' ends with '{text.iloc[-1]}', which is no number: remove it from the file.")
     return numbers.reindex(column.index).to_numpy(dtype=np.float64)

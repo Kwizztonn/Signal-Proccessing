@@ -112,6 +112,46 @@ def test_stale_index(runner: TestRunner, folder: str):
                  f"{got.size} samples, 2000 in the file")
 
 
+def test_absolute_start_times(runner: TestRunner, folder: str):
+    """Channels that the file dates apart are still lined up at their first sample, but not without a word."""
+    path = os.path.join(folder, "dated.tdms")
+    day = np.datetime64("2026-12-31T10:00:00.000000")
+    for label, steps_us, part in (("250 us", (0, 250), "0.00025 s"), ("1 s for each channel, as UNV2TDMS writes them", (0, 1_000_000, 2_000_000), "2 s"),
+                                  ("less than a sample", (0, 10), ""), ("the same", (0, 0), "")):
+        write(path, {f"Ch {i}": (sine(0.1), {"wf_increment": 1 / FS_HZ, "wf_start_offset": 0.0, "unit_string": "g",
+                                              "wf_start_time": day + np.timedelta64(step, "us")})
+                     for i, step in enumerate(steps_us)})
+        groups, got = trdsp.read_source_container_names(path, "tdms"), info(path)
+        said = "start times" in got["note"]
+        runner.check(f"Start times {label} apart: one group, start 0 s, {'said' if part else 'no note'}",
+                     groups == ["G"] and got["start"] == 0.0 and said == bool(part) and part in got["note"], f"{groups} {got}")
+    write(path, {"Acc": (sine(0.1), {"wf_increment": 1 / FS_HZ, "unit_string": "g"}),
+                 "Dated": (sine(0.1), {"wf_increment": 1 / FS_HZ, "unit_string": "g", "wf_start_time": day})})
+    runner.check("One channel without a date: nothing to compare", info(path)["note"] == "", info(path)["note"])
+
+
+def test_units_for_the_export(runner: TestRunner, folder: str):
+    """A record cropped out of a table or a UNV file keeps its units in the TDMS file."""
+    path = os.path.join(folder, "units.csv")
+    with open(path, "w", encoding="utf-8") as handle:
+        handle.write("Time;Acc [m/s2];Speed;Plain\ns;;rpm;\n0;9,80665;600;1\n")
+    got = trdsp.read_source_properties(path, "csv", "CSV Data")
+    runner.check("CSV: the units as the program shows them, none where the file has none",
+                 got == {"Time": {"unit_string": "s"}, "Acc [g]": {"unit_string": "g"}, "Speed": {"unit_string": "rpm"}}, str(got))
+    from tests.unv_import_validation import function_58
+    path = os.path.join(folder, "units.unv")
+    with open(path, "wb") as handle:
+        handle.write(function_58(np.arange(8.0), name="A", unit="m/s^2") + function_58(np.arange(8.0), name="V", unit="mm/s"))
+    channels = trdsp.read_channels(path)[0]
+    got = trdsp.read_source_properties(path, "unv", channels[0].group)
+    runner.check("UNV: the units of the samples the program reads",
+                 got == {channels[0].name: {"unit_string": "g"}, channels[1].name: {"unit_string": "mm/s"}}, str(got))
+    path = os.path.join(folder, "units.tdms")
+    write(path, {"Acc": (sine(0.1), {"wf_increment": 1 / FS_HZ, "unit_string": "m/s^2", "Sensor": "PCB 352"})})
+    got = trdsp.read_source_properties(path, "tdms", "G")["Acc"]
+    runner.check("TDMS: every property, the unit as read", (got["unit_string"], got["Sensor"]) == ("g", "PCB 352"), str(got))
+
+
 def test_export(runner: TestRunner, folder: str):
     """Crop 12-14 s of a 30 s record: 0.7071 g rms whatever the storage of the source."""
     source, target = os.path.join(folder, "source.tdms"), os.path.join(folder, "target.tdms")
@@ -134,6 +174,15 @@ def test_export(runner: TestRunner, folder: str):
                          (channel.properties["unit_string"], channel.properties["Sensor"]) == ("g", "PCB 352")
                          and channel.properties["wf_increment"] == 1 / FS_HZ and len(channel) == int(2 * FS_HZ),
                          str(dict(channel.properties)))
+    # A file that was cropped before: its length and window must not be taken for those of the new one.
+    trdsp.export_cropped_tdms(target, "Out", {"Again": np.arange(1000.0)}, 1000.0, 0.2, 0.3, source_properties={
+        "Again": {"unit_string": "g", "wf_samples": 1000, "original_crop_start_s": 8.0, "original_crop_end_s": 9.0}})
+    with TdmsFile.open(target) as written:
+        channel = written["Out"]["Again"]
+        got = {key: channel.properties.get(key) for key in ("wf_samples", "original_crop_start_s", "original_crop_end_s", "unit_string")}
+        runner.check("Export of a cropped file: length and window are those of the new file",
+                     got == {"wf_samples": len(channel), "original_crop_start_s": 0.2, "original_crop_end_s": 0.3, "unit_string": "g"},
+                     f"{len(channel)} samples, {got}")
     trdsp.export_cropped_tdms(target, "Out", {"Gap": np.array([1.0, np.nan, 3.0])}, 1.0, 0.0, 3.0)
     got = read(target, "Gap", "Out")
     runner.check("A gap is exported as a gap", np.array_equal(got, [1, np.nan, 3], equal_nan=True), str(got))
@@ -145,7 +194,7 @@ def main() -> int:
     parser.parse_args()
     runner = TestRunner()
     for test in (test_rate_comes_from_the_file, test_unit_comes_from_the_file, test_rates_in_one_group,
-                 test_stale_index, test_export):
+                 test_stale_index, test_absolute_start_times, test_units_for_the_export, test_export):
         print(f"\n{test.__name__}")
         with tempfile.TemporaryDirectory() as folder:
             try:

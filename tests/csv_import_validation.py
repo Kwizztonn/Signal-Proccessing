@@ -113,6 +113,33 @@ def test_missing_values(runner: TestRunner, files: Files):
         runner.check(f"Missing value stays a gap ({label})", len(got) == 2 and np.isnan(got[0]) and got[1] == 3, str(got))
 
 
+def test_no_row_is_dropped_without_a_word(runner: TestRunner, files: Files):
+    """Findings of an outside review: an empty line and a text after the last number vanished, and the samples moved up."""
+    message = files.error("Acc [g]\n1\n2\n\n4\n5\n")
+    runner.check("An empty line between the values is reported with its number", "Line 4" in message and "empty" in message, message)
+    message = files.error("Acc [g]\n" + "1\n" * 500 + "\n1\n")
+    runner.check("... also far below the first lines", "Line 502" in message, message)
+    for label, text in (("after the names", "Acc [g]\n\n1\n2\n"), ("at the end", "Acc [g]\n1\n2\n\n\n"),
+                        ("before a line of units", "Acc\n\ng\n\n1\n2\n"), ("no names", "\n1\n2\n\n")):
+        got = files.load(text)
+        runner.check(f"Empty lines around the values are no rows ({label})", list(got.values()) == [[1, 2]], str(got))
+    message = files.error("Acc [g]\n1\n2\nBAD\n")
+    runner.check("A text after the last number is reported", "ends with 'BAD'" in message, message)
+    message = files.error("Time;Acc\n0;1\n1;2\n2;end of test\n")
+    runner.check("... in one column of several", "'Acc' ends with 'end of test'" in message, message)
+    got = files.load("a;b\n1;1\n2;\n3;\n")
+    runner.check("Empty cells after the last number are only a shorter column", np.array_equal(got["b"], [1, np.nan, np.nan], equal_nan=True),
+                 str(got))
+    files.load("Acc [g]\nBAD\n2\n3\n")
+    note = trdsp.read_source_info(files.path, "csv", "CSV Data")["note"]
+    runner.check("A text under the name is read as the unit, and the note names it", "Acc [g] (BAD)" in note, note)
+    for label, text in (("g first", "Acc [g];Acc [m/s2]\n1;9,80665\n2;19,6133\n"), ("m/s2 first", "Acc [m/s2];Acc [g]\n9,80665;1\n19,6133;2\n")):
+        got = files.load(text)
+        # 1e-12: one division by 9.80665.
+        runner.check(f"The same channel in g and in m/s2 keeps two names ({label})",
+                     sorted(got) == ["Acc [g]", "Acc [g] (from m/s2)"] and all(np.allclose(v, [1, 2], rtol=1e-12) for v in got.values()), str(got))
+
+
 def test_lost_values_are_an_error(runner: TestRunner, files: Files):
     cases = {
         "every row": "a,b\n1,2,9\n3,4,9\n",
@@ -247,8 +274,13 @@ def test_turkish_windows_encoding(runner: TestRunner, files: Files):
                          str(list(got)))
     with open(files.path, "wb") as handle:
         handle.write(b"Time;Acc\n" + b"0;1.5\n" * 200 + "ölçüm sonu;2.5\n".encode("cp1254"))
-    got = load(files.path)["Acc"]
+    got = trdsp.read_signal_from_source(files.path, "csv", "CSV Data", "Acc").tolist()
     runner.check("A Turkish letter only far below the first lines", len(got) == 201 and got[-1] == 2.5, f"{len(got)} {got[-1]}")
+    try:
+        message = str(trdsp.read_signal_from_source(files.path, "csv", "CSV Data", "Time")[-1])
+    except RuntimeError as exc:
+        message = str(exc)
+    runner.check("... and the column that ends with it says so in readable letters", "ends with 'ölçüm sonu'" in message, message)
 
 
 def test_table_is_read_once(runner: TestRunner, files: Files):
@@ -282,7 +314,7 @@ def main() -> int:
     runner = TestRunner()
     with tempfile.TemporaryDirectory() as folder:
         for test in (test_one_column_without_header, test_every_layout, test_headers, test_missing_values,
-                     test_lost_values_are_an_error, test_units, test_unreadable_numbers, test_text_late_in_a_long_file, test_excel,
+                     test_no_row_is_dropped_without_a_word, test_lost_values_are_an_error, test_units, test_unreadable_numbers, test_text_late_in_a_long_file, test_excel,
                      test_old_excel_file, test_turkish_windows_encoding, test_table_is_read_once):
             print(f"\n{test.__name__}")
             try:

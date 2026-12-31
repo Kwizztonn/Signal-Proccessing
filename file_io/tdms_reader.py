@@ -2,7 +2,8 @@
 Read the channels of a TDMS file with the sampling rate and the unit that the file gives.
 
 Waveform properties: `wf_increment` is the time between two samples in s, `wf_start_offset` the time of the first one,
-as in `TdmsChannel.time_track` of npTDMS. Acceleration in m/s^2 is returned in g.
+as in `TdmsChannel.time_track` of npTDMS. Acceleration in m/s^2 is returned in g. The date `wf_start_time` does not
+move a channel: files converted from UNV date channels of one measurement a second apart. A difference is only said.
 """
 from collections import Counter
 from dataclasses import dataclass, replace
@@ -80,4 +81,9 @@ def group_info(channels: list[TdmsChannel]) -> dict:
     first = channels[0]
     if first.fs is None:
         return {"note": f"The file gives no sampling rate: check the fs field. {note}".strip()}
+    dates = [ch.properties["wf_start_time"] for ch in channels if isinstance(ch.properties.get("wf_start_time"), np.datetime64)]
+    apart_s = float((max(dates) - min(dates)) / np.timedelta64(1, "s")) if dates else 0.0
+    if apart_s * first.fs > 1.0:
+        note = (f"{note} The file dates the start times of these channels up to {apart_s:g} s apart: "
+                "they are lined up at their first sample.").strip()
     return {"fs": first.fs, "start": first.start_s, "note": note}

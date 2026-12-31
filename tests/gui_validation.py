@@ -456,6 +456,50 @@ def test_axes_show_plain_numbers(runner: TestRunner, gui: GuiSession):
     runner.check("No axis divides its numbers by itself", len(axes) > 10 and not scaled, f"{len(axes)} axes, {scaled}")
 
 
+def test_envelope_export_follows_the_screen(runner: TestRunner, gui: GuiSession):
+    """The exported envelope and kurtogram show the part of the axes and the colours that are on the screen."""
+    w = gui.window
+    before = (w.cmb_spec_cmap.currentText(), w.chk_spec_cmap_reverse.isChecked(), w.chk_manual_clim.isChecked())
+    for kind, button in (("envelope_spectrum", w.btn_env_compute), ("kurtogram", w.btn_env_kurtogram)):
+        button.click()
+        gui.wait()
+        if kind == "kurtogram":
+            w.cmb_spec_cmap.setCurrentText("hot")
+            w.chk_spec_cmap_reverse.setChecked(True)
+            bar = w._active_canvas._color_bar
+            low, high = bar.levels()
+            limits = (low + 0.25 * (high - low), low + 0.5 * (high - low))
+            bar.setLevels(limits)
+            bar.sigLevelsChangeFinished.emit(bar)  # what a drag of the bar ends with
+        canvas = w._active_canvas
+        full = np.array(canvas.plots["env"].viewRange())
+        canvas.zoom_axes(0.5)
+        kept, original = [], trdsp.Figure.savefig
+        trdsp.Figure.savefig = lambda figure, *a, **k: kept.append(figure)
+        try:
+            gui.export("_zoom.png")
+        finally:
+            trdsp.Figure.savefig = original
+        panels = {"kurt": kept[0].axes[0], "env": kept[0].axes[1]} if kind == "kurtogram" else {"env": kept[0].axes[0]}
+        for name, ax in panels.items():
+            shown = np.array(canvas.plots[name].viewRange())
+            # 1e-9 of the range: the limits are handed over, not computed.
+            same = np.allclose([ax.get_xlim(), ax.get_ylim()], shown, rtol=1e-9, atol=1e-9 * np.ptp(shown))
+            runner.check(f"{kind}: the exported '{name}' panel shows the zoomed part", same and (name != "env" or not np.allclose(shown, full)),
+                         f"{ax.get_xlim()} {ax.get_ylim()}, screen {shown.tolist()}")
+        if kind == "kurtogram":
+            image = panels["kurt"].images[0]
+            # 1e-6: the limits pass through spin boxes with 6 decimals.
+            runner.check("kurtogram: the exported colours are those of the screen",
+                         image.get_cmap().name == "hot_r" and np.allclose(image.get_clim(), limits, atol=1e-6),
+                         f"{image.get_cmap().name} {image.get_clim()}, screen hot_r {limits}")
+    errors = gui.take_errors()
+    runner.check("Zoomed exports raise no error", not errors, str(errors))
+    w.cmb_spec_cmap.setCurrentText(before[0])
+    w.chk_spec_cmap_reverse.setChecked(before[1])
+    w.chk_manual_clim.setChecked(before[2])
+
+
 def exported_figures(gui: GuiSession, run: Callable[[], None]) -> list[tuple[str, bool]]:
     """Title of every figure that ``run`` saves, and whether the title fits into the figure."""
     saved, original = [], trdsp.Figure.savefig
@@ -1210,6 +1254,33 @@ def test_unv_start_times_of_different_files(runner: TestRunner, gui: GuiSession)
                  len(errors) == 2 and all("'500 Hz'" in text for text in errors), str(errors))
 
 
+def test_busy_bar_until_the_sheet_is_read(runner: TestRunner, gui: GuiSession):
+    """Opening a file is two jobs, the file and then its sheet: the progress bar stays until the second has ended."""
+    w = gui.window
+    seen, read, cleanup = [], trdsp.read_source_signal_names, w._cleanup_file_thread
+
+    def slow_read(*args):
+        time.sleep(0.3)  # longer than the clean-up of the first job takes
+        return read(*args)
+
+    def cleanup_and_look():
+        cleanup()
+        seen.append((w._sheet_thread is not None, not w.progress.isHidden(), w.lbl_status.text()))
+
+    trdsp.read_source_signal_names, w._cleanup_file_thread = slow_read, cleanup_and_look
+    try:
+        w.open_file()
+        gui.wait()
+    finally:
+        trdsp.read_source_signal_names = read
+        del w._cleanup_file_thread
+    errors = gui.take_errors()
+    runner.check("While the sheet is still read, the bar is shown and says what is read",
+                 len(seen) == 1 and seen[0][:2] == (True, True) and seen[0][2].startswith("Loading") and not errors, f"{seen} {errors}")
+    runner.check("After the sheet is read the bar is gone", w.progress.isHidden() and w.lbl_status.text() == "" and w.list_channels.count() > 0,
+                 f"{w.lbl_status.text()!r}, {w.list_channels.count()} channels")
+
+
 def test_close_during_a_calculation(runner: TestRunner, gui: GuiSession):
     """In a process of its own, because the fault ended it with SIGABRT (QThread destroyed while running)."""
     for thread, start in (("_plot_thread", "w._start_plot_worker({})"), ("_file_thread", "w._start_file_open_worker('x.csv')")):
@@ -1363,10 +1434,11 @@ def main() -> int:
                      test_repeated_waterfalls_free_their_memory, test_dialogs, test_mouse, test_envelope_tab,
                      test_wavelet_tab, test_vmd_tab, test_vmd_reports, test_rate_and_unit_from_tdms, test_missing_samples,
                      test_names_of_saved_files, test_settings_without_effect, test_no_channel_selected, test_waterfall_choices_stay,
-                     test_envelope_inputs, test_envelope_labels, test_help_statements, test_axes_show_plain_numbers, test_export_button_of_a_tab,
+                     test_envelope_inputs, test_envelope_labels, test_envelope_export_follows_the_screen, test_help_statements,
+                     test_axes_show_plain_numbers, test_export_button_of_a_tab,
                      test_bearing_lines_follow_the_speed, test_canvas_guard, test_csv_file,
                      test_unv_file, test_unv_rate_and_the_other_fields, test_unv_waterfall, test_unv_start_times,
-                     test_unv_start_times_of_different_files, test_close_during_a_calculation,
+                     test_unv_start_times_of_different_files, test_busy_bar_until_the_sheet_is_read, test_close_during_a_calculation,
                      test_plot_before_the_last_one_is_cleaned_up,
                      test_internal_errors_are_seen_and_logged, test_version_is_shown, test_self_test_flag):
             print(f"\n{test.__name__}")

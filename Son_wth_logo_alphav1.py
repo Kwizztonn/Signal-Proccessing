@@ -88,7 +88,7 @@ except Exception:
     _HAVE_ENVELOPE_BACKEND = False
 
 try:
-    from gui_widgets.envelope_widget import EnvelopeKurtogramWidget, bearing_marks
+    from gui_widgets.envelope_widget import EnvelopeKurtogramWidget, build_envelope_figure
 except Exception:
     EnvelopeKurtogramWidget = None
 
@@ -6757,7 +6757,8 @@ class MainWindow(QMainWindow):
             self._file_thread.deleteLater()
             self._file_thread = None
 
-        self._set_busy(False, "")
+        if not self._thread_running(self._sheet_thread):  # else the sheet of this file is being read: its job ends the bar
+            self._set_busy(False, "")
         self._refresh_enabled_state()
 
     def _cleanup_sheet_thread(self):
@@ -7669,48 +7670,10 @@ class MainWindow(QMainWindow):
 
         try:
             if state["kind"] in ("envelope_spectrum", "kurtogram"):
-                if state["kind"] == "kurtogram":
-                    fig = Figure(figsize=(12, 8), dpi=150, constrained_layout=True)
-                    gs = fig.add_gridspec(2, 1, height_ratios=[3.0, 2.0])
-                    ax = fig.add_subplot(gs[0, 0])
-                    ax_env = fig.add_subplot(gs[1, 0])
-                    K = np.asarray(state.get("kurtosis_grid", []), dtype=np.float64)
-                    mesh = ax.imshow(
-                        K, aspect="auto", origin="lower", interpolation="nearest",
-                        extent=[0.0, 0.5 * float(state["fs"]), -0.5, K.shape[0] - 0.5],
-                        cmap=self.cmb_spec_cmap.currentText().strip() or "viridis",
-                    )
-                    cbar = fig.colorbar(mesh, ax=ax)
-                    cbar.set_label(state.get("colorbar_label", "Excess kurtosis"))
-                    best = state.get("best_band") or {}
-                    if best:
-                        ax.axvspan(float(best["f_low"]), float(best["f_high"]), color="red", alpha=0.15)
-                        ax.axvline(float(best["center_freq"]), color="red", lw=1.0)
-                    ax.set_yticks(range(K.shape[0]), [f"{v:.1f}" for v in state["levels"]])
-                    ax.set_xlabel("Frequency [Hz]")
-                    ax.set_ylabel("Kurtogram level")
-                    fig.suptitle(state["title"], wrap=True)
-                    env_x = np.asarray(state.get("envelope_freqs", []), dtype=np.float64)
-                    env_y = np.asarray(state.get("envelope_spectrum", []), dtype=np.float64)
-                else:
-                    fig = Figure(figsize=(12, 6), dpi=150, constrained_layout=True)
-                    ax = fig.add_subplot(111)
-                    ax_env = ax
-                    env_x = np.asarray(state.get("freqs", []), dtype=np.float64)
-                    env_y = np.asarray(state.get("spectrum", []), dtype=np.float64)
-
-                ax_env.plot(env_x, env_y, linewidth=0.9)
-                ax_env.set_xlabel(state.get("xlabel", "Frequency [Hz]"))
-                ax_env.set_ylabel(state.get("ylabel", "Envelope amplitude [peak]"))
-                ax_env.grid(True, alpha=0.3)
-                if state["kind"] != "kurtogram":
-                    fig.suptitle(state["title"], wrap=True)
-                for label, freq, height in bearing_marks(state.get("bearing_freqs")):
-                    ax_env.axvline(freq, color="red", ls="--", lw=0.8)
-                    ax_env.annotate(label, (freq, height), xycoords=("data", "axes fraction"), xytext=(3, 0),
-                                    textcoords="offset points", va="center", color="red", fontsize=8,
-                                    bbox={"facecolor": "white", "edgecolor": "none", "alpha": 0.7, "pad": 0.5})
-
+                # Custom colour bands are not drawn on the kurtogram canvas either.
+                style = None if state["kind"] != "kurtogram" else resolve_mpl_image_style(
+                    state["kurtosis_grid"], "Linear", {**self._plot_color_cfg(), "color_mode": "Continuous"})
+                fig = build_envelope_figure(state, style, {name: plot.viewRange() for name, plot in self._active_canvas.plots.items()})
                 fig.savefig(path, dpi=300)
                 QMessageBox.information(self, "Export", f"Plot exported successfully:\n{path}")
                 return

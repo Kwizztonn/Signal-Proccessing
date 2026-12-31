@@ -25,6 +25,10 @@
   - R11: in mm/s the line under the settings and the help say that the 10 Hz high-pass halves a line at 10 Hz and removes 1× of a shaft
     below 600 rpm. The cut-off itself is unchanged.
   - R14: the frequency of a line whose neighbours are exactly 0, or as high as the line, is a number again (it was NaN).
+- Export and busy bar, phase 2b:
+  - R10: the exported envelope spectrum and kurtogram show the part of the axes that is on the screen, and the kurtogram its colours
+    (reversed map, limits). The figure is now built by `build_envelope_figure` in `gui_widgets/envelope_widget.py`.
+  - R13: while a file is opened the progress bar and its text stay until the sheet has been read, not only the list of sheets.
 
 ## 2026-12-30
 

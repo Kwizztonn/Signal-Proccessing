@@ -26,6 +26,11 @@
 4. **[2026-12-22] DWT band energies only add up to the signal energy with `mode="periodization"`; the default puts about 5 % too much into the lowest band**
    Do instead: pass `mode="periodization"` to `compute_dwt_multilevel` whenever energies are reported.
 
+5. **[2026-12-31] A speed stored in a data set need not be measured: UORED holds one number per file, up to 23 % off the 1X line**
+   Do instead: compare a stored speed with the 1X line before calling it measured; with a wrong speed BPFI (4.95x) cannot be told from 5x.
+6. **[2026-12-31] Healthy bearings show race lines too (8 of 20 in UORED, score up to 1.11)**
+   Do instead: never name a race from one recording; compare the score with a healthy recording of the same machine.
+
 ## GUI (pyqtgraph)
 1. **[2026-12-22] `ColorMap.reverse()` works in place and returns None; `pg.colormap.get("jet")` without a source is not found**
    Do instead: `pg.colormap.get(name + "_r", source="matplotlib")`.

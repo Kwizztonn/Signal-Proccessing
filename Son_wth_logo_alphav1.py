@@ -118,7 +118,7 @@ from gui_widgets.vmd_widget import VmdWidget, build_vmd_figure, vmd_panels
 from file_io.table_reader import column_names, column_units, read_column, sheet_names, table_note
 from file_io.unv_reader import read_channels, read_data
 
-__version__ = "0.2.0"  # the only place: pyproject.toml reads it from here
+__version__ = "0.2.1"  # the only place: pyproject.toml reads it from here
 
 # Plot kinds with their own canvas; every other kind but "waterfall" uses InteractivePlotWidget.
 DEDICATED_CANVAS = {

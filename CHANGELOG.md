@@ -29,6 +29,10 @@
   - R10: the exported envelope spectrum and kurtogram show the part of the axes that is on the screen, and the kurtogram its colours
     (reversed map, limits). The figure is now built by `build_envelope_figure` in `gui_widgets/envelope_widget.py`.
   - R13: while a file is opened the progress bar and its text stay until the sheet has been read, not only the list of sheets.
+- Version 0.2.1: phase 2b of the roadmap is finished. `docs/specs/roadmap.md` ticks R1 to R14, `docs/specs/external-review.md` records the
+  decisions and the sources that arrived on 31 December.
+- Changed tests: `test_turkish_windows_encoding` now reads the column without the closing text and expects the new error for the one with it;
+  `test_speed_gaps` expects only frames whose speed was measured from end to end (stricter than "no frame inside the gap").
 
 ## 2026-12-30
 

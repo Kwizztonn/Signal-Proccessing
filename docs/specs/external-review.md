@@ -73,3 +73,39 @@ R5 ve R6 ile bellek bulgusu birinci incelemedekilerle aynı.
   faz hesabı için hazır referans: keyphasor'ın düşen kenarı −1,0 V'ta, turda 256 nokta, 251 rpm'de yavaş dönüş kaydı.
 - **Deney** (Zenodo 14388093, 240 dosya, 5 koşul). Burada tekrarlandı, sayılar aynı: eğitimde olmayan devirde macro-F1 lojistik regresyonda 0,35, Extra Trees'te 0,19
   (rastgele tahmin 0,20); 48 sağlam kaydın 33'ü dengesizlik sanıldı. "Yapay sinir ağı şimdilik yok" kararını destekliyor: sınıflandırıcı görmediği devre taşınmıyor.
+
+## Faz 2b sonucu (sürüm 0.2.1)
+
+31 Aralık 2026. R1-R14'ün hepsi düzeltildi; her biri önce kırmızı görülen bir testle başladı. İncelemecilerin denemeleri yeniden koşturuldu.
+
+- **R1, sonradan bulunan açık.** İlk düzeltme yalnız bütünüyle boşlukta kalan kareleri atıyordu. İncelemecinin denemesi, tek ölçülmüş örneği olan
+  karenin o örneğin hızıyla çizildiğini gösterdi. Kural şimdi: bir kare ancak hızı baştan sona ölçülmüşse çizilir. Boşluğun iki yanında birer kare daha
+  kaybedilir; kısa ölçülmüş parçalar "yeterli kare yok" hatası verebilir.
+- **R3, karar.** `wf_start_time` okunuyor ve kanallar arasındaki fark ekranda yazıyor, ama kanallar kaydırılmıyor ve dosya reddedilmiyor: UNV2TDMS ile
+  çevrilmiş gerçek bir dosya, aynı anda ölçülmüş kanalları 1 s arayla tarihliyor. Tarihe güvenmek o dosyaları bozardı. Hizalama Faz 4'te, faz çizilirken yeniden ele alınır.
+- **R5.** Mertebe kaydın bir yerinde Nyquist'i aşıyorsa süzgeç hata verir (5×, 10 kHz: en çok 60 000 rpm). Maskeleme yapılmadı: yarım sonuç fark edilmez.
+- **R6.** Değerlerin arasındaki boş satır ve sütunun sonundaki yazı hata. Adın hemen altındaki yazı eskisi gibi birim satırı sayılıyor ve notta gösteriliyor.
+- **R8.** Ekran görüntüsü karşılaştırmasındaki bütün sonuç farkları bu düzeltmeden: 0 Hz ve fs/2 çizgileri, oran tam √2; başka hiçbir sayı değişmedi.
+- **R10.** Yakınlaştırma yokken dışa aktarılan şekil eskisiyle aynı (görüntü farkı 0); yalnız yakınlaştırılan panel ekranın sınırlarını alır.
+- **R11.** Yalnız yazı: 10 Hz süzgeci duruyor. Kesim frekansının seçilebilmesi ayrı karar.
+
+## 31 Aralık'ta gelen kaynaklar
+
+On iki makale ve iki veri klasörü. Makaleler okundu, veri kayıtları açılmadı (sınav için saklanıyor). Depoya konmadı.
+
+- **Surveillance 8** (Antoni ve ark. 2017, MSSP 97, 112-144, doi 10.1016/j.ymssp.2017.01.037): Safran sivil uçak motoru, yer testi. İki ana mil ve aksesuar
+  dişli kutusu; 50 kHz, 200 s; hasarlı iki rulman (dış bilezik). Yedi ekibin değişken devirde rulman teşhisi. Elimizdeki kayıt bunun hız kestirimi için
+  küçültülmüş hali (Peeters ve ark., "Review and comparison of tacholess instantaneous speed estimation methods on experimental vibration data", MSSP):
+  bir ivmeölçer ve kodlayıcı hızı, 180-244 Hz; yanında CMMNO 2014 rüzgâr türbini kaydı, 20-29 Hz. Kullanım: Faz 3'teki "ölçülen devir ile bulunan 1×" satırının sınavı.
+  Yarışmanın ikinci alıştırması (takometre ve iki ivmeölçer, hasarlı rulmanlar) elimizde yok; makalenin ek dosyalarında.
+- **İki milli rotor.** Wang ve Jiang 2018 (doi 10.1016/j.mechmachtheory.2018.03.009): dengesizlik ve eksen kaçıklığı birlikteyken N1, N2 ve 2N1 öne çıkıyor;
+  iki devir yakınsa vuru. Wu ve ark. 2024 (doi 10.1016/j.ijnonlinmec.2024.104757): miller arası sürtmede bileşim çizgileri (4fl − fh, 3fl, 2fl + fh, fl + 2fh).
+  İkisi de model ve düzenek; Faz 4'teki ikinci mil işinin dayanağı, kural değil.
+- **Tek kalkıştan dengesizlik** (Ibn Shamsah, Sinha ve Mandal 2019, doi 10.1016/j.measurement.2018.11.044): yatak başına tek sensör ve mertebe izlenmiş 1× ile
+  dengesizlik kestirimi; rotor modeli ister. Faz 4'ün 1× genlik ve faz izinin ne işe yaradığını gösteriyor; model TRDSP'nin kapsamı dışında.
+- **Sürtme ve çatlak** (doi 10.1177/14759217231188141, 10.1016/j.conengprac.2022.105190, 10.1016/j.cja.2021.09.010): yöntemler model ya da eğitim verisi istiyor;
+  tablodaki "Rub" ve "Crack" satırlarını değiştirecek ölçüm içermiyor.
+- **Sinir ağı makaleleri** (doi 10.1016/j.measurement.2020.108778, 10.1016/j.aei.2025.103310, 10.1109/TASE.2024.3523417, 10.1109/TII.2024.3396335,
+  10.1177/14759217231163081): "şimdilik yok" kararı değişmedi. Yörünge görüntüsüyle sınıflandırma, Faz 4'teki yörünge çizimi bittikten sonra yeniden bakılır.
+- **uOttawa değişken devirli rulman seti** (Huang ve Baddour 2018, Data in Brief 21, 1745-1749; ivmeölçer ve kodlayıcı): 60 kayıt, klasörde duruyor, açılmadı. Tablo sabit devir istediği için bugün sınav olamaz.
+

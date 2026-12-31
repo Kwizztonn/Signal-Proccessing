@@ -1,6 +1,6 @@
 # Yol haritası
 
-29 Aralık 2026, incelenen commit `87af195`. Durum (31 Aralık): Faz 1 ve 2 bitti; Faz 2b ve Faz 3 onay bekliyor. Her fazın sonunda sonuçlar gösterilir, onay alınmadan
+29 Aralık 2026, incelenen commit `87af195`. Durum (31 Aralık): Faz 1, 2 ve 2b bitti; Faz 3 onay bekliyor. Her fazın sonunda sonuçlar gösterilir, onay alınmadan
 sonraki faza geçilmez. Geçme ölçütleri işe başlamadan yazıldı. Her hata düzeltmesi önce onu yakalayan bir testle başlar.
 Görünüm yalnız onaylanan yerde değişir (`tests/ui_snapshot.py` farkı başka yerde 0).
 
@@ -66,24 +66,24 @@ Bitti sayılması için:
 
 Bitti sayılması için: art arda 20 waterfall (30 s, 51,2 kHz) sonunda bellek, ilk çizimden sonrakinin 1,5 katını geçmez; otomatik kontrol yeşil.
 
-## Faz 2b. Ölçüm zinciri (dış incelemeden, onay bekliyor)
+## Faz 2b. Ölçüm zinciri (dış incelemeden; bitti, sürüm 0.2.1)
 
 Kaynak: `docs/specs/external-review.md`. Hepsi bende de aynı sayılarla tekrarlandı. Yeni özellik yok.
 
-- [ ] R1. Devir kaydındaki uzun boşluk sessizce dolduruluyor (kritik)
-- [ ] R2. "Trim only" yolunda sıfır ve eksi devir geçiyor (önemli)
-- [ ] R3. TDMS'in mutlak başlangıç zamanı (`wf_start_time`) okunmuyor (önemli)
-- [ ] R4. Mertebe izinin birimi PSD ve ASD'de yanlış yazıyor (önemli)
-- [ ] R5. Mertebe süzgeci, kaydın bir bölümünde Nyquist'i aşan mertebeyi de döndürüyor (önemli)
-- [ ] R6. CSV: g ve m/s² sütunları aynı ada düşünce hata; baştaki ve sondaki bozuk hücre ile boş satır sessizce atılıyor (önemli)
-- [ ] R7. Kırpılmış TDMS eski `wf_samples` ve `original_crop_start_s` değerlerini taşıyor (küçük)
-- [ ] R8. RMS seçiliyken 0 Hz ve Nyquist çizgileri √2'ye bölünüyor (küçük)
-- [ ] R9. Zarf bandının Nyquist'te kesilen üst ucu istenen değerle yazılıyor (küçük)
-- [ ] R10. Zarf ve kurtogram dışa aktarması ekrandaki yakınlaştırmayı taşımıyor (küçük)
-- [ ] R11. Hız modunda mil 600 rpm'in altındaysa 10 Hz süzgeci 1×'i bastırıyor, uyarı yok (önemli)
-- [ ] R12. UNV ya da CSV'den kırpılan TDMS'e birim yazılmıyor (küçük)
-- [ ] R13. Dosya açılırken ilerleme çubuğu erken kayboluyor (küçük)
-- [ ] R14. 1× çizgisinin komşusu tam 0 ise frekans NaN çıkıyor (küçük)
+- [x] R1. Devir kaydındaki uzun boşluk sessizce dolduruluyor (kritik) — bir FFT karesinden uzun boşluk doldurulmuyor; boşluğa uzanan her kare atılıyor, başlık boşluğun yerini söylüyor; boşluk varken açıya göre mertebe takibi yapılmıyor
+- [x] R2. "Trim only" yolunda sıfır ve eksi devir geçiyor (önemli) — bu yol da devir temizliğinden geçiyor
+- [x] R3. TDMS'in mutlak başlangıç zamanı (`wf_start_time`) okunmuyor (önemli) — okunuyor ve fark ekranda söyleniyor; kaydırma ya da ret yok (UNV2TDMS ile çevrilmiş gerçek dosya eşzamanlı kanalları 1 s arayla tarihliyor)
+- [x] R4. Mertebe izinin birimi PSD ve ASD'de yanlış yazıyor (önemli)
+- [x] R5. Mertebe süzgeci, kaydın bir bölümünde Nyquist'i aşan mertebeyi de döndürüyor (önemli) — hata veriyor ve izlenebilecek en yüksek devri söylüyor
+- [x] R6. CSV: g ve m/s² sütunları aynı ada düşünce hata; baştaki ve sondaki bozuk hücre ile boş satır sessizce atılıyor (önemli) — iki sütun ayrı adla okunuyor; değerlerin arasındaki boş satır ve sütunun sonundaki yazı hata; adın hemen altındaki yazı birim satırı sayılıp notta gösteriliyor
+- [x] R7. Kırpılmış TDMS eski `wf_samples` ve `original_crop_start_s` değerlerini taşıyor (küçük)
+- [x] R8. RMS seçiliyken 0 Hz ve Nyquist çizgileri √2'ye bölünüyor (küçük)
+- [x] R9. Zarf bandının Nyquist'te kesilen üst ucu istenen değerle yazılıyor (küçük)
+- [x] R10. Zarf ve kurtogram dışa aktarması ekrandaki yakınlaştırmayı taşımıyor (küçük) — yakınlaştırılan panel ekrandaki sınırlarla, kurtogram ekrandaki renklerle; yakınlaştırma yoksa şekil eskisi gibi
+- [x] R11. Hız modunda mil 600 rpm'in altındaysa 10 Hz süzgeci 1×'i bastırıyor, uyarı yok (önemli) — ayar satırı ve yardım söylüyor; kesim frekansı değişmedi (seçilebilir olması ayrı karar)
+- [x] R12. UNV ya da CSV'den kırpılan TDMS'e birim yazılmıyor (küçük)
+- [x] R13. Dosya açılırken ilerleme çubuğu erken kayboluyor (küçük)
+- [x] R14. 1× çizgisinin komşusu tam 0 ise frekans NaN çıkıyor (küçük)
 
 ## Faz 3. Teşhis sekmesi
 
@@ -92,6 +92,8 @@ Kaynak: `docs/specs/external-review.md`. Hepsi bende de aynı sayılarla tekrarl
 - [ ] Teşhis tablosu arayüzde (`docs/specs/diagnosis-plan.md`, Task 4 ve 5).
 - [x] UORED-VAFCLS sınavı, bir kez. Sağlam 20 rulmanın 8'inde yanlış alarm: bilezik satırları artık `Found` demez, en çok `Check` (`diagnosis.md`).
 - [ ] Ölçülen devir ile bulunan 1× çizgisi ayrı yazılır, uyuşmazlarsa uyarılır; 3×-6×'te tek başına yükselen mertebe de görünür.
+  Sınav verisi hazır ve henüz açılmadı: Safran uçak motoru (Surveillance 8) ve rüzgâr türbini (CMMNO 2014) kayıtları, kodlayıcıdan
+  ölçülmüş referans hızla (`external-review.md`, "31 Aralık'ta gelen kaynaklar"). Geçme ölçütü kayda bakılmadan yazılır.
 - [ ] Rulman puanı, aynı makinenin sağlam kaydındaki puanla yan yana gösterilir.
 - [ ] Sabit sinyal denetimi bütün kayda bakar: 10 s'den sonra susan sensör bugün yakalanmıyor.
 
@@ -107,6 +109,7 @@ Torino ölçütü (24'te 10, hedef 12): üç düzeltme denendi, üçü de önced
 
 - [ ] Bode, polar, yörünge, 1× faz izi, yavaş dönüş (runout) düzeltmesi. İlk sınama RK-4 kitinin keyphasor'lu kaydıyla; yazarın 1× eğrisi referans (`external-review.md`).
 - [ ] Eğrileri CSV olarak kaydetme, iki kalkışı üst üste çizme.
+- [ ] İkinci mil: iki devirli makinede N1, N2 ve bileşim çizgileri (dayanak makaleler `external-review.md`'de). Önce röportaj.
 - [ ] 26. Sabit bir çizginin kesişmesi rezonans gibi görünüyor (önemli)
 - [ ] 40. Gizli Order Waterfall bozuk (küçük)
 - [ ] 41. rotating_machinery_core.py programa bağlı değil (küçük)

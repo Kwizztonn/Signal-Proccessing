@@ -178,6 +178,18 @@ def test_band_power(runner: TestRunner, gui: gui_tests.GuiSession):
             off = float(np.max(np.abs(traces[out] / want - 1.0)))
             # 1e-9: the same sums, only rounding differs.
             runner.check(f"RMS band power, {name}, {out}", off < 1e-9, f"largest difference {100 * off:.2f} %")
+    view = trdsp.WaterfallPlotWidget()
+    band = {"order_extract_mode": "RMS band power", "order_bw": bw, "order_bw_unit": "Hz"}
+    for out, unit in (("Amplitude", "Amplitude (g (peak))"), ("Power", "Power ((g)²)"), ("PSD", "Power ((g)²)"), ("ASD", "Amplitude (g RMS)")):
+        for scale, ending in (("Linear", ""), ("dB", f" [dB re 1, {'10' if unit.startswith('Power') else '20'}log10]")):
+            of_map = trdsp.build_spectrum_ylabel(out, scale, "g (peak)")
+            view.set_state({**st, "out_type": out, "scale": scale, "colorbar_label": of_map, **band})
+            runner.check(f"RMS band power, {out}, {scale}: the axis names the unit of the sum, not of the density",
+                         view.order_trace_labels()[1] == unit + ending, view.order_trace_labels()[1])
+            view.set_state({**st, "out_type": out, "scale": scale, "colorbar_label": of_map, **band, "order_extract_mode": "Interpolated"})
+            runner.check(f"Interpolated trace, {out}, {scale}: the axis keeps the unit of the map",
+                         view.order_trace_labels()[1] == of_map, view.order_trace_labels()[1])
+    view.close()
     combo.setCurrentText(before)
     # 1 %: leakage outside the band and the measured vibration inside it.
     off = float(np.max(np.abs(traces["ASD"] * np.sqrt(2.0) / 10.0 - 1.0)))

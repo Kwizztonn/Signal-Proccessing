@@ -182,6 +182,19 @@ def get_amp_conv_factor_label(amp_conv: str, signal_kind: str):
     return 1.0, f"{unit} (peak)"
 
 
+def amplitude_factors(amp_conv: str, signal_kind: str, nfft: int) -> np.ndarray:
+    """Factor from the peak amplitude to the chosen one for every line of an rFFT of `nfft` samples.
+
+    A constant (0 Hz) and the alternating line at fs / 2 are no sinusoids: they are their own RMS value.
+    """
+    factors = np.full(nfft // 2 + 1, get_amp_conv_factor_label(amp_conv, signal_kind)[0])
+    if str(amp_conv).strip().lower() == "rms":
+        factors[0] = 1.0
+        if nfft % 2 == 0:
+            factors[-1] = 1.0
+    return factors
+
+
 def build_spectrum_ylabel(output_type: str, scale: str, unit_lbl: str) -> str:
     out = normalize_output_type(output_type) if "normalize_output_type" in globals() else (str(output_type).strip() or "Amplitude")
     base_unit = "mm/s" if "mm/s" in str(unit_lbl) else "g"
@@ -302,8 +315,7 @@ def compute_spectrum_frame(
         if nfft % 2 == 0 and A_peak.size > 1:
             A_peak[-1] *= 0.5
         if out == "Amplitude":
-            conv, _ = get_amp_conv_factor_label(amp_conv, signal_kind)
-            spec = A_peak * conv
+            spec = A_peak * amplitude_factors(amp_conv, signal_kind, nfft)
         else:
             spec = _amplitude_to_power(A_peak, nfft)
     return freqs, np.maximum(np.asarray(spec, dtype=np.float64), 0.0)
@@ -357,7 +369,7 @@ def compute_spectrum_frames_vectorized(
         w_sum = float(np.sum(w)) or float(nperseg)
         conv = 1.0
         if out_type == "Amplitude":
-            conv, _ = get_amp_conv_factor_label(amp_conv, signal_kind)
+            conv = amplitude_factors(amp_conv, signal_kind, nfft)
 
     pos = 0
     while pos < starts.size:
@@ -819,8 +831,7 @@ def compute_avg_spectrum_from_signal(
         P = np.vstack([_amplitude_to_power(row.copy(), nfft) for row in A_peak])
         P_avg = P.mean(axis=0)
         if out == "Amplitude":
-            conv, _ = get_amp_conv_factor_label(amp_conv, signal_kind)
-            spec = _power_to_peak_amplitude(P_avg, nfft) * conv
+            spec = _power_to_peak_amplitude(P_avg, nfft) * amplitude_factors(amp_conv, signal_kind, nfft)
         else:
             spec = P_avg
     if str(scale).strip().lower() == "db":
@@ -3659,7 +3670,14 @@ class WaterfallPlotWidget(QWidget):
             overlap_rpm = 4.0 * 60.0 * float(np.median(np.diff(self.freqs_analysis)))
             if float(np.nanmin(rpms)) < overlap_rpm:
                 rpm_label += f" (below {overlap_rpm:.0f} rpm neighbouring orders overlap: raise NFFT)"
-        return rpm_label, self.state.get("colorbar_label", "Amplitude")
+        label = self.state.get("colorbar_label", "Amplitude")
+        out = normalize_output_type(self.state.get("out_type", "Amplitude"))
+        if mode == "RMS band power" and bw > 0 and out in ("PSD", "ASD"):
+            # Summed over the band a density is the power in it (PSD) or the RMS value of it (ASD).
+            unit = "mm/s" if "mm/s" in label else "g"
+            label = build_spectrum_ylabel(*(("Power", self.state.get("scale", "Linear"), unit) if out == "PSD" else
+                                            ("Amplitude", self.state.get("scale", "Linear"), f"{unit} RMS")))
+        return rpm_label, label
 
     def _extract_order_trace(self, order_value: float):
         """Extract order trace using configured interpolation/peak/RMS-band mode.
@@ -7044,7 +7062,7 @@ class MainWindow(QMainWindow):
             _, unit_lbl = self._amp_conv_factor_label()
 
             base_info = (
-                f"Velocity is auto-generated from {self.cmb_data_source.currentText().lower()} acceleration: integrate, then HP 10 Hz, order 4"
+                f"Velocity is auto-generated from {self.cmb_data_source.currentText().lower()} acceleration: integrate, then HP 10 Hz, order 4 (halves a line at 10 Hz and removes those below: 1× of a shaft below 600 rpm is lost)"
                 if self._selected_signal_kind() == "vel"
                 else f"Data source: {self.cmb_data_source.currentText()}"
             )
@@ -8168,7 +8186,8 @@ on top of the result.</p>
   <li><b>DC bin</b> (0 Hz) and <b>Nyquist bin</b> (fs/2 for even NFFT): not doubled when computing one-sided amplitude.</li>
 </ul>
 <p><b>Velocity integration:</b> acceleration is integrated in the frequency domain, high-pass filtered at 10 Hz
-(4th-order Butterworth, zero-phase) to remove drift, and given in mm/s.</p>""")
+(4th-order Butterworth, zero-phase) to remove drift, and given in mm/s. The filter halves a line at 10 Hz and leaves
+0.4 % of one at 5 Hz: in mm/s the 1× line of a shaft slower than 600 rpm is not shown at its size.</p>""")
 
         # ── 5. Best Practices & Warnings ───────────────────────────────
         _section("5 · Best Practices & Warnings", """

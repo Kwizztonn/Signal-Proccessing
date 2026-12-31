@@ -242,6 +242,15 @@ def test_bearing_fault_frequency_formulas(runner: TestRunner):
     runner.check("FTF formula", abs(freqs["FTF"] - 12.0) < 1e-9, f"FTF={freqs['FTF']:.6f}")
 
 
+def test_band_is_reported_as_used(runner: TestRunner):
+    fs = 51200.0
+    x = np.sin(200.0 * np.arange(8192) / fs)
+    got = compute_envelope_spectrum(x, fs, (200.0, 30000.0))["band"]
+    runner.check("A band that ends above fs / 2 is reported up to fs / 2", got == (200.0, 25600.0), str(got))
+    got = compute_envelope_spectrum(x, fs, (200.0, 20000.0))["band"]
+    runner.check("A band below fs / 2 is reported as given", got == (200.0, 20000.0), str(got))
+
+
 def test_edge_cases(runner: TestRunner):
     for name, func in [
         ("Envelope rejects NaN", lambda: compute_envelope_spectrum([1.0, np.nan, 2.0], 1000.0)),
@@ -323,6 +332,7 @@ def main(argv: list[str] | None = None) -> int:
     test_kurtogram_grid_and_statistics(runner)
     outputs["spectral_kurtosis"] = test_spectral_kurtosis_transient_band(runner)
     test_bearing_fault_frequency_formulas(runner)
+    test_band_is_reported_as_used(runner)
     test_edge_cases(runner)
     save_figures(outputs, args.out_dir)
 

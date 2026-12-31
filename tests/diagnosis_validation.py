@@ -111,6 +111,17 @@ def test_line_search(runner: TestRunner) -> None:
                  and abs(found.hz - 30.03) < 1e-9 and found.height == bell.max(), f"{found}, {bell.max():.4f}")
 
 
+def test_line_between_zeros(runner: TestRunner) -> None:
+    """Noise-free spectra have lines whose neighbours are exactly 0, or equal: the frequency must stay a number."""
+    freqs = np.arange(200) * 0.5
+    for label, around in (("both neighbours 0", (0.0, 1.0, 0.0)), ("one neighbour 0", (0.0, 1.0, 0.5)), ("three equal lines", (1.0, 1.0, 1.0))):
+        spectrum = np.full(freqs.size, 1e-3)
+        spectrum[59:62] = around
+        found = shaft_line(freqs, spectrum, 30.0)
+        # 0.25 Hz: half a step of the frequency axis, the most an interpolation between three lines can move.
+        runner.check(f"Line with {label}", found is not None and abs(found.hz - 30.0) <= 0.25, str(found))
+
+
 def test_whitened_envelope_spectrum(runner: TestRunner) -> None:
     print("\nEnvelope spectrum of the whitened signal")
     for n in (1000, 1001):
@@ -977,6 +988,7 @@ def main(argv: list[str] | None = None) -> int:
     runner = TestRunner()
     test_line_score(runner)
     test_line_search(runner)
+    test_line_between_zeros(runner)
     test_whitened_envelope_spectrum(runner)
     for test in (test_healthy_limit, test_speed, test_raised, test_rows, test_row_rule, test_texts,
                  test_unconfirmed_speed, test_measured_speed, test_speed_of_each_part, test_half_order,

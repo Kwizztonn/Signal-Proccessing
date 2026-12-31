@@ -17,6 +17,14 @@
     date is not used to shift or refuse channels: files converted from UNV date the channels of one measurement a second apart.
   - R7: a cropped TDMS export writes its own `wf_samples` and crop window instead of those of a file that was cropped before.
   - R12: a record cropped out of a UNV, CSV or Excel file keeps its units in the TDMS file (`read_source_properties`, `column_units`).
+- Numbers and labels, phase 2b:
+  - R4: order traces in "RMS band power" of a PSD or ASD map are labelled with the unit of the sum, (g)² and g RMS, not with the density.
+  - R8: with the amplitude convention RMS the lines at 0 Hz and at half the sampling frequency are no longer divided by √2 (a constant of 2
+    read 1.414). One function, `amplitude_factors`, now serves the three spectrum kernels.
+  - R9: an envelope band that ends above half the sampling frequency is reported as far as it was used.
+  - R11: in mm/s the line under the settings and the help say that the 10 Hz high-pass halves a line at 10 Hz and removes 1× of a shaft
+    below 600 rpm. The cut-off itself is unchanged.
+  - R14: the frequency of a line whose neighbours are exactly 0, or as high as the line, is a number again (it was NaN).
 
 ## 2026-12-30
 

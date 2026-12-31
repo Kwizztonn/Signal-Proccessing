@@ -74,6 +74,8 @@ def test_velocity(runner: TestRunner, gui: gui_tests.GuiSession, car: np.ndarray
     w.plot()
     gui.wait()
     runner.check("Velocity is plotted without an error", not (errors := gui.take_errors()), str(errors))
+    runner.check("The line under the settings says what the 10 Hz high-pass costs", "1× of a shaft below 600 rpm" in w.lbl_fft_info.text(),
+                 w.lbl_fft_info.text())
     series = gui.state("avg")["series"][0]
     x, y = np.asarray(series["x"], float), np.asarray(series["y"], float)
     # The program's 10 Hz high-pass: Butterworth of order 4, forwards and backwards.
@@ -157,6 +159,28 @@ def test_against_filtfilt(runner: TestRunner, gui: gui_tests.GuiSession, car: np
                      off < 1e-5 and to_scipy < 1e-3, f"{off:.1e}, SciPy {to_scipy:.1e} of the RMS")
 
 
+def test_rms_of_the_end_lines(runner: TestRunner, gui: gui_tests.GuiSession, car: np.ndarray) -> None:
+    """A constant and the alternating line at half the sampling frequency are their own RMS value: no division by sqrt(2)."""
+    fs, n = 1024, 1024
+    t = np.arange(4 * n) / fs
+    signals = {"constant 2": (np.full(t.size, 2.0), 0), "2, -2, 2, ... (fs / 2)": (2.0 * (-1.0) ** np.arange(t.size), -1),
+               "sine of amplitude 2 at 100 Hz": (2.0 * np.sin(2 * np.pi * 100.0 * t), 100)}
+    kernels = {
+        "averaged": lambda x, conv: trdsp.compute_avg_spectrum_from_signal(x, fs, n, 50.0, "Amplitude", "Linear", conv, "acc")[1],
+        "one frame": lambda x, conv: trdsp.compute_spectrum_frame(x[:n], fs, n, conv)[1],
+        "frames of the maps": lambda x, conv: trdsp.compute_spectrum_frames_vectorized(x, np.array([0, n]), n, fs, n, amp_conv=conv)[1],
+    }
+    for label, (x, line) in signals.items():
+        rms = float(np.sqrt(np.mean(x * x)))
+        for kernel, spectrum in kernels.items():
+            got = {conv: float(spectrum(x, conv)[line]) for conv in ("RMS", "Peak")}
+            # 1e-9: sums of 1024 products.
+            runner.check(f"RMS of {label}, {kernel}: {rms:.4f}, peak 2", abs(got["RMS"] - rms) < 1e-9 and abs(got["Peak"] - 2.0) < 1e-9, str(got))
+    odd = trdsp.compute_spectrum_frame(np.sin(2 * np.pi * 100.0 * np.arange(1023) / 1023), 1023, 1023, "RMS")[1]
+    # An odd NFFT has no line at fs / 2: its last line is an ordinary one. 1e-9 as above.
+    runner.check("Odd NFFT: the last line stays an ordinary line", abs(odd[100] - np.sqrt(0.5)) < 1e-9 and odd.size == 512, f"{odd[100]:.6f}")
+
+
 def test_refused_input(runner: TestRunner, gui: gui_tests.GuiSession, car: np.ndarray) -> None:
     x, rpm = car[:4096], np.full(4096, 3000.0)
     cases = {
@@ -209,7 +233,7 @@ def main() -> int:
     runner, car = TestRunner(), car_record()
     with tempfile.TemporaryDirectory() as work_dir:
         gui = gui_tests.GuiSession(work_dir)
-        for test in (test_velocity, test_order_filter_in_program, test_isolate_order, test_against_filtfilt, test_refused_input,
+        for test in (test_velocity, test_order_filter_in_program, test_isolate_order, test_rms_of_the_end_lines, test_against_filtfilt, test_refused_input,
                      test_angle_spectrum):
             print(f"\n{test.__name__}")
             try:

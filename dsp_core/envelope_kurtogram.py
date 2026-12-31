@@ -179,7 +179,7 @@ def compute_envelope_spectrum(
     if band is not None:
         sos = _band_sos(fs, band)
         x_proc = _safe_zero_phase_filter(sos, x_proc)
-        band_out: tuple[float, float] | None = (float(band[0]), float(band[1]))
+        band_out: tuple[float, float] | None = (float(band[0]), min(float(band[1]), 0.5 * fs))  # as the filter used it
     else:
         band_out = None
 

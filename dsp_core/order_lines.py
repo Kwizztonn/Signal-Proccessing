@@ -88,8 +88,10 @@ def _find_line(freqs: _Array, spectrum: _Array, centre_hz: float, half_hz: float
     floor = np.median(height[~inside])
     if height[best] < max(LINE_RATIO * floor, NEIGHBOUR * height.max()):
         return None
-    left, top, right = np.log(height[best - 1:best + 2])  # [Gasior2004]
-    shift = 0.5 * (left - right) / (left - 2 * top + right)  # in steps of ``freqs``, -0.5 to 0.5
+    # [Gasior2004]; a noise-free spectrum has neighbours that are exactly 0, or as high as the line.
+    left, top, right = np.log(np.maximum(height[best - 1:best + 2], np.finfo(np.float64).tiny))
+    bend = left - 2 * top + right
+    shift = 0.5 * (left - right) / bend if bend else 0.0  # in steps of ``freqs``, -0.5 to 0.5
     return Line(float(hz[best] + shift * (hz[1] - hz[0])), float(height[best]), float(floor))
 
 

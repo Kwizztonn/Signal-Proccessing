@@ -15,6 +15,10 @@
    Do instead: push right after each commit.
 4. **[2026-12-29] `7z` crashes on the Paderborn .rar archives and leaves truncated files**
    Do instead: extract with `bsdtar -xf <archive>`.
+5. **[2026-12-31] A test that counts values strictly inside a range passes a wrong value that lies on its edge (frame at exactly 35000 rpm)**
+   Do instead: state the expected set and compare with it; after a fix, rerun the probe of whoever reported the fault, not only the own test.
+6. **[2026-12-31] A fix that hands screen limits to an export changes the figure also when nothing is zoomed**
+   Do instead: run `tests/ui_snapshot.py` after every export change; apply screen state only where the user changed it.
 
 ## Domain Behavior Guardrails
 1. **[2026-12-22] On a nearly noise-free signal the kurtogram band misses the resonance, even with ideal filters**

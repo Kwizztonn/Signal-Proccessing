@@ -30,9 +30,9 @@ from numpy.typing import ArrayLike, NDArray
 from scipy import stats
 
 from dsp_core.bearing_score import BEARING_LIMIT, SCORE_SECONDS, SLIP, Scored, race_scores
-from dsp_core.diagnostic_records import checked_records, record_warnings
-from dsp_core.order_lines import (HALF_ORDER_REVOLUTIONS, ORDER_WIDTH, ORDERS, Line, amplitude_spectrum, half_order,
-                                  is_order, order_amplitudes, order_line, second_line, shaft_line)
+from dsp_core.diagnostic_records import checked_records, healthy_warnings, hz_text, record_warnings, speed_warnings
+from dsp_core.order_lines import (ORDER_WIDTH, ORDERS, Line, amplitude_spectrum, half_order, is_order,
+                                  order_amplitudes, order_line, shaft_line)
 
 __all__ = ["Diagnosis", "Finding", "diagnose", "healthy_limit"]
 
@@ -50,7 +50,7 @@ _Array = NDArray[np.float64]
 
 @dataclass(frozen=True)
 class Finding:
-    """One row of the table; ``result`` is "Check", "No sign" (shaft orders only) or "No verdict"."""
+    """One row of the table; ``result`` is "Check", "No sign" (order rows and overall level) or "No verdict"."""
 
     fault: str
     result: str
@@ -138,11 +138,6 @@ def _shared_lines(rates: Mapping[str, float], shaft_hz: float) -> list[list[str]
              if abs(hz - k * shaft_hz) <= slip_hz + ORDER_WIDTH * k * shaft_hz] for k in ORDERS]
 
 
-def _hz_text(hz: float, step_hz: float) -> str:
-    """Return ``hz`` with at least 2 decimals, enough to tell lines one step ``step_hz`` [Hz] apart."""
-    return f"{hz:.{max(2, int(np.ceil(-np.log10(step_hz))))}f} Hz"
-
-
 def _judge_order(order: int, amplitude: float | None, healthy: Sequence[float | None], has_line: bool,
                  other_line: str | None, shared: Sequence[str], factor: float, unit: str) -> tuple[bool | None, str]:
     """
@@ -190,7 +185,7 @@ def _judge_orders(freqs: _Array, spectrum: _Array, line: Line | None, shaft_hz: 
         own = order_line(freqs, spectrum, k, shaft_hz)
         other_line = None
         if line and own and not is_order(own, k, shaft_hz, step_hz):
-            other_line = _hz_text(own.hz, step_hz) if own.hz < 10.0 else f"{own.hz:.1f} Hz"
+            other_line = hz_text(own.hz, step_hz) if own.hz < 10.0 else f"{own.hz:.1f} Hz"
         judged.append(_judge_order(k, amplitude, [values[k - 1] for _, values in healthy.values()], own is not None,
                                    other_line, shared, factor, unit))
     raised, texts = zip(*judged)
@@ -248,7 +243,7 @@ def _order_finding(row: _OrderRow, raised: Sequence[bool | None], texts: Sequenc
     return Finding(row.fault, result, ". ".join(filter(None, ["; ".join(texts[k - 1] for k in row.orders), *ending])))
 
 
-def _overall_finding(level: float, healthy: Sequence[float]) -> Finding:
+def _overall_finding(level: float, healthy: Sequence[float], unclear: Sequence[str] = ()) -> Finding:
     """
     Judge the r.m.s. value ``level`` of the tested record against those of the ``healthy`` records, all > 0.
 
@@ -265,6 +260,8 @@ def _overall_finding(level: float, healthy: Sequence[float]) -> Finding:
                                                  "recording to see where it rose")
     if limit > MAX_LIMIT_RATIO * mean:
         return Finding("Overall level", "No verdict", f"{text} (healthy records differ too much)")
+    if unclear:  # the record may not be of the machine at this speed: no row then says "No sign"
+        return Finding("Overall level", "No verdict", f"{text}. {'. '.join(unclear)}")
     return Finding("Overall level", "No sign", f"{text}. A fault can be present without a higher overall level")
 
 
@@ -319,46 +316,18 @@ def _bearing_part(records: Sequence[tuple[str, _Array]], fs: float, entered_hz: 
         return rows, [[] for _ in ORDERS], []
     x = records[0][1]
     (outer, inner, ball), rates, shaft_hz, confirmed = race_scores(x, fs, entered_hz, bearing, rpm_measured)
-    others = [race_scores(signal, fs, entered_hz, bearing, rpm_measured)[0] for _, signal in records[1:]]
+    n = min(x.size, round(SCORE_SECONDS * fs))  # the score grows with the length: all records on the same one
+    others = [race_scores(signal[:n], fs, entered_hz, bearing, rpm_measured)[0] for _, signal in records[1:]
+              if signal.size >= n]
+    notes = [f"{name}: shorter than the scored {round(n / fs, 2):g} s, its bearing score is not shown"
+             for name, signal in records[1:] if signal.size < n]
     in_healthy = [_healthy_scores([scored[race] for scored in others]) for race in (0, 1)]
     ball_text = f"{ball[0]}: {ball[2] or f'score {ball[1]:.2f}'}"
     rows = [_race_finding("outer race", outer, "inner race", inner[1], confirmed, in_healthy[0]),
             _race_finding("inner race", inner, "outer race", outer[1], confirmed, in_healthy[1]),
             Finding("Bearing, ball", "No verdict", f"{ball_text}. Not reliable enough to judge. {_CHECK_BEARING}")]
     scored = any(score is not None for _, score, _ in (outer, inner, ball)) and x.size > round(SCORE_SECONDS * fs)
-    return rows, _shared_lines(rates, shaft_hz), [f"bearing score from the first {SCORE_SECONDS:g} s"] * scored
-
-
-def _speed_warnings(freqs: _Array, spectrum: _Array, line: Line | None, rpm: float, revolutions: float,
-                    step_hz: float, source: str) -> list[str]:
-    """Return what to know about the speed of the tested record; ``rpm`` as given, ``step_hz`` = 1 / record length."""
-    warnings = [] if line else [f"no clear 1× line within 2 % of {rpm:g} rpm; the {source} speed is used"]
-    if line and (second_hz := second_line(freqs, spectrum, line, step_hz)):
-        warnings.append(f"two lines near 1×: {_hz_text(line.hz, step_hz)} (used) and {_hz_text(second_hz, step_hz)}")
-    if line and abs(away := 60 * line.hz / rpm - 1) > max(0.005, 60 * step_hz / rpm):
-        side = "above" if away > 0 else "below"
-        warnings.append(f"1× line at {60 * line.hz:.5g} rpm, {abs(100 * away):.1f} % {side} the {source} {rpm:g} rpm: "
-                        "the orders are read from the line"
-                        + ", the bearing lines from the measured speed" * (source == "measured"))
-    if revolutions < HALF_ORDER_REVOLUTIONS:
-        warnings.append(f"½× line not searched: {int(revolutions)} of {HALF_ORDER_REVOLUTIONS} revolutions")
-    return warnings
-
-
-def _healthy_warnings(healthy: Mapping[str, Line | None], line: Line | None, step_hz: float) -> list[str]:
-    """
-    Return what limits the comparison of the 1x ``line`` with those of the ``healthy`` records.
-
-    Speeds differ if they are more than 0.5 % and one step ``step_hz`` = 1 / compared length [Hz] apart.
-    """
-    warnings = []
-    if 0 < len(healthy) < 5:
-        warnings.append(f"{len(healthy)} healthy recording{'s' * (len(healthy) > 1)}: 5 or more give a tighter limit")
-    warnings += [f"{name} has no clear 1× line" for name, own in healthy.items() if own is None]
-    warnings += [f"{name} runs at {60 * own.hz:.5g} rpm, the tested signal at {60 * line.hz:.5g} rpm"
-                 for name, own in healthy.items()
-                 if line and own and abs(own.hz - line.hz) > max(0.005 * line.hz, step_hz)]
-    return warnings
+    return rows, _shared_lines(rates, shaft_hz), [f"bearing score from the first {SCORE_SECONDS:g} s"] * scored + notes
 
 
 def diagnose(x: ArrayLike, fs: float, rpm: float, bearing: Mapping[str, float] | None = None,
@@ -391,10 +360,10 @@ def diagnose(x: ArrayLike, fs: float, rpm: float, bearing: Mapping[str, float] |
     levels = [float(np.std(signal[:common])) for _, signal in records]  # r.m.s. about the mean
     findings = (*bearing_rows,
                 *(_order_finding(row, orders.raised, orders.texts, reasons) for row in _ORDER_ROWS),
-                _overall_finding(levels[0], levels[1:]),
+                _overall_finding(levels[0], levels[1:], [reason for reason in reasons if "1× line" in reason]),
                 *_unjudged_faults(half, half_text))
-    warnings = (*_speed_warnings(freqs, spectrum, line, rpm, revolutions, fs / tested.size,
+    warnings = (*speed_warnings(freqs, spectrum, line, rpm, revolutions, fs / tested.size,
                                  "measured" if rpm_measured else "entered"),
-                *_healthy_warnings(orders.healthy_lines, orders.line, fs / common),
+                *healthy_warnings(orders.healthy_lines, orders.line, fs / common),
                 *record_warnings(records, fs, common), *bearing_notes)
     return Diagnosis(findings, 60 * shaft_hz, line is not None, orders.amplitudes, orders.raised, half, warnings)

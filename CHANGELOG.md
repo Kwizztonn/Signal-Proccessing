@@ -26,6 +26,21 @@
 - `.claude/skills/trdsp-verify/SKILL.md`: the suites to run after a change of the diagnosis rules, and how to compare screenshots when a
   tab is added. `AGENTS.md` ("This repo"): the tab, the exam suites and the known misses.
 - Coverage floor 76 → 78 % (measured 78.29 %).
+- After an independent review of the phase (no critical finding, four important ones, all fixed test-first):
+  - The healthy bearing scores are taken on the scored length of the tested record, as the score grows with the
+    length; a shorter healthy recording is left out with a note.
+  - "Overall level" says "No verdict" instead of "No sign" when the tested or a healthy record has no clear 1× line,
+    as the specification asks of every row.
+  - The message on a constant stretch says that its times count from the start of the analysed part, and writes
+    them in plain seconds beyond 1000 s. The stretch must be longer than one revolution (one sample more than
+    before) and longer than 4 equal samples.
+  - Speeds from 100 000 rpm are written in full in the notes (`121800 rpm`, not `1.218e+05 rpm`).
+  - An RPM channel whose mean is not positive is refused with a message of its own.
+  - Warnings on the speed moved to `dsp_core/diagnostic_records.py`; `diagnostic_rules.py` is back under 400 lines.
+  - Tests: pass mark 22 takes the level of each signal from a computation of its own, not from the row it judges
+    (0 of 234 as before; the row agrees with it to 0.005); the fourth exam counts a refused window against both
+    marks (none was refused); the test of uncaught errors waits for the errors instead of 1.5 s, it failed on a
+    busy machine.
 
 ## 2026-12-31
 

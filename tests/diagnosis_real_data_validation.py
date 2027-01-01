@@ -304,18 +304,33 @@ def test_torino(runner: TestRunner, cache_dir: str) -> None:
 # ── Zenodo 14388093: criteria 4, 5 and 6 ────────────────────────────────────
 
 
-def judge_rotor(cache_dir: str) -> dict[tuple[str, int, int, str], Diagnosis | None]:
-    """Return the diagnosis of every tested (condition, speed [Hz], file, sensor) against the healthy files."""
+def level_by_hand(x: np.ndarray, healthy: Iterable[np.ndarray]) -> float:
+    """Return the r.m.s. value of ``x`` about its mean over the geometric mean of those of ``healthy``.
+
+    All over the length of the shortest record, as docs/specs/diagnosis.md compares amplitudes.
+    """
+    records = [x, *healthy]
+    common = min(y.size for y in records)
+    rms = [np.sqrt(np.mean((y[:common] - y[:common].mean()) ** 2)) for y in records]
+    return float(rms[0] / np.exp(np.mean(np.log(rms[1:]))))
+
+
+def judge_rotor(cache_dir: str) -> dict[tuple[str, int, int, str], tuple[Diagnosis | None, float]]:
+    """
+    Return the diagnosis of every tested (condition, speed [Hz], file, sensor) against the healthy files, and its
+    level against theirs computed here.
+    """
     tested = [(condition, number) for condition in ("healthy", "misaligned", "unbalanced", "unbalanced NDE", "bearing")
               for number in ROTOR_TESTED]
     cases = [(c, speed, n) for speed in SPEEDS_HZ for c, n in dict.fromkeys(ROTOR_REFERENCES + tested)]
     keys = [(*case, channel) for case in cases for channel in CHANNELS]
     signals = {key: r.signal for key, r in zip(keys, rotor_recordings(cache_dir, cases), strict=True)}
 
-    def one(key: tuple[str, int, int, str]) -> Diagnosis | None:
+    def one(key: tuple[str, int, int, str]) -> tuple[Diagnosis | None, float]:
         _, speed, _, channel = key
         healthy = {f"{c} {n}": signals[c, speed, n, channel] for c, n in ROTOR_REFERENCES}
-        return judge(str(key), signals[key], ROTOR_FS_HZ, 60 * speed, healthy=healthy)
+        return (judge(str(key), signals[key], ROTOR_FS_HZ, 60 * speed, healthy=healthy),
+                level_by_hand(signals[key], healthy.values()))
 
     judged = [(c, speed, n, channel) for speed in SPEEDS_HZ for c, n in tested for channel in CHANNELS]
     with ThreadPoolExecutor(4) as pool:
@@ -324,7 +339,8 @@ def judge_rotor(cache_dir: str) -> dict[tuple[str, int, int, str], Diagnosis | N
 
 def test_rotor(runner: TestRunner, cache_dir: str) -> None:
     print("\nZenodo 14388093: two-disc rotor, four sensors")
-    found = judge_rotor(cache_dir)
+    judged = judge_rotor(cache_dir)
+    found = {key: d for key, (d, _) in judged.items()}
     check_complete(runner, "Zenodo", found.values())
     healthy = {key: d for key, d in found.items() if key[0] == "healthy"}
     n_raised, n_open, total = report_raised("healthy", healthy.values())
@@ -333,10 +349,14 @@ def test_rotor(runner: TestRunner, cache_dir: str) -> None:
     print("  4: healthy signals at 30 and 40 Hz with Looseness Check: 0 of 80 (first rules, 2026-12-28; row closed)")
     alarms = sum(gives(d, OVERALL, "Check") for d in healthy.values())
     runner.check("21: healthy signals with Overall level Check, at most 8", alarms <= 8, f"{alarms} of {len(healthy)}")
-    loud = [d for key, d in found.items() if key[0] != "healthy" and d is not None and level_ratio(d) >= 2.0]
-    silent = sum(not any(f.result == "Check" for f in d.findings) for d in loud)
+    # The level is computed here, not read from the row: a wrong r.m.s. value in the rules must not choose the signals.
+    loud = [d for key, (d, level) in judged.items() if key[0] != "healthy" and level >= 2.0]
+    silent = sum(d is None or not any(f.result == "Check" for f in d.findings) for d in loud)
     runner.check("22: faulty signals at twice the healthy level or more without any Check, at most 10 %",
                  bool(loud) and silent <= 0.1 * len(loud), f"{silent} of {len(loud)} (before the row: 187 of 285)")
+    # Two decimals are shown; half a unit of the last one, and the rounding of the division.
+    apart = max(abs(level_ratio(d) - level) for d, level in judged.values() if d is not None)
+    runner.check("22: the level in the row is the level computed here", apart <= 0.00501, f"largest difference {apart:.4f}")
 
     hits = {(disk, speed): sum(any(first_order_raised(found[disk, speed, n, channel]) for channel in CHANNELS)
                                for n in ROTOR_TESTED)

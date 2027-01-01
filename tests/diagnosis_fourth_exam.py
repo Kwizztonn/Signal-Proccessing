@@ -95,8 +95,8 @@ def load(cache_dir: str, name: str) -> tuple[FloatArray, float, float, FloatArra
 
 
 def notes(diagnosis, *starts: str) -> bool:
-    """Tell whether a warning of ``diagnosis`` begins with one of ``starts``; a refused window has them all."""
-    return diagnosis is None or any(warning.startswith(starts) for warning in diagnosis.warnings)
+    """Tell whether a warning of ``diagnosis`` begins with one of ``starts``; a refused window has none."""
+    return diagnosis is not None and any(warning.startswith(starts) for warning in diagnosis.warnings)
 
 
 def examine(runner: TestRunner, cache_dir: str, name: str) -> None:
@@ -109,6 +109,8 @@ def examine(runner: TestRunner, cache_dir: str, name: str) -> None:
     right, wrong, away = [], [], []
     for first, mean_hz in chosen:
         begin = round((t0 + first * dt - start) * fs)
+        if not 0 <= begin <= signal.size - length:
+            raise ValueError(f"{name}: the window at {t0 + first * dt:.0f} s lies outside the signal")
         x = signal[begin:begin + length]
         label = f"{name} {t0 + first * dt:.0f} s"
         right.append(judge(label, x, fs, 60 * mean_hz, rpm_measured=True))
@@ -116,7 +118,7 @@ def examine(runner: TestRunner, cache_dir: str, name: str) -> None:
         if right[-1] is not None and right[-1].speed_found:
             away.append(100 * (right[-1].rpm / (60 * mean_hz) - 1))
     lined = [i for i, d in enumerate(right) if d is None or d.speed_found]
-    agree = sum(not notes(right[i], AWAY) for i in lined)
+    agree = sum(right[i] is not None and not notes(right[i], AWAY) for i in lined)  # a refused window counts against both
     told = sum(notes(wrong[i], AWAY, NO_LINE) for i in lined)
     print(f"  {name}: {len(chosen)} windows of {recording.seconds:g} s at {fs:.0f} Hz, {right.count(None)} refused, "
           f"{len(lined)} with a 1× line; line against encoder [%]: median {np.median(away) if away else np.nan:+.3f}, "
@@ -152,7 +154,7 @@ def test_helpers(runner: TestRunner) -> None:
         warnings: tuple[str, ...]
 
     runner.check("notes", notes(Made(("1× line at 1827 rpm, 1.5 % above",)), AWAY) and not notes(Made(("two lines",)), AWAY)
-                 and notes(None, AWAY) and notes(Made(("no clear 1× line within 2 %",)), AWAY, NO_LINE), "as expected")
+                 and not notes(None, AWAY) and notes(Made(("no clear 1× line within 2 %",)), AWAY, NO_LINE), "as expected")
 
 
 def main(argv: list[str] | None = None) -> int:

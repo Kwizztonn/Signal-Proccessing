@@ -1241,6 +1241,13 @@ def check_unusable_speed(runner: TestRunner, gui: GuiSession) -> None:
     errors = gui.take_errors()
     runner.check("A speed that changes in the window is reported", len(errors) == 1 and gui.state("diagnosis") is state
                  and "The speed varies by 5.0 % in the window, at most 2 % is possible; crop it" in errors[0], str(errors))
+    for what, record in (("around zero", np.array([-1.0, 1.0, -1.0, 1.0])), ("below zero", np.full(4, -1800.0))):
+        try:
+            message = f"no error, {trdsp.steady_speed(record)}"
+        except ValueError as exc:
+            message = str(exc)
+        runner.check(f"A speed record {what} is refused as not positive", "a positive speed is needed" in message
+                     and "varies" not in message, message)
     path, w.wf_rpm_path = w.wf_rpm_path, None
     run_diagnosis(gui)
     w.wf_rpm_path = path
@@ -1750,7 +1757,7 @@ import os, sys, threading
 sys.path.insert(0, {REPO_ROOT!r})
 os.environ["QT_QPA_PLATFORM"] = "offscreen"
 import {trdsp.__name__} as trdsp
-boxes = []
+boxes, fired = [], []
 def box(parent, title, text):
     boxes.append((threading.current_thread() is threading.main_thread(), title, text))
 trdsp.QMessageBox.critical = staticmethod(box)
@@ -1760,17 +1767,23 @@ class Broken(trdsp.QThread):
 def in_the_program():
     window = next(w for w in trdsp.QApplication.topLevelWidgets() if isinstance(w, trdsp.MainWindow))
     for _ in range(3):
-        trdsp.QTimer.singleShot(0, lambda: {{}}["no such key"])  # the same fault three times
+        trdsp.QTimer.singleShot(0, lambda: (fired.append(1), {{}}["no such key"]))  # the same fault three times
     window.broken = Broken()
     window.broken.start()
     window.current_path = "no such file.tdms"
     window._start_file_open_worker("no such file.tdms")
-    trdsp.QTimer.singleShot(1500, lambda: (print(boxes), trdsp.QApplication.quit()))
+    def report(polls=[0]):  # a fixed wait was too short on a busy machine
+        polls[0] += 1
+        if (len(boxes) >= 3 and len(fired) == 3) or polls[0] > 400:
+            trdsp.QTimer.singleShot(500, lambda: (print(boxes), trdsp.QApplication.quit()))  # time for a repeated box
+        else:
+            trdsp.QTimer.singleShot(100, report)
+    report()
 trdsp._close_pyinstaller_splash = in_the_program  # main() calls it when the window is up
 trdsp.main()
 """
     env = {**os.environ, "XDG_DATA_HOME": data_dir}
-    run = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, timeout=30, env=env)
+    run = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, timeout=90, env=env)
     path = os.path.join(data_dir, "TRDSP", "trdsp.log")
     log = Path(path).read_text(encoding="utf-8") if os.path.exists(path) else ""
     boxes = ast.literal_eval(run.stdout) if run.stdout.startswith("[") else []

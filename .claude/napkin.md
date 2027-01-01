@@ -19,6 +19,10 @@
    Do instead: state the expected set and compare with it; after a fix, rerun the probe of whoever reported the fault, not only the own test.
 6. **[2026-12-31] A fix that hands screen limits to an export changes the figure also when nothing is zoomed**
    Do instead: run `tests/ui_snapshot.py` after every export change; apply screen state only where the user changed it.
+7. **[2027-01-01] `ruff check --fix` without `--select F` rewrites the imports of every file it is given**
+   Do instead: always pass `--select F`, as `tests/run_all.sh` does; after any `--fix` read `git diff --stat` before going on.
+8. **[2027-01-01] A pass mark whose population is read from the text of the row it judges cannot fail**
+   Do instead: compute the deciding quantity in the test from the raw signal, and check that the row agrees with it.
 
 ## Domain Behavior Guardrails
 1. **[2027-01-01] A speed sensor need not sit on the shaft the accelerometer shows**

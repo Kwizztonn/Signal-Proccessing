@@ -49,8 +49,10 @@ def steady_speed(rpm: np.ndarray) -> float:
     """
     low, high = np.percentile(rpm, [1, 99])
     mean = float(np.mean(rpm))
-    if high - low > MAX_SPEED_CHANGE * abs(mean):
-        raise ValueError(f"The speed varies by {100 * (high - low) / abs(mean):.1f} % in the window, at most "
+    if not mean > 0:
+        raise ValueError(f"The RPM channel gives {mean:.4g} rpm in the window: a positive speed is needed")
+    if high - low > MAX_SPEED_CHANGE * mean:
+        raise ValueError(f"The speed varies by {100 * (high - low) / mean:.1f} % in the window, at most "
                          f"{100 * MAX_SPEED_CHANGE:g} % is possible; crop it")
     return mean
 

@@ -123,9 +123,11 @@ Ekran tasarımı için önce kısa röportaj yapılır. Geçme ölçütleri o be
 
 ## Faz 5. Yardım, kılavuz ve kod yapısı
 
-- [ ] HTML yardım ve PDF kılavuz (`docs/specs/help-manual.md`), ekranlar oturduktan sonra.
+- [ ] HTML yardım ve PDF kılavuz (`docs/specs/help-manual.md`), ekranlar oturduktan sonra. Program içi yardımda Teşhis sekmesi henüz yok.
 - [ ] 42. PyQt6 lisansı ve üçüncü taraf bildirimi eksik (önemli)
-- [ ] 43. Ana dosya 9.926 satır; 40 fonksiyon aşırı karmaşık (önemli)
+- [ ] 43. Ana dosya 9.926 satır; 40 fonksiyon aşırı karmaşık (önemli). Faz 3'ten sonra yaklaşık 10.200 satır: Teşhis sekmesinin kurulumu ve
+  işçi fonksiyonları (yaklaşık 150 satır) öbür sekmelerin düzeniyle ana dosyada; bölünürken onlarla birlikte taşınır.
+- [ ] Teşhis sekmesi, küçükler: sağlam kayıt listesinden tek dosya çıkarma, galeri kartında tablonun dar görünmesi.
 - [ ] Kritik fonksiyon listesi, `mypy --strict`, `lint-imports`.
 - [ ] `.gitattributes`, `LICENSE`, README; testlerin Windows'ta ve çekme isteklerinde de koşması.
 

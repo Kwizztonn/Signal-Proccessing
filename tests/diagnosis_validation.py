@@ -34,8 +34,8 @@ if REPO_ROOT not in sys.path:
 from dsp_core import bearing_score  # noqa: E402
 from dsp_core.bearing_score import BEARING_LIMIT, line_score, whitened_envelope_spectrum  # noqa: E402
 from dsp_core.diagnostic_records import MAX_SAMPLES  # noqa: E402
-from dsp_core.diagnostic_rules import (_ORDER_ROWS, Diagnosis, _order_finding, _shared_lines,  # noqa: E402
-                                       diagnose, healthy_limit)
+from dsp_core.diagnostic_rules import (_ORDER_ROWS, Diagnosis, _healthy_scores, _order_finding,  # noqa: E402
+                                       _shared_lines, diagnose, healthy_limit)
 from dsp_core.envelope_kurtogram import compute_envelope_spectrum  # noqa: E402
 from dsp_core.order_lines import order_line, shaft_line  # noqa: E402
 from tests.envelope_validation import TestRunner  # noqa: E402
@@ -63,6 +63,7 @@ ON_HARMONICS = {"n_balls": 8, "d_ball": 10.0, "d_pitch": 40.0, "contact_angle": 
 B6309 = {"n_balls": 8, "d_ball": 17.462, "d_pitch": 72.5, "contact_angle": 0.0}  # BPFO 3.04x, BPFI 4.96x
 UNCONFIRMED = "No clear 1× line: speed not confirmed"  # bearing rows
 NO_LINE = "No clear 1× line in the tested signal"  # order rows
+ANALYSED = ", counted from the start of the analysed part"  # the place of a constant stretch
 
 
 def spectrum_with(lines_hz: list[float], height: float) -> np.ndarray:
@@ -457,6 +458,15 @@ def test_unconfirmed_speed(runner: TestRunner) -> None:
     d = diagnose(machine({**raised(3.0, *BASE), 0.5: 0.2}), 3000.0, 1860.0, healthy=healthy)
     runner.check("speed 3 % off", "No sign" not in results(d) and False not in (*d.raised, d.half_order_line)
                  and all(NO_LINE in evidence(d, fault) for fault in ORDER_ROWS), f"{results(d)}, raised {d.raised}")
+    quiet = diagnose(machine(BASE), 3000.0, 1860.0, healthy=healthy)
+    runner.check("speed 3 % off, nothing raised: no row says No sign", "No sign" not in [f.result for f in quiet.findings]
+                 and results(quiet, (OVERALL,)) == ["No verdict"]
+                 and evidence(quiet, OVERALL) == ("RMS 1.00 times the healthy mean, limit 2.18 times. "
+                                                  f"{NO_LINE}. No clear 1× line in {', '.join(NAMES)}"),
+                 f"{[f.result for f in quiet.findings]}, {evidence(quiet, OVERALL)}")
+    loud = diagnose(machine(raised(3.0, *BASE)), 3000.0, 1860.0, healthy=healthy)
+    runner.check("speed 3 % off, three times the level: still Check", results(loud, (OVERALL,)) == ["Check"],
+                 evidence(loud, OVERALL))
     d = diagnose(modulated(0.2, 0.0), 12000.0, 1860.0, bearing=BALLS_9)
     runner.check("speed 3 % off: races", set(results(d, RACES)) <= {"Check", "No verdict"}, f"{results(d, RACES)}")
     d = diagnose(modulated(0.2, 0.0, shaft=0.0), 12000.0, 1800.0, bearing=BALLS_9)
@@ -949,26 +959,14 @@ def test_errors(runner: TestRunner) -> None:
     late = machine(BASE, revs=400)
     late[:x.size] = 0.13
 
-    def held(samples: int) -> np.ndarray:
-        """Return 10 s whose value stays as it is for ``samples`` samples from 5 s on; a revolution is 100 samples."""
-        record = machine(BASE, revs=300)
-        record[15000:15000 + samples] = record[15000]
-        return record
-
-    runner.check("one revolution constant is accepted", diagnose(held(100), 3000.0, 1800.0).rpm > 0, "no error")
-    fast = np.random.default_rng(3).standard_normal(6000)
-    fast[100:103] = fast[100]  # a revolution is 1.5 samples: three equal samples are no silent stretch
-    runner.check("three equal samples of a fast shaft are accepted", diagnose(fast, 3000.0, 120000.0).rpm > 0, "no error")
     cases = [  # name, words of the message, signal, fs, rpm, other arguments
         ("NaN", "tested signal: contains NaN", with_nan, 3000.0, 1800.0, {}),
-        ("constant record", "tested signal: constant from 0 s to 6.67 s; crop the record", flat[:20000], 3000.0, 1800.0,
-         {}),
+        ("constant record", f"tested signal: constant from 0 s to 6.67 s{ANALYSED}; crop the record", flat[:20000],
+         3000.0, 1800.0, {}),
         ("constant for 10 of 20 s", "tested signal: constant from 0 s to 10 s", np.r_[flat, machine(BASE, revs=300)],
          3000.0, 1800.0, {}),
         ("silent after 10 s", "tested signal: constant from 10 s to 20 s", np.r_[machine(BASE, revs=300), flat], 3000.0,
          1800.0, {}),
-        ("one revolution and a sample constant", "tested signal: constant from 5 s to 5.03 s", held(101), 3000.0, 1800.0,
-         {}),
         ("healthy record constant where it is compared", "2: b: constant from 0 s to 6.67 s", x, 3000.0, 1800.0,
          {"healthy": {**healthy, "2: b": late}}),
         ("healthy record constant after what is compared", "2: b: constant from 10 s to 20 s", x, 3000.0, 1800.0,
@@ -992,6 +990,36 @@ def test_errors(runner: TestRunner) -> None:
     ]
     for name, words, signal, fs, rpm, others in cases:
         check_error(runner, name, words, lambda s=signal, f=fs, r=rpm, o=others: diagnose(s, f, r, **o))
+
+
+def test_constant_stretch(runner: TestRunner) -> None:
+    print("\nConstant stretch: longer than one revolution, and longer than chance")
+
+    def held(samples: int, at: int = 15000, **kwargs) -> np.ndarray:
+        """Return a record whose value stays as it is for ``samples`` samples from sample ``at`` on."""
+        record = machine(BASE, **{"revs": 300, **kwargs})
+        record[at:at + samples] = record[at]
+        return record
+
+    # 100 samples per revolution: 101 equal samples span exactly one revolution, 102 are longer.
+    runner.check("one revolution constant is accepted", diagnose(held(101), 3000.0, 1800.0).rpm > 0, "no error")
+    check_error(runner, "a sample more than one revolution", f"tested signal: constant from 5 s to 5.03 s{ANALYSED}",
+                lambda: diagnose(held(102), 3000.0, 1800.0))
+    # 100.56 samples per revolution: 101 equal samples are shorter than one revolution.
+    runner.check("101 samples at 100.56 per revolution are accepted", diagnose(held(101), 3000.0, 1790.0).rpm > 0,
+                 "no error")
+    check_error(runner, "102 samples at 100.56 per revolution", "tested signal: constant from 5 s to 5.03 s",
+                lambda: diagnose(held(102), 3000.0, 1790.0))
+    fast = np.random.default_rng(3).standard_normal(6000)  # a revolution is 1.5 samples
+    fast[100:104] = fast[100]
+    runner.check("four equal samples of a fast shaft are accepted", diagnose(fast, 3000.0, 120000.0).rpm > 0, "no error")
+    fast[100:105] = fast[100]
+    check_error(runner, "five equal samples of a fast shaft", "tested signal: constant from 0.03 s to 0.04 s",
+                lambda: diagnose(fast, 3000.0, 120000.0))
+    # 20 min at 100 Hz, 10 samples per revolution: the place is written in plain seconds.
+    long = held(12, at=110050, revs=12000, fr=10.0, fs=100.0)
+    check_error(runner, "a stretch after 1000 s", f"tested signal: constant from 1100.5 s to 1100.62 s{ANALYSED}",
+                lambda: diagnose(long, 100.0, 600.0))
 
 
 def test_scaling(runner: TestRunner) -> None:
@@ -1074,10 +1102,46 @@ def test_healthy_bearing_scores(runner: TestRunner) -> None:
     hidden = diagnose(tested, 12000.0, 1800.0, bearing=ON_HARMONICS, healthy=records)
     runner.check("no range where no score exists", "healthy recordings" not in evidence(hidden, RACES[0]),
                  evidence(hidden, RACES[0]))
+    runner.check("a score given with a reason is not in the range",
+                 _healthy_scores([("BPFO", 0.9, "its lines cannot be told from shaft harmonics"), ("BPFO", 0.3, ""),
+                                  ("BPFO", None, "a multiple lies on a shaft harmonic")]) == ", healthy recording 0.30",
+                 _healthy_scores([("BPFO", 0.9, "its lines cannot be told from shaft harmonics"), ("BPFO", 0.3, "")]))
+
+    def shown(d: Diagnosis) -> list[str]:
+        """Return the text on the healthy scores of both races."""
+        found = [re.search(r", healthy recordings? -?\d\.\d\d( to -?\d\.\d\d)?", evidence(d, race)) for race in RACES]
+        return [match[0] if match else "" for match in found]
+
+    # The score grows with the length of the record: every record is scored on the length of the tested part.
+    twice = {name: np.r_[y, y] for name, y in records.items()}
+    longer = diagnose(tested, 12000.0, 1800.0, bearing=BALLS_9, healthy=twice)
+    runner.check("healthy records of 20 s are scored on the 10 s of the tested one", shown(longer) == shown(d)
+                 and "" not in shown(d), f"{shown(longer)} against {shown(d)}")
+    half = {name: y[:60000] for name, y in records.items()}
+    cut = diagnose(tested[:60000], 12000.0, 1800.0, bearing=BALLS_9, healthy=records)
+    by_hand = diagnose(tested[:60000], 12000.0, 1800.0, bearing=BALLS_9, healthy=half)
+    runner.check("a tested record of 5 s: healthy records are scored on their first 5 s", shown(cut) == shown(by_hand)
+                 and shown(cut) != shown(d) and "" not in shown(cut), f"{shown(cut)} against {shown(by_hand)}")
+    short = diagnose(tested, 12000.0, 1800.0, bearing=BALLS_9, healthy={**records, "2: b": records["2: b"][:60000]})
+    others = diagnose(tested, 12000.0, 1800.0, bearing=BALLS_9,
+                      healthy={name: y for name, y in records.items() if name != "2: b"})
+    note = "2: b: shorter than the scored 10 s, its bearing score is not shown"
+    runner.check("a healthy record shorter than the scored part is left out, with a note", shown(short) == shown(others)
+                 and note in short.warnings and note not in longer.warnings, f"{shown(short)}, {short.warnings}")
+    none = diagnose(tested, 12000.0, 1800.0, bearing=BALLS_9, healthy=half)
+    runner.check("only shorter healthy records: no range", shown(none) == ["", ""]
+                 and sum("its bearing score is not shown" in w for w in none.warnings) == 3, f"{shown(none)}")
+    runner.check("no note without bearing data", not any("bearing score" in w for w in diagnose(
+        tested, 12000.0, 1800.0, healthy=half).warnings), "warnings")
 
 
 def test_given_speed_and_line(runner: TestRunner) -> None:
     print("\nGiven speed against the 1× line")
+    turbine = machine(BASE, revs=2000, fr=2030.0, fs=51200.0)  # 121 800 rpm
+    d = diagnose(turbine, 51200.0, 120000.0, healthy={"1: a": machine(BASE, revs=2000, fr=2000.0, fs=51200.0, seed=1)})
+    runner.check("speeds above 100 000 rpm are written in full",
+                 any(w.startswith("1× line at 121800 rpm, 1.5 % above the entered 120000 rpm") for w in d.warnings)
+                 and "1: a runs at 120000 rpm, the tested signal at 121800 rpm" in d.warnings, f"{d.warnings}")
     away = "1× line at 1827 rpm, 1.5 % above the {} 1800 rpm: the orders are read from the line"
     x = machine(BASE, fr=30.45, revs=400)  # 13 s: one frequency step is 0.25 % of the speed
     for measured, text in ((False, away.format("entered")),
@@ -1109,7 +1173,7 @@ def main(argv: list[str] | None = None) -> int:
     for test in (test_healthy_limit, test_speed, test_raised, test_rows, test_row_rule, test_texts,
                  test_unconfirmed_speed, test_measured_speed, test_speed_of_each_part, test_half_order,
                  test_above_half_rate, test_collisions, test_own_line, test_healthy_records_differ, test_races,
-                 test_noise_free, test_race_rules, test_no_score, test_warnings, test_speed_warnings, test_errors,
+                 test_noise_free, test_race_rules, test_no_score, test_warnings, test_speed_warnings, test_errors, test_constant_stretch,
                  test_scaling, test_overall_level, test_healthy_bearing_scores, test_given_speed_and_line):
         test(runner)
     return 0 if runner.summary() else 1

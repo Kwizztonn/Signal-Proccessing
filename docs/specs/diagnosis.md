@@ -692,13 +692,17 @@ Tablo 9 satır olur: `2×-6× vibration`'dan sonra **`Overall level`** gelir. `N
 | Sağlam kayıtlar birbirinden çok farklı (sınır > 3 kat) ve artış yok | `No verdict` | `RMS 1.52 times the healthy mean, limit 3.40 times (healthy records differ too much)` |
 | 1-2 sağlam kayıt | `No verdict` | `RMS 1.90 times healthy. Needs 3 or more healthy recordings` |
 | Sağlam kayıt yok | `No verdict` | `Needs healthy recordings` |
+| Sınırın altında, ama sınanan ya da bir sağlam kayıtta 1× çizgisi bulunamadı | `No verdict` | `RMS 1.00 times the healthy mean, limit 2.18 times. No clear 1× line in the tested signal` |
 
 - **Toplam titreşim**, sinyalin ortalaması çıkarıldıktan sonraki RMS değeridir; mertebe genlikleriyle aynı ortak sürede ölçülür. Sınır, mertebelerdeki
   `healthy_limit`'tir: sağlam kayıtların geometrik ortalamasının 2 katı ile %99'luk kestirim sınırının büyüğü. Matsushita ve ark. 2019 (s. 173) toplam
   titreşimde sağlam değerin 2-3 katını alarm sayar. Değer yalnız oran olarak yazılır: satır genlik tanımı seçiminden (peak, RMS, p-p) etkilenmez.
 - **Rulman puanı, sağlam kayıtlarınkiyle yan yana.** Rulman bilgisi ve sağlam kayıt varsa her bilezik satırına sağlam kayıtların puan aralığı eklenir:
   `BPFO 107.3 Hz: score 1.12, limit 0.70, healthy recordings 0.31 to 0.52`. Karar değişmez; okuyan karşılaştırır. Üçüncü sınavda sağlam 20 rulmanın
-  8'i sınırı geçmişti: çizginin varlığı tek başına arıza değildir.
+  8'i sınırı geçmişti: çizginin varlığı tek başına arıza değildir. Puan kayıt uzadıkça büyüdüğü için sağlam kayıtlar, sınanan kaydın puanlanan
+  süresi kadar (en çok ilk 10 s) puanlanır; bundan kısa sağlam kayıt aralığa girmez ve not düşülür:
+  `2: b: shorter than the scored 10 s, its bearing score is not shown`. Devir ölçülmüşse sağlam kayıtlar da o devirle puanlanır; devri farklı
+  sağlam kayıtta puan düşük çıkar ve bunu `... runs at ... rpm, the tested signal at ... rpm` notu haber verir.
 - **Verilen devir ile bulunan 1× çizgisi.** İkisi %0,5'ten ve bir frekans adımından fazla ayrıysa not düşülür:
   `1× line at 60900 rpm, 1.5 % above the measured 60000 rpm: the orders are read from the line, the bearing lines from the measured speed`
   (girilen devirde: `... above the entered 60000 rpm: the orders are read from the line`). Başlık ölçülen devirde de ikisini yazar:
@@ -706,8 +710,9 @@ Tablo 9 satır olur: `2×-6× vibration`'dan sonra **`Overall level`** gelir. `N
 - **3×-6×'te tek başına yükselen mertebe.** Bugün satır `No sign` diyor. Artık `No verdict`: `5× alone is above its limit: one order of 3×-6× is not
   counted as a sign. Check: the spectrum at 5× against a healthy recording`. `Check` olmaz: iki mertebe koşulu sağlam kayıtlardaki yanlış alarmı tutan kuraldır.
 - **Sabit sinyal.** Bir kayıtta (sınanan ya da sağlam) birbirine eşit örnekler milin bir turundan uzun sürüyorsa hata verilir:
-  `tested signal: constant from 12.3 s to 20 s; crop the record`. Dönen bir makinenin titreşimi bir tur boyunca sabit kalamaz; sabit bölüm genlikleri
-  sulandırır. İlk 10 s'ye bakan eski denetim bunun özel durumuydu ve kalkar.
+  `tested signal: constant from 12.3 s to 20 s, counted from the start of the analysed part; crop the record`. Süre, kırpma açıksa kırpma
+  aralığının başından sayılır. Dönen bir makinenin titreşimi bir tur boyunca sabit kalamaz; sabit bölüm genlikleri sulandırır. Tam bir tur
+  süren eşitlik (ve kaba çözünürlükte rastlantı olabilecek 4 eşit örnek) hata değildir. İlk 10 s'ye bakan eski denetim bunun özel durumuydu ve kalkar.
 
 ### Geçme ölçütleri
 

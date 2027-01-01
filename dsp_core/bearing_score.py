@@ -25,9 +25,14 @@ References (keys of docs/references.bib)
 
 from __future__ import annotations
 
+from collections.abc import Mapping
+
 import numpy as np
 from numpy.typing import NDArray
 from scipy import fft
+
+from dsp_core.envelope_kurtogram import extract_bearing_fault_frequencies
+from dsp_core.order_lines import amplitude_spectrum, shaft_line
 
 __all__ = [
     "BEARING_LIMIT",
@@ -35,7 +40,9 @@ __all__ = [
     "LOG_FLOOR",
     "SCORE_SECONDS",
     "SLIP",
+    "Scored",
     "line_score",
+    "race_scores",
     "whitened_envelope_spectrum",
 ]
 
@@ -131,3 +138,25 @@ def line_score(freqs: NDArray[np.float64], spectrum: NDArray[np.float64], fault_
     if score <= BEARING_LIMIT < hidden:
         return hidden, "its lines cannot be told from shaft harmonics"
     return score, ""
+
+
+Scored = tuple[str, float | None, str]  # line and its frequency, score, reason why it is not judged
+
+
+def race_scores(x: NDArray[np.float64], fs: float, entered_hz: float, bearing: Mapping[str, float],
+                 rpm_measured: bool) -> tuple[list[Scored], dict[str, float], float, bool]:
+    """
+    Score outer race, inner race and ball of a record; also return the bearing rates [Hz], the shaft speed
+    [Hz] and whether that speed is sure.
+
+    Everything comes from the first ``SCORE_SECONDS`` of ``x`` and the shaft speed found in them, or
+    ``entered_hz`` itself if it was measured: the highest line near it may be of another source.
+    """
+    first = x[:round(SCORE_SECONDS * fs)]
+    line = None if rpm_measured else shaft_line(*amplitude_spectrum(first, fs), entered_hz)
+    shaft_hz = line.hz if line else entered_hz
+    rates = extract_bearing_fault_frequencies(60 * shaft_hz, **bearing)
+    freqs, spectrum = whitened_envelope_spectrum(first, fs)
+    scored = [(f"{name} {hz:.1f} Hz", *line_score(freqs, spectrum, hz, shaft_hz))
+              for name, hz in (("BPFO", rates["BPFO"]), ("BPFI", rates["BPFI"]), ("2×BSF", 2 * rates["BSF"]))]
+    return scored, rates, shaft_hz, rpm_measured or line is not None

@@ -96,8 +96,8 @@ if REPO_ROOT not in sys.path:
 
 from dsp_core.bearing_score import (BEARING_LIMIT, SCORE_SECONDS, line_score,  # noqa: E402
                                     whitened_envelope_spectrum)
-from dsp_core.diagnostic_rules import (_ORDER_ROWS, MAX_LIMIT_RATIO, Diagnosis, _order_finding, diagnose,  # noqa: E402
-                                       healthy_limit)
+from dsp_core.diagnostic_rules import (_ORDER_ROWS, MAX_LIMIT_RATIO, Diagnosis, _order_finding,  # noqa: E402
+                                       _overall_finding, diagnose, healthy_limit)
 from dsp_core.order_lines import ORDERS, amplitude_spectrum, order_amplitudes  # noqa: E402
 from tests.diagnosis_validation import BASE, machine, names_race, raised  # noqa: E402
 from tests.envelope_validation import TestRunner  # noqa: E402
@@ -108,6 +108,7 @@ from tests.vmd_real_data_validation import FS_HZ as ROTOR_FS_HZ  # noqa: E402
 
 OUTER, INNER = "Bearing, outer race", "Bearing, inner race"
 ORDER_ROWS = tuple(row.fault for row in _ORDER_ROWS)
+OVERALL = "Overall level"
 
 TORINO_LOADS = ((100, 3), (200, 3), (300, 3), (400, 2), (500, 1))  # nominal Hz, number of loads besides 500 N
 TORINO_HEALTHY = [f"C0A_{hz}_{load}_1" for hz, n in TORINO_LOADS for load in ("000", "706", "899")[:n]]
@@ -203,6 +204,12 @@ def finding(diagnosis: Diagnosis, fault: str) -> tuple[str, str]:
 def gives(diagnosis: Diagnosis | None, fault: str, result: str) -> bool:
     """Tell whether the row ``fault`` has ``result``; a signal without a diagnosis has none."""
     return diagnosis is not None and finding(diagnosis, fault)[0] == result
+
+
+def level_ratio(diagnosis: Diagnosis) -> float:
+    """Return the r.m.s. value of the record as a multiple of the healthy mean, as its row shows it."""
+    evidence = {f.fault: f.evidence for f in diagnosis.findings}[OVERALL]
+    return float(re.match(r"RMS (\d+\.\d\d) times the healthy mean", evidence)[1])
 
 
 def first_order_raised(diagnosis: Diagnosis | None) -> bool:
@@ -324,6 +331,12 @@ def test_rotor(runner: TestRunner, cache_dir: str) -> None:
     runner.check("4: healthy orders called raised, at most 48", n_raised <= 48, f"{n_raised} of {total}")
     runner.check("4, completeness: healthy orders without a decision, at most 48", n_open <= 48, f"{n_open} of {total}")
     print("  4: healthy signals at 30 and 40 Hz with Looseness Check: 0 of 80 (first rules, 2026-12-28; row closed)")
+    alarms = sum(gives(d, OVERALL, "Check") for d in healthy.values())
+    runner.check("21: healthy signals with Overall level Check, at most 8", alarms <= 8, f"{alarms} of {len(healthy)}")
+    loud = [d for key, d in found.items() if key[0] != "healthy" and d is not None and level_ratio(d) >= 2.0]
+    silent = sum(not any(f.result == "Check" for f in d.findings) for d in loud)
+    runner.check("22: faulty signals at twice the healthy level or more without any Check, at most 10 %",
+                 bool(loud) and silent <= 0.1 * len(loud), f"{silent} of {len(loud)} (before the row: 187 of 285)")
 
     hits = {(disk, speed): sum(any(first_order_raised(found[disk, speed, n, channel]) for channel in CHANNELS)
                                for n in ROTOR_TESTED)
@@ -489,6 +502,11 @@ def test_pump_orders(runner: TestRunner, cache_dir: str) -> None:
     print("  7, reversed (reported only): a rebuild lies between the tested parts and the references")
     for job in backward:
         report_raised(f"sensor {job.channel}, {first} against {second} and {third}", found[job])
+    levels = [[gives(d, OVERALL, "Check") for job in jobs for d in found[job] if d is not None]
+              for jobs in (forward, backward)]
+    runner.check("23: healthy parts with Overall level Check, at most 5 %", bool(levels[0])
+                 and sum(levels[0]) <= 0.05 * len(levels[0]), f"{sum(levels[0])} of {len(levels[0])}")
+    print(f"  23, reversed (reported only): {sum(levels[1])} of {len(levels[1])} parts with Overall level Check")
 
     for case, jobs in unbalance.items():
         answers = {job.channel: [first_order_raised(d) for d in found[job]] for job in jobs}
@@ -542,16 +560,21 @@ def judge_amplitudes(amplitudes: Sequence[float], healthy: Sequence[Sequence[flo
     return Diagnosis(findings, BRITO_RPM, False, tuple(amplitudes), tuple(raised), None, ())
 
 
-def brito_amplitudes(path: str, sha256: str) -> FloatArray:
-    """Return the median 1x-6x amplitudes of one test as (part, sensor, order)."""
+def brito_measures(path: str, sha256: str) -> tuple[FloatArray, FloatArray]:
+    """
+    Return the median 1x-6x amplitudes of one test as (part, sensor, order) and the r.m.s. value of every sensor.
+
+    The r.m.s. value is taken about the mean of each file of 1 s and over all files of the test.
+    """
     files = load_brito(path, sha256)
-    return np.array([[piece_amplitudes(part[:, sensor], BRITO_FS_HZ, BRITO_RPM) for sensor in range(part.shape[1])]
-                     for part in np.split(files, BRITO_PARTS)])
+    amplitudes = np.array([[piece_amplitudes(part[:, sensor], BRITO_FS_HZ, BRITO_RPM) for sensor in range(part.shape[1])]
+                           for part in np.split(files, BRITO_PARTS)])
+    return amplitudes, np.sqrt(np.var(files, axis=2).mean(axis=0))
 
 
 def judge_brito(amplitudes: Mapping[int, FloatArray]) -> dict[int, list[list[Diagnosis]]]:
     """
-    Judge every part of every test at every sensor; ``amplitudes`` as from ``brito_amplitudes``.
+    Judge every part of every test at every sensor; ``amplitudes`` as from ``brito_measures``.
 
     Each healthy test other than the judged one gives one reference value, the geometric mean of its parts.
     """
@@ -567,8 +590,8 @@ def test_brito(runner: TestRunner, cache_dir: str) -> None:
     if missing := [path for path in paths.values() if not os.path.exists(path)]:
         raise NotRun(f"{len(missing)} archives missing, first {missing[0]}; {BRITO_URL}")
     with ProcessPoolExecutor(3) as pool:  # one test takes 340 MB
-        amplitudes = pool.map(brito_amplitudes, paths.values(), (sha for _, sha in BRITO.values()))
-        found = judge_brito(dict(zip(paths, amplitudes)))
+        amplitudes, levels = zip(*pool.map(brito_measures, paths.values(), (sha for _, sha in BRITO.values())))
+    found, levels = judge_brito(dict(zip(paths, amplitudes))), dict(zip(paths, levels))
 
     checked = {n: [sum(any(gives(d, row, "Check") for d in part) for part in parts) for row in ORDER_ROWS]
                for n, parts in found.items()}
@@ -582,6 +605,15 @@ def test_brito(runner: TestRunner, cache_dir: str) -> None:
         runner.check(f"Brito, {condition}: parts of 70 with Check in the two rows, exactly {expected}",
                      counts == expected, f"{counts}")
     print("  10: Looseness Check in 1 of 5 looseness and 0 of 5 healthy tests (first rules, 2026-12-28; row closed)")
+    healthy = [n for n, (condition, _) in BRITO.items() if condition == "Healthy"]
+    overall = {n: [_overall_finding(level, [levels[h][sensor] for h in healthy if h != n]).result
+                   for sensor, level in enumerate(own)] for n, own in levels.items()}
+    alarms = sum(overall[n].count("Check") for n in healthy)
+    runner.check("24: healthy tests and sensors with Overall level Check, at most 1 of 20", alarms <= 1,
+                 f"{alarms}; results {dict(Counter(r for n in healthy for r in overall[n]))}")
+    print("  24 (reported only): sensors of 4 with Overall level Check per test")
+    for condition in BRITO_CHECKED:
+        print(f"    {condition:12s} " + " ".join(str(overall[n].count("Check")) for n in BRITO if BRITO[n][0] == condition))
 
 
 # ── MaFaulDa: criteria 11, 12 and 13 ────────────────────────────────────────

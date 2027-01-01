@@ -28,6 +28,7 @@ sekmelerdeki gibi Plot View'da açılır ve dışa aktarılır. Örnek (sayılar
 | Bearing, ball | No verdict | 2×BSF 141.4 Hz: score 0.35. Not reliable enough to judge. Check: noise, bearing temperature, the trend against earlier recordings |
 | 1× vibration | Check | 1× 0.42 g (peak), healthy 0.18, limit 0.36. Possible causes: unbalance, looseness, misalignment, bow, rub, ... |
 | 2×-6× vibration | No sign | 2× 0.05 g (peak), healthy 0.05, limit 0.10; 3× ...; 6× .... Misalignment may raise only 1×, or show in the axial direction |
+| Overall level | Check | RMS 2.31 times the healthy mean, limit 2.00 times. No fault is named: compare the spectrum with a healthy recording to see where it rose |
 | Looseness | No verdict | Line at 0.500×, 9 times its surroundings; healthy machines show it too. Check: bolts and foot; amplitude and phase on both sides of each joint |
 | Rub | No verdict | Line at 0.500×, 9 times its surroundings; healthy machines show it too. Check: 1× phase over time at constant speed, run-up against run-down, orbit |
 | Crack | No verdict | Check: 1× and 2× amplitude and phase over weeks at the same speed and load, run-down against an earlier run-down |
@@ -733,6 +734,41 @@ Bu koşulu 78 ve 28 pencere sağlıyor. Her pencere, kodlayıcı ortalaması öl
 
 Sabit sinyal ve öbür üç değişiklik: görülmüş bütün gerçek kayıtlarda eski ölçütlerin sayıları değişmez (hiçbir gerçek kayıt sabit sinyal hatasına
 takılmaz; takılırsa kayıt adıyla raporlanır). Gerçek bir kaydın 10 s'den sonrası sabitlenince hata çıkar.
+
+### Dördüncü sınavın sonuçları (2027-01-01, bir kez koşturuldu)
+
+Kural ve `tests/diagnosis_fourth_exam.py`, iki kaydın titreşim sinyali açılmadan önce c64f3a9 ile depoya itildi.
+
+| Ölçüt | Sonuç | |
+|---|---|---|
+| 21 Zenodo, sağlam sinyalde `Overall level` `Check` | 160'ta 0 | geçti |
+| 22 Zenodo, 2 kat titreşimde hiç `Check` yok | 234'te 0 (satırdan önce 285'te 187) | geçti |
+| 23 Pompa, sağlam parçada `Overall level` `Check` | 300 parçada 0 (ters düzen, yalnız rapor: 75'te 0) | geçti |
+| 24 Brito, sağlam deneyde `Overall level` `Check` | 20 kararda 1 (11 `No sign`, 8 `No verdict`) | geçti, sınırda |
+| 25 CMMNO, 1× çizgisi kodlayıcıyla uyuşuyor | çizgisi bulunan 12 pencerenin 11'i | geçti |
+| 26 CMMNO, %1,5 yanlış devir söyleniyor | 12'de 11 | geçti |
+| 25 Surveillance 8 | 78 pencerenin 0'ı | **kaldı** |
+| 26 Surveillance 8 | 78 pencerenin 0'ı | **kaldı** |
+
+22'deki 234, bu testin yargıladığı 640 arızalı sinyalden (041-050) toplam titreşimi 2 katı geçenlerdir; 285 sayısı bütün dosyalarla
+ve bütün kayıt boyuyla sayılmıştı. CMMNO'da 28 pencerenin 16'sında 1× çizgisi bulunamadı ve tablo bunu yazdı; uyuşmayan tek pencerede
+çizgi arama aralığının ucunda (%2,0). Brito'da (yalnız rapor) arızalı 15 deneyin hiçbirinde toplam titreşim satırı `Check` vermedi: o
+düzenekte balanssızlık, gevşeklik ve eksen kaçıklığı toplam düzeyi sınıra taşımıyor. Satır "iki kat titreşimde sessizlik" açığını
+kapatır; küçük artışları mertebe satırları yakalar ya da hiçbiri yakalamaz.
+
+**Surveillance 8 neden kaldı.** 78 pencerenin hepsinde program, kodlayıcı hızının 1,0140 katındaki çizgiyi 1× saydı (en az 1,0136, en çok
+1,0144). Spektrumlara bakıldı: o çizgi temiz, 1,000×'teki düzeyin 65 katı ve 2,028×, 3,042×, 4,056×'te katları var; kodlayıcı hızının
+kendisinde çizgi yok. Yani ivmeölçer başka bir mili görüyor. Antoni ve ark. 2017'ye göre takometre aksesuar dişli kutusundaki L4 milinde,
+ivmeölçerde görünen harmonikler ise yüksek basınç (HP) milinin. Makaledeki diş sayılarıyla (HP 47 → 35 RDS 31 → 32 HDS 47) ve L4'te 62 diş
+varsayımıyla HP/L4 = 1,01403 çıkar; 62 makaleden okunmadı, orandan çıkarıldı. Oran rampada da sabit kaldığı için örnekleme hızı hatası değil.
+
+Ölçütlerim "kodlayıcı, sensörün gördüğü mildedir" varsayımıyla yazılmıştı; bu makinede değil. Programın yaptığı: HP milinin çizgisini
+buldu ve 78 pencerenin 78'inde `1× line at ..., 1.4 % above the measured ...` notunu düştü, yani farkı söyledi. 26 şundan kaldı: "yanlış"
+diye verilen 1,015 kat, HP milinin gerçek devrine denk geldi, not çıkmadı. Kural sınavdan sonra değiştirilmedi.
+
+Açık karar (Burak): devir ölçülmüşse mertebe satırları çizgiyi ±%2'de aramayı bırakıp ölçülen devri mi kullansın? Bu makinede o zaman
+L4'ün mertebelerine bakılır ve orada çizgi yoktur; bugünkü kural HP'yi bulur ve farkı söyler. İkinci mil işiyle (Faz 4) birlikte karara
+bağlanmalı. Açılmamış Ottawa değişken devir seti (ivmeölçer ve kodlayıcı) bir sonraki kuralın sınavı olabilir.
 
 ## Adımlar
 

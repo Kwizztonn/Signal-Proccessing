@@ -1,6 +1,6 @@
 # Yol haritası
 
-29 Aralık 2026, incelenen commit `87af195`. Durum (31 Aralık): Faz 1, 2 ve 2b bitti; Faz 3 onay bekliyor. Her fazın sonunda sonuçlar gösterilir, onay alınmadan
+29 Aralık 2026, incelenen commit `87af195`. Durum (1 Ocak 2027): Faz 1, 2, 2b ve 3 bitti (sürüm 0.3.0); Faz 4 onay bekliyor. Her fazın sonunda sonuçlar gösterilir, onay alınmadan
 sonraki faza geçilmez. Geçme ölçütleri işe başlamadan yazıldı. Her hata düzeltmesi önce onu yakalayan bir testle başlar.
 Görünüm yalnız onaylanan yerde değişir (`tests/ui_snapshot.py` farkı başka yerde 0).
 
@@ -85,17 +85,22 @@ Kaynak: `docs/specs/external-review.md`. Hepsi bende de aynı sayılarla tekrarl
 - [x] R13. Dosya açılırken ilerleme çubuğu erken kayboluyor (küçük)
 - [x] R14. 1× çizgisinin komşusu tam 0 ise frekans NaN çıkıyor (küçük)
 
-## Faz 3. Teşhis sekmesi
+## Faz 3. Teşhis sekmesi (bitti, sürüm 0.3.0)
 
-- [ ] 4. Teşhis tablosu iki kat titreşimde sessiz kalabiliyor (kritik)
-- [ ] "Toplam titreşim (RMS)" satırı: sınır aşılınca "Kontrol et" der, arıza adı vermez.
-- [ ] Teşhis tablosu arayüzde (`docs/specs/diagnosis-plan.md`, Task 4 ve 5).
+- [x] 4. Teşhis tablosu iki kat titreşimde sessiz kalabiliyor (kritik). Zenodo'da 2 kat titreşimli 234 sinyalin 0'ında tablo sessiz (önce 285'te 187).
+- [x] "Toplam titreşim (RMS)" satırı (`Overall level`): sınır aşılınca `Check` der, arıza adı vermez. Sağlam kayıtlarda yanlış alarm: Zenodo 160'ta 0,
+  pompa 300'de 0, Brito 20'de 1.
+- [x] Teşhis tablosu arayüzde: VMD'den sonra "Diagnosis" sekmesi, 9 satır ve notlar, PNG/PDF dışa aktarma. Öbür sekmelerin görüntüsü sekme çubuğu dışında
+  piksel piksel aynı. Yardım metni Faz 5'te.
 - [x] UORED-VAFCLS sınavı, bir kez. Sağlam 20 rulmanın 8'inde yanlış alarm: bilezik satırları artık `Found` demez, en çok `Check` (`diagnosis.md`).
-- [ ] Ölçülen devir ile bulunan 1× çizgisi ayrı yazılır, uyuşmazlarsa uyarılır; 3×-6×'te tek başına yükselen mertebe de görünür.
+- [x] Ölçülen devir ile bulunan 1× çizgisi ayrı yazılır, uyuşmazlarsa uyarılır; 3×-6×'te tek başına yükselen mertebe de görünür (`No verdict`, adıyla).
   Sınav verisi hazır ve henüz açılmadı: Safran uçak motoru (Surveillance 8) ve rüzgâr türbini (CMMNO 2014) kayıtları, kodlayıcıdan
   ölçülmüş referans hızla (`external-review.md`, "31 Aralık'ta gelen kaynaklar"). Geçme ölçütü kayda bakılmadan yazılır.
-- [ ] Rulman puanı, aynı makinenin sağlam kaydındaki puanla yan yana gösterilir.
-- [ ] Sabit sinyal denetimi bütün kayda bakar: 10 s'den sonra susan sensör bugün yakalanmıyor.
+  Sınav bir kez yapıldı: rüzgâr türbininde geçti (12 pencerenin 11'i), uçak motorunda **kaldı** (78'de 0). Orada kodlayıcı başka bir milde;
+  program gördüğü mili buldu ve farkı 78 pencerenin 78'inde yazdı, ama ölçüt bunu öngörmemişti (`diagnosis.md`, "Dördüncü sınavın sonuçları").
+  Açık karar: devir ölçülmüşse mertebeler çizgiden mi, ölçülen devirden mi okunsun (ikinci mil işiyle birlikte, Faz 4).
+- [x] Rulman puanı, aynı makinenin sağlam kayıtlarındaki puan aralığıyla yan yana gösterilir; karar değişmez.
+- [x] Sabit sinyal denetimi bütün kayda bakar: bir turdan uzun sabit bölüm, nerede olursa olsun, yeri söylenerek reddedilir.
 
 Dayanak: Zenodo 14388093'te toplam titreşimi sağlamın en az 2 katı olan 285 arızalı sinyalin 187'sinde tablo uyarmıyor; sağlam
 kontrol sinyallerinde 2 kat artış 192'de 0. Tek düzenek ve görülmüş veri: satır, başka düzeneklerin sağlam kayıtlarında yanlış

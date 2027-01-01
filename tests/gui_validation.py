@@ -1076,8 +1076,8 @@ def check_diagnosis_table(runner: TestRunner, gui: GuiSession, state: dict) -> N
     table, header = canvas.table, canvas.table.horizontalHeader()
     shown = [tuple(table.item(row, column).text() for column in range(3)) for row in range(table.rowCount())]
     titles = [table.horizontalHeaderItem(column).text() for column in range(table.columnCount())]
-    runner.check("Table: the 8 findings in 3 columns, as in the state",
-                 len(shown) == 8 and shown == state["rows"] and titles == ["Fault", "Result", "Evidence"],
+    runner.check("Table: the 9 findings in 3 columns, as in the state",
+                 len(shown) == 9 and shown == state["rows"] and titles == ["Fault", "Result", "Evidence"],
                  f"{len(shown)} rows, {titles}")
     editable = [bool(table.item(row, column).flags() & Qt.ItemFlag.ItemIsEditable)
                 for row in range(table.rowCount()) for column in range(3)]
@@ -1103,7 +1103,7 @@ def check_diagnosis_table(runner: TestRunner, gui: GuiSession, state: dict) -> N
     runner.check("Table: every row is as high as its wrapped text, also after narrowing and redrawing",
                  max(gaps.values()) <= 4 and sum(narrow) > sum(wide), f"{gaps}; {wide} -> {narrow}")
     runner.check("Table: clearing the canvas empties it, redrawing fills it again",
-                 emptied and table.rowCount() == 8, f"{table.rowCount()} rows")
+                 emptied and table.rowCount() == 9, f"{table.rowCount()} rows")
 
 
 def check_diagnosis_gallery(runner: TestRunner, gui: GuiSession, key: str) -> None:
@@ -1141,7 +1141,7 @@ def check_diagnosis_export(runner: TestRunner, gui: GuiSession, state: dict) -> 
     saved = exported_figures(gui, w.btn_diag_export.click)
     runner.check("'Export Figure' saves the table under its title while a waterfall is selected",
                  len(saved) == 1 and "Diagnosis" in saved[0][0] and saved[0][1] and not gui.take_errors(), str(saved))
-    for name, rows in (("the 8 findings", state["rows"]), ("40 notes", state["rows"] + [("Note", "", LONG_NOTE)] * 40)):
+    for name, rows in (("the 9 findings", state["rows"]), ("40 notes", state["rows"] + [("Note", "", LONG_NOTE)] * 40)):
         outside = texts_outside_their_cells(build_diagnosis_figure({**state, "rows": rows}))
         runner.check(f"Exported table with {name}: every text lies inside its cell", not outside,
                      f"{len(outside)} outside: {outside[:3]}")
@@ -1212,7 +1212,7 @@ def check_speed_reports(runner: TestRunner, gui: GuiSession, folder: str) -> Non
     notes = [text for fault, _, text in state["rows"] if fault == "Note"]
     shown = w._active_canvas.table.rowCount()
     runner.check("Warnings of the rules are rows 'Note' below the findings",
-                 shown == 8 + len(notes) and any("the measured speed is used" in note for note in notes),
+                 shown == 9 + len(notes) and any("the measured speed is used" in note for note in notes),
                  f"{shown} rows; {notes}")
     w.chk_diag_crop.setChecked(True)
     w.diag_t0_spin.setValue(0.0)
@@ -1282,8 +1282,9 @@ def check_unusable_healthy_recordings(runner: TestRunner, gui: GuiSession, folde
             os.remove(path)
         run_diagnosis(gui)
         errors = gui.take_errors()
-        runner.check(f"A healthy recording {what} is reported by its number and name",
-                     len(errors) == 1 and f"2: {name}: " in errors[0], str(errors))
+        runner.check(f"A healthy recording {what} is reported once by its number and name",
+                     len(errors) == 1 and errors[0].count(f"2: {name}") == 1 and '"' not in errors[0]
+                     and "''" not in errors[0], str(errors))
         if name == "fast.tdms":
             runner.check("The message gives both sampling intervals",
                          "2: fast.tdms: sampling interval 0.000122 s, the tested file has 0.000244 s" in errors[0],
@@ -1313,7 +1314,7 @@ def check_healthy_list(runner: TestRunner, gui: GuiSession, folder: str, first: 
     runner.check("A healthy recording that ends inside the crop window is used as far as it goes, and this is told",
                  not errors and state is not None and "'2: short.tdms' ends at 4 s" in state["title"]
                  and ("Note", "", "amplitudes compared on the first 4 s") in state["rows"],
-                 f"errors={errors}; {state and (state['title'], state['rows'][8:])}")
+                 f"errors={errors}; {state and (state['title'], state['rows'][9:])}")
     w.chk_diag_crop.setChecked(False)
 
     table = os.path.join(folder, "table.csv")
@@ -1335,7 +1336,7 @@ def check_healthy_list(runner: TestRunner, gui: GuiSession, folder: str, first: 
     runner.check("Two files of the same name in two folders both count",
                  listed == ["1: same.tdms", "2: same.tdms"] and not errors
                  and ("Note", "", "2 healthy recordings: 5 or more give a tighter limit") in state["rows"],
-                 f"{listed}; {state['rows'][8:]}; errors={errors}")
+                 f"{listed}; {state['rows'][9:]}; errors={errors}")
     gui.healthy_sources = [twins[1], twins[0], twins[0]]
     w.btn_diag_healthy.click()
     paths = [w.list_diag_healthy.item(i).toolTip() for i in range(w.list_diag_healthy.count())]

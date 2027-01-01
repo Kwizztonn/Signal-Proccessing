@@ -22,6 +22,20 @@ GitHub runs the same script on each push (`.github/workflows/tests.yml`). Look a
 `tests/matlab_comparison.py` needs MATLAB (Signal Processing Toolbox) or GNU Octave (`apt-get install -y octave
 octave-signal`); without them it prints NOT RUN and counts as failed.
 
+After a change to the diagnosis rules (`dsp_core/diagnostic_*.py`, `bearing_score.py`, `order_lines.py`) also run the suites that need
+recordings put into the cache by hand; they are not in the script (about 40 minutes, the first in two parts at the same time):
+
+```bash
+python tests/diagnosis_real_data_validation.py --cache-dir <cache> --only torino,zenodo &
+python tests/diagnosis_real_data_validation.py --cache-dir <cache> --only pump,brito,mafaulda &
+wait
+python tests/diagnosis_second_exam.py --cache-dir <cache>; python tests/diagnosis_third_exam.py --cache-dir <cache>
+python tests/diagnosis_fourth_exam.py --cache-dir <cache>
+```
+
+Known misses that stay red: Torino criterion 2, criterion 20 of the third exam, criteria 25 and 26 on Surveillance 8. Report
+any other change of a count.
+
 Rerun a failing suite alone to read its output. The coverage floor is in `pyproject.toml`: raise it when the
 measured value rises, never lower it.
 
@@ -39,6 +53,8 @@ git worktree remove /tmp/trdsp_ref
 ```
 
 - 0 different: unchanged.
+- A new tab moves the tab bar and the numbers of the `tab_<i>` images: compare the old images with the ones they became and leave
+  out the rows of the tab bar; everything else must be equal.
 - An image differs: look at both files. Show the user the pair and ask, unless they requested that change.
 - `states.json` differs: a result changed. Find which field and explain it before committing.
 

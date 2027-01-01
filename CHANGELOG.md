@@ -1,5 +1,31 @@
 # Changelog
 
+## 2027-01-01
+
+- Diagnosis tab, phase 3 of the roadmap (version 0.3.0):
+  - New tab "Diagnosis" after VMD: one acceleration channel, the shaft speed (typed in or the RPM channel of the Waterfall tab), optional
+    bearing data and healthy recordings. The result is a table (fault, result, evidence) in the Plot View, exported as PNG or PDF.
+    `gui_widgets/diagnosis_widget.py`; the other tabs look as before, except for the tab bar.
+  - New row "Overall level": the r.m.s. value of the record against the healthy recordings, with the limit of the orders. It says "Check"
+    without naming a fault. The table could stay silent at twice the healthy vibration (187 of 285 faulty signals of Zenodo 14388093).
+  - The race rows show the range of the scores that the healthy recordings reach; the verdict is unchanged.
+  - A note when the found 1× line lies more than 0.5 % and one frequency step from the given speed; with a measured speed the title
+    shows both (`60900 rpm (found, measured 60000)`).
+  - One raised order of 3×-6× alone gives "No verdict" and is named; it read "No sign".
+  - A record whose samples stay equal for longer than one shaft revolution is refused with the place of the stretch; only the first 10 s
+    were looked at before.
+  - Input checks moved to `dsp_core/diagnostic_records.py`, the scoring of a bearing to `bearing_score.race_scores`.
+- Tests:
+  - `tests/diagnosis_validation.py`: two checks of a lone raised order now expect "No verdict"; three checks of warnings expect the new
+    speed note; the messages of a constant record name the stretch (`constant from 0 s to 6.67 s`).
+  - `tests/diagnosis_real_data_validation.py`: marks 21-24 (overall level on Zenodo, the pump set and Brito), all met.
+  - `tests/diagnosis_fourth_exam.py` (new, not in `run_all.sh`): marks 25-26 on two recordings with an encoder. Met on the wind turbine,
+    missed on the aircraft engine (0 of 78 windows): the encoder sits on another shaft than the one the accelerometer shows. The rule
+    was not changed after the exam; `docs/specs/diagnosis.md` has the spectra and the open decision.
+  - `tests/gui_validation.py`: the tab, its table and its errors; `tests/ui_snapshot.py` takes the tab and its export.
+- `.claude/skills/trdsp-verify/SKILL.md`: the suites to run after a change of the diagnosis rules, and how to compare screenshots when a
+  tab is added. `AGENTS.md` ("This repo"): the tab, the exam suites and the known misses.
+
 ## 2026-12-31
 
 - Waterfall, phase 2b of the roadmap (findings of two outside reviews), speed chain:

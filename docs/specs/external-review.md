@@ -22,7 +22,8 @@ deneyleri raporla satır satır aynı çıktıyı verdi. Çift milli ölçüm se
 ### Faz 3 ve 4'e bırakılanlar
 
 - Ölçülen devir yanında daha güçlü çizgi: 60 000 rpm girilince mertebeler 60 900 rpm'deki çizgiden okunuyor (tekrarlandı; iki çizgi uyarısı var). Üçüncü sınav tersini de
-  gösterdi: ölçülmüş sayılan devir yanlış olabiliyor. İkisi de Faz 3'te yan yana yazılacak.
+  gösterdi: ölçülmüş sayılan devir yanlış olabiliyor. İkisi de Faz 3'te yan yana yazılacak. **Yapıldı (0.3.0):** başlık ve not ikisini de yazar; 60 000 / 60 900 durumu
+  artık `1× line at ..., 1.5 % above the entered ...` notunu verir. Surveillance 8 sınavı aynı durumu gerçek bir motorda gösterdi (`diagnosis.md`).
 - İki mil: LP ve HP 1×'i aynı ±0,4 mertebelik banda düşünce iz ikisinin toplamıdır (1 ve 2 g → 2,236 g). Hesap doğru, tek mile yazılırsa yanlış. İkinci mil hızı Faz 4 röportajına.
 - STFT zaman etiketi (yarım örnek), kalkış, bekleme ve duruşun ayrılması, faz için saat belirsizliği: Faz 4. Çift milli CSV biçimi: ihtiyaç olursa.
 - Bloklu waterfall ve iptal, README, lisanslar: Faz 5.

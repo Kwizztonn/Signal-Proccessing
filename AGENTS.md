@@ -192,7 +192,7 @@ this file.
 ## This repo
 
 - TRDSP: rotor dinamiği ölçümleri için sinyal işleme arayüzü (PyQt6 + PyQtGraph; Matplotlib dışa aktarma
-  ve ayrı 2B/3B pencereler için; npTDMS). FFT, STFT, waterfall/mertebe takibi, zarf + kurtogram, wavelet, VMD. Belgeler Türkçe.
+  ve ayrı 2B/3B pencereler için; npTDMS). FFT, STFT, waterfall/mertebe takibi, zarf + kurtogram, wavelet, VMD, teşhis tablosu. Belgeler Türkçe.
 - Güncel program `Son_wth_logo_alphav1.py`; geliştirme dalı `claude/trdsp-diagnostic-suite-YYwxr`. Kökteki diğer
   sürümler (`TRDSP*.py`, `Son*.py`, `Last*.py`, `Go_Here*.py` ...) eski ve PyQt5'li: değiştirme, içlerinden kod
   alma, kullanıcı istemeden silme.
@@ -204,6 +204,9 @@ this file.
 - Doğrulama önce yayımlanmış gerçek ölçümlerle (CWRU, Torino; VMD için Zenodo 14388093); sentetik sinyal yalnız genel kontrol için.
   Geçme ölçütü sonuç görülmeden yazılır. Ölçümü bulunmayan durumlar (fazı bilinen kalkış gibi) için `.claude/skills/rotor-simulation/SKILL.md`;
   ROSS'un çatlak, sürtme ve eksen kaçıklığı modelleri referans sayılmaz.
+- Teşhis kuralları (`dsp_core/diagnostic_rules.py`, `docs/specs/diagnosis.md`): hiçbir satır arıza adı koymaz. Kural değişince
+  `tests/diagnosis_real_data_validation.py` ve `tests/diagnosis_*_exam.py` da koşturulur (veri elle konur, `run_all.sh`'ta yok; yaklaşık 40 dakika).
+  Torino ölçütü 2, üçüncü sınavın 20. ve dördüncü sınavın Surveillance 8 ölçütleri bilinen kaçaktır: gevşetilmez, sayıları değişirse raporlanır.
 - Kontroller: `.claude/skills/trdsp-verify/SKILL.md` (bütün testler, dal kapsamı, ekran görüntüsü karşılaştırması).
   Testlerin tamamı `bash tests/run_all.sh`; aynısını GitHub her push'ta çalıştırır (`.github/workflows/tests.yml`).
   Kapsam tabanı %76 (29 Aralık 2026 ölçümü: %76,70), yalnız yukarı gider.

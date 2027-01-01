@@ -121,7 +121,7 @@ from gui_widgets.vmd_widget import VmdWidget, build_vmd_figure, vmd_panels
 from file_io.table_reader import column_names, column_units, read_column, sheet_names, table_note
 from file_io.unv_reader import read_channels, read_data
 
-__version__ = "0.2.1"  # the only place: pyproject.toml reads it from here
+__version__ = "0.3.0"  # the only place: pyproject.toml reads it from here
 
 # Plot kinds with their own canvas; every other kind but "waterfall" uses InteractivePlotWidget.
 DEDICATED_CANVAS = {
@@ -5460,7 +5460,8 @@ class PlotWorker(QObject):
                     raise ValueError(f"sampling interval {own_s:.3g} s, the tested file has {tested_s:.3g} s")
                 signals[label] = self._diagnostic_window(raw, label)[0]
             except Exception as exc:
-                raise ValueError(f"{label}: {exc}") from exc
+                text = str(exc.args[0]) if isinstance(exc, KeyError) and exc.args else str(exc)  # str() quotes a KeyError
+                raise ValueError(text if label in text else f"{label}: {text}") from exc
         return signals
 
     def _build_diagnosis_state(self):

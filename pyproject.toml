@@ -47,4 +47,4 @@ include = [
 
 [tool.coverage.report]
 show_missing = true
-fail_under = 76  # measured 76.70 % on 2026-12-29; raise it, never lower it
+fail_under = 78  # measured 78.29 % on 2027-01-01; raise it, never lower it

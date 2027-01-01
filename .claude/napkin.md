@@ -21,18 +21,22 @@
    Do instead: run `tests/ui_snapshot.py` after every export change; apply screen state only where the user changed it.
 
 ## Domain Behavior Guardrails
-1. **[2026-12-22] On a nearly noise-free signal the kurtogram band misses the resonance, even with ideal filters**
+1. **[2027-01-01] A speed sensor need not sit on the shaft the accelerometer shows**
+   Do instead: before writing a pass mark with a reference speed, read the kinematics of the machine (which shaft carries the tacho,
+   gear ratios) and state the expected order of the line; a line at a fixed ratio beside the reference is another shaft, not an error.
+
+2. **[2026-12-22] On a nearly noise-free signal the kurtogram band misses the resonance, even with ideal filters**
    Do instead: test kurtogram band location with realistic noise (0.15 of the impact peak) and check the fault line in every case.
-2. **[2026-12-22] `pywt.cwt` amplitudes are wrong: scale-dependent gain, and high-frequency content reappears in the low rows**
+3. **[2026-12-22] `pywt.cwt` amplitudes are wrong: scale-dependent gain, and high-frequency content reappears in the low rows**
    Do instead: use `dsp_core.wavelet_core.compute_cwt_scalogram` (closed-form Morlet response, reads peak amplitude).
-3. **[2026-12-22] The Torino rig runs up to 15 % below its nominal speed (no tachometer)**
+4. **[2026-12-22] The Torino rig runs up to 15 % below its nominal speed (no tachometer)**
    Do instead: take the shaft speed from the 1X line before computing BPFO/BPFI, never from the file name.
-4. **[2026-12-22] DWT band energies only add up to the signal energy with `mode="periodization"`; the default puts about 5 % too much into the lowest band**
+5. **[2026-12-22] DWT band energies only add up to the signal energy with `mode="periodization"`; the default puts about 5 % too much into the lowest band**
    Do instead: pass `mode="periodization"` to `compute_dwt_multilevel` whenever energies are reported.
 
-5. **[2026-12-31] A speed stored in a data set need not be measured: UORED holds one number per file, up to 23 % off the 1X line**
+6. **[2026-12-31] A speed stored in a data set need not be measured: UORED holds one number per file, up to 23 % off the 1X line**
    Do instead: compare a stored speed with the 1X line before calling it measured; with a wrong speed BPFI (4.95x) cannot be told from 5x.
-6. **[2026-12-31] Healthy bearings show race lines too (8 of 20 in UORED, score up to 1.11)**
+7. **[2026-12-31] Healthy bearings show race lines too (8 of 20 in UORED, score up to 1.11)**
    Do instead: never name a race from one recording; compare the score with a healthy recording of the same machine.
 
 ## GUI (pyqtgraph)

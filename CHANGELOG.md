@@ -25,6 +25,7 @@
   - `tests/gui_validation.py`: the tab, its table and its errors; `tests/ui_snapshot.py` takes the tab and its export.
 - `.claude/skills/trdsp-verify/SKILL.md`: the suites to run after a change of the diagnosis rules, and how to compare screenshots when a
   tab is added. `AGENTS.md` ("This repo"): the tab, the exam suites and the known misses.
+- Coverage floor 76 → 78 % (measured 78.29 %).
 
 ## 2026-12-31
 

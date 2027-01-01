@@ -209,7 +209,7 @@ this file.
   Torino ölçütü 2, üçüncü sınavın 20. ve dördüncü sınavın Surveillance 8 ölçütleri bilinen kaçaktır: gevşetilmez, sayıları değişirse raporlanır.
 - Kontroller: `.claude/skills/trdsp-verify/SKILL.md` (bütün testler, dal kapsamı, ekran görüntüsü karşılaştırması).
   Testlerin tamamı `bash tests/run_all.sh`; aynısını GitHub her push'ta çalıştırır (`.github/workflows/tests.yml`).
-  Kapsam tabanı %76 (29 Aralık 2026 ölçümü: %76,70), yalnız yukarı gider.
+  Kapsam tabanı %78 (1 Ocak 2027 ölçümü: %78,29), yalnız yukarı gider.
 - Sürüm numarası yalnız ana dosyadaki `__version__`; yol haritasında bir faz bitince artar. Bağımlılıkların sürümü `pyproject.toml`'da
   sabittir; sürüm değişikliği testlerin tamamı geçince yapılır.
 - Eksikler: kritik fonksiyon listesi henüz seçilmedi (röportaj), `scripts/check_*.py` yalnız

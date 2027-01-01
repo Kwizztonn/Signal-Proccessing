@@ -128,6 +128,8 @@ Ekran tasarımı için önce kısa röportaj yapılır. Geçme ölçütleri o be
 - [ ] 43. Ana dosya 9.926 satır; 40 fonksiyon aşırı karmaşık (önemli). Faz 3'ten sonra yaklaşık 10.200 satır: Teşhis sekmesinin kurulumu ve
   işçi fonksiyonları (yaklaşık 150 satır) öbür sekmelerin düzeniyle ana dosyada; bölünürken onlarla birlikte taşınır.
 - [ ] Teşhis sekmesi, küçükler: sağlam kayıt listesinden tek dosya çıkarma, galeri kartında tablonun dar görünmesi.
+- [ ] Bilinen sınır (PyQt 6.12): bir iş parçacığının yakalanmamış hatası günlüğe yazılırken aynı anda pencerede çıkan ikinci hata
+  kimseye verilmiyor. Programın kendi işçi iş parçacıkları hatalarını yakalıyor; PyQt sürümü değişince yeniden denenir.
 - [ ] Kritik fonksiyon listesi, `mypy --strict`, `lint-imports`.
 - [ ] `.gitattributes`, `LICENSE`, README; testlerin Windows'ta ve çekme isteklerinde de koşması.
 

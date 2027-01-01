@@ -39,8 +39,12 @@
   - Warnings on the speed moved to `dsp_core/diagnostic_records.py`; `diagnostic_rules.py` is back under 400 lines.
   - Tests: pass mark 22 takes the level of each signal from a computation of its own, not from the row it judges
     (0 of 234 as before; the row agrees with it to 0.005); the fourth exam counts a refused window against both
-    marks (none was refused); the test of uncaught errors waits for the errors instead of 1.5 s, it failed on a
-    busy machine.
+    marks (none was refused).
+  - `tests/gui_validation.py`, uncaught errors: the test raised an error in the window and one in a thread at the
+    same moment and failed now and then on a busy machine. Cause: PyQt 6.12 hands an error of a slot to no one
+    while the error hook still runs for another thread (shown with a 30-line probe). The test raises them one
+    after the other and waits for the boxes instead of 1.5 s. The program itself can lose one of two errors that
+    happen within the same millisecond in two threads; its own worker threads catch theirs.
 
 ## 2026-12-31
 

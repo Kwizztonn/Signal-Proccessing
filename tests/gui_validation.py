@@ -1768,13 +1768,18 @@ def in_the_program():
     window = next(w for w in trdsp.QApplication.topLevelWidgets() if isinstance(w, trdsp.MainWindow))
     for _ in range(3):
         trdsp.QTimer.singleShot(0, lambda: (fired.append(1), {{}}["no such key"]))  # the same fault three times
-    window.broken = Broken()
-    window.broken.start()
-    window.current_path = "no such file.tdms"
-    window._start_file_open_worker("no such file.tdms")
-    def report(polls=[0]):  # a fixed wait was too short on a busy machine
+    def from_threads():
+        window.broken = Broken()
+        window.broken.start()
+        window.current_path = "no such file.tdms"
+        window._start_file_open_worker("no such file.tdms")
+    def report(polls=[0]):
+        # One fault after the other: PyQt 6.12 gives an error of a slot to no one while the hook still runs for
+        # another thread.  Started together, the faults of the window were lost on a busy machine.
         polls[0] += 1
-        if (len(boxes) >= 3 and len(fired) == 3) or polls[0] > 400:
+        if len(fired) == 3 and boxes and not hasattr(window, "broken"):
+            from_threads()
+        if len(boxes) >= 3 or polls[0] > 400:
             trdsp.QTimer.singleShot(500, lambda: (print(boxes), trdsp.QApplication.quit()))  # time for a repeated box
         else:
             trdsp.QTimer.singleShot(100, report)

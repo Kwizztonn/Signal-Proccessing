@@ -956,6 +956,9 @@ def test_errors(runner: TestRunner) -> None:
         return record
 
     runner.check("one revolution constant is accepted", diagnose(held(100), 3000.0, 1800.0).rpm > 0, "no error")
+    fast = np.random.default_rng(3).standard_normal(6000)
+    fast[100:103] = fast[100]  # a revolution is 1.5 samples: three equal samples are no silent stretch
+    runner.check("three equal samples of a fast shaft are accepted", diagnose(fast, 3000.0, 120000.0).rpm > 0, "no error")
     cases = [  # name, words of the message, signal, fs, rpm, other arguments
         ("NaN", "tested signal: contains NaN", with_nan, 3000.0, 1800.0, {}),
         ("constant record", "tested signal: constant from 0 s to 6.67 s; crop the record", flat[:20000], 3000.0, 1800.0,

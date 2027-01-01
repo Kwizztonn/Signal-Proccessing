@@ -51,8 +51,8 @@ def checked_records(tested: ArrayLike, healthy: Mapping[str, ArrayLike], fs: flo
     if revolutions < MIN_REVOLUTIONS:
         raise ValueError(f"{shortest}: {int(revolutions)} revolutions, at least {MIN_REVOLUTIONS} are needed")
     for name, x in records:
-        # n equal samples are n - 1 equal steps
-        if runs := runs_longer_than(np.diff(x) == 0, int(60 * fs / rpm) - 1):
+        # n equal samples are n - 1 equal steps; up to 3 may be equal by chance, as in ``record_warnings``
+        if runs := runs_longer_than(np.diff(x) == 0, max(int(60 * fs / rpm), 3) - 1):
             first, end = runs[0]
             raise ValueError(f"{name}: constant from {first / fs:.3g} s to {(end + 1) / fs:.3g} s; crop the record")
     return records

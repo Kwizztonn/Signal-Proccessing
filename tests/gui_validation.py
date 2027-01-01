@@ -45,7 +45,9 @@ from PyQt6.QtTest import QTest  # noqa: E402
 from PyQt6.QtWidgets import QApplication, QDialog, QFileDialog, QMessageBox  # noqa: E402
 
 import Son_wth_logo_alphav1 as trdsp  # noqa: E402
+from gui_widgets.diagnosis_widget import build_diagnosis_figure  # noqa: E402
 from gui_widgets.error_log import default_log_path, start_log
+from tests.diagnosis_validation import BALLS_9, family, machine, modulated, raised  # noqa: E402
 from tests.envelope_validation import TestRunner  # noqa: E402
 from tests.unv_import_validation import fetch_sample, function_58  # noqa: E402
 
@@ -96,9 +98,11 @@ class GuiSession:
         self.work_dir = work_dir
         self.source = os.path.join(work_dir, "synthetic.tdms")
         self.errors: list[str] = []
+        self.healthy_sources: list[str] = []  # answer of the dialog of 'Add healthy recordings...'
         write_synthetic_tdms(self.source)
         self.app = QApplication.instance() or QApplication([])
         QFileDialog.getOpenFileName = staticmethod(lambda *a, **k: (self.source, ""))
+        QFileDialog.getOpenFileNames = staticmethod(lambda *a, **k: (list(self.healthy_sources), ""))
         QMessageBox.critical = staticmethod(lambda *a, **k: self.errors.append(str(a[2])))
         QMessageBox.information = staticmethod(lambda *a, **k: None)
         # PyQt6 routes exceptions raised inside slots here instead of to the caller.
@@ -978,13 +982,384 @@ def test_canvas_guard(runner: TestRunner, gui: GuiSession):
     plain_canvas = trdsp.InteractivePlotWidget()
     for kind, canvas in (("stft", waterfall_canvas), ("kurtogram", waterfall_canvas),
                          ("waterfall", plain_canvas), ("envelope_spectrum", plain_canvas),
-                         ("wavelet_scalogram", plain_canvas), ("vmd_modes", plain_canvas)):
+                         ("wavelet_scalogram", plain_canvas), ("vmd_modes", plain_canvas),
+                         ("diagnosis", plain_canvas)):
         try:
             w._draw_state_on_canvas(canvas, {"kind": kind})
         except RuntimeError as exc:
             runner.check(f"{type(canvas).__name__} refuses {kind}", "Refusing to draw" in str(exc), str(exc))
         else:
             runner.check(f"{type(canvas).__name__} refuses {kind}", False, "expected RuntimeError")
+
+
+DIAGNOSIS_S = 8.0  # 240 revolutions at 30 Hz: more than the 150 that the search for a 1/2x line takes
+# As long as the warnings of the rules get: it has to wrap in the exported table.
+LONG_NOTE = ("3: a_recording_with_a_long_file_name_of_the_pump_2026-12-30_run_17.tdms runs at 1795.3 rpm, "
+             "the tested signal at 1800 rpm")
+
+
+def write_diagnosis_tdms(path: str, channels: dict[str, np.ndarray], fs: float = FS_HZ) -> str:
+    """Write ``channels`` into group G with the sampling interval 1 / ``fs`` [s] and return ``path``."""
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with TdmsWriter(path) as writer:
+        writer.write_segment([ChannelObject("G", name, data, {"wf_increment": 1.0 / fs})
+                              for name, data in channels.items()])
+    return path
+
+
+def diagnosis_files(gui: GuiSession) -> tuple[str, str, list[str]]:
+    """Write a record whose 1x is 3 times that of five healthy ones (30 Hz shaft, g); folder, tested, healthy."""
+    folder = os.path.join(gui.work_dir, "diagnosis")
+    revolutions = 30.0 * DIAGNOSIS_S
+    healthy = [write_diagnosis_tdms(os.path.join(folder, f"healthy_{i}.tdms"), {"Acc": x})
+               for i, x in enumerate(family(revs=revolutions, fs=FS_HZ).values(), 1)]
+    tested = write_diagnosis_tdms(os.path.join(folder, "tested.tdms"),
+                                  {"Acc": machine(raised(3.0, 1), revs=revolutions, fs=FS_HZ)})
+    return folder, tested, healthy
+
+
+def open_main_file(gui: GuiSession, path: str) -> None:
+    """Open ``path`` as the file of the Controls tab."""
+    gui.source = path
+    gui.window.open_file()
+    gui.wait()
+
+
+def run_diagnosis(gui: GuiSession, rpm: float = 1800.0, healthy: list[str] | None = None) -> dict | None:
+    """Run the Diagnosis tab on channel Acc; ``healthy`` replaces the list of healthy recordings."""
+    w = gui.window
+    if healthy is not None:
+        w.btn_diag_healthy_clear.click()
+        gui.healthy_sources = healthy
+        w.btn_diag_healthy.click()
+    w.cmb_diag_channel.setCurrentText("Acc")
+    w.diag_rpm_spin.setValue(rpm)
+    w.btn_diag_compute.click()
+    gui.wait()
+    return gui.state("diagnosis")
+
+
+def diagnosis_row(state: dict, fault: str) -> tuple[str, str]:
+    """Return result and evidence of the row ``fault``."""
+    return next((result, evidence) for name, result, evidence in state["rows"] if name == fault)
+
+
+def first_order(state: dict, unit: str) -> float:
+    """Return the 1x amplitude that the table prints in ``unit``; NaN if it prints another unit."""
+    found = re.match(rf"1× ([\d.]+) {re.escape(unit)},", diagnosis_row(state, "1× vibration")[1])
+    return float(found.group(1)) if found else float("nan")
+
+
+def row_gap(table) -> int:
+    """Largest difference in px between the height of a row and the height its wrapped text asks for."""
+    QTest.qWait(50)  # the heights follow the column widths in a timer of 0 ms
+    return max((abs(table.rowHeight(i) - table.sizeHintForRow(i)) for i in range(table.rowCount())), default=999)
+
+
+def texts_outside_their_cells(figure) -> list[str]:
+    """Start of every text of an exported table that reaches over the border of its cell."""
+    canvas = FigureCanvasAgg(figure)
+    canvas.draw()
+    renderer = canvas.get_renderer()
+    outside = []
+    for cell in figure.axes[0].tables[0].get_celld().values():
+        text, box = cell.get_text().get_window_extent(renderer), cell.get_window_extent(renderer)
+        if not (box.x0 <= text.x0 and text.x1 <= box.x1 and box.y0 <= text.y0 and text.y1 <= box.y1):
+            outside.append(cell.get_text().get_text()[:40])
+    return outside
+
+
+def check_diagnosis_table(runner: TestRunner, gui: GuiSession, state: dict) -> None:
+    """The table of the detail view and of the gallery card: its cells, its width and the heights of its rows."""
+    w = gui.window
+    canvas, mini = w._active_canvas, w._mini_widgets[state["key"]]
+    table, header = canvas.table, canvas.table.horizontalHeader()
+    shown = [tuple(table.item(row, column).text() for column in range(3)) for row in range(table.rowCount())]
+    titles = [table.horizontalHeaderItem(column).text() for column in range(table.columnCount())]
+    runner.check("Table: the 8 findings in 3 columns, as in the state",
+                 len(shown) == 8 and shown == state["rows"] and titles == ["Fault", "Result", "Evidence"],
+                 f"{len(shown)} rows, {titles}")
+    editable = [bool(table.item(row, column).flags() & Qt.ItemFlag.ItemIsEditable)
+                for row in range(table.rowCount()) for column in range(3)]
+    runner.check("Table: no cell can be edited",
+                 not any(editable) and table.editTriggers() == table.EditTrigger.NoEditTriggers, str(editable))
+    gui.app.processEvents()
+    runner.check("Table: as wide as its canvas, the columns fill it",
+                 table.width() == canvas.width() > 300 and header.length() == table.viewport().width(),
+                 f"table {table.width()}, canvas {canvas.width()}, columns {header.length()}")
+    # 4 px: a row of one line is 3 px higher than its text; a row that did not follow a wrapped line is off by 12 px.
+    gaps = {"detail": row_gap(table), "gallery": row_gap(mini.canvas.table)}
+    size = w.size()
+    w.resize(size.width() + 800, size.height())  # the window opens at its smallest width: widen it first
+    gaps["wide window"] = row_gap(table)
+    wide = [table.rowHeight(row) for row in range(table.rowCount())]
+    w.resize(size)
+    gaps["narrowed window"] = row_gap(table)
+    narrow = [table.rowHeight(row) for row in range(table.rowCount())]
+    canvas.clear_plot()
+    emptied = table.rowCount() == 0
+    w._refresh_plot_views_for_key(state["key"])
+    gaps["redrawn"] = max(row_gap(table), row_gap(mini.canvas.table))
+    runner.check("Table: every row is as high as its wrapped text, also after narrowing and redrawing",
+                 max(gaps.values()) <= 4 and sum(narrow) > sum(wide), f"{gaps}; {wide} -> {narrow}")
+    runner.check("Table: clearing the canvas empties it, redrawing fills it again",
+                 emptied and table.rowCount() == 8, f"{table.rowCount()} rows")
+
+
+def check_diagnosis_gallery(runner: TestRunner, gui: GuiSession, key: str) -> None:
+    """The card of the gallery opens the detail view like a plot does; the zoom buttons find nothing to zoom."""
+    w = gui.window
+    mini = w._mini_widgets[key]
+    mini.btn_open.click()
+    large = key in w._large_tab_widgets and w._inline_detail_widget is None
+    cells = mini.canvas.table
+    QTest.mouseClick(cells.viewport(), Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier,
+                     cells.visualItemRect(cells.item(0, 0)).center())
+    gui.app.processEvents()
+    detail = w._inline_detail_widget
+    errors = gui.take_errors()
+    runner.check("Gallery: a click on a cell opens the detail again after 'Open Large'",
+                 large and detail is not None and detail.plot_key == key and not w._large_tab_widgets and not errors,
+                 f"large={large}, detail={detail}, errors={errors}")
+    w._zoom_active(0.5)
+    w._reset_active_view()
+    w.btn_rect_zoom.setChecked(True)
+    w.btn_rect_zoom.setChecked(False)
+    errors = gui.take_errors()
+    runner.check("Diagnosis: zoom, reset and rectangle zoom raise no error", not errors, str(errors))
+
+
+def check_diagnosis_export(runner: TestRunner, gui: GuiSession, state: dict) -> None:
+    """The exported files exist, and the texts of the figure stay inside their cells."""
+    w = gui.window
+    for suffix in (".png", ".pdf"):
+        path = gui.export("_diagnosis" + suffix)
+        errors = gui.take_errors()
+        runner.check(f"Diagnosis export writes a {suffix} file", os.path.isfile(path) and not errors, f"errors={errors}")
+    w.plot_waterfall()
+    gui.wait()
+    saved = exported_figures(gui, w.btn_diag_export.click)
+    runner.check("'Export Figure' saves the table under its title while a waterfall is selected",
+                 len(saved) == 1 and "Diagnosis" in saved[0][0] and saved[0][1] and not gui.take_errors(), str(saved))
+    for name, rows in (("the 8 findings", state["rows"]), ("40 notes", state["rows"] + [("Note", "", LONG_NOTE)] * 40)):
+        outside = texts_outside_their_cells(build_diagnosis_figure({**state, "rows": rows}))
+        runner.check(f"Exported table with {name}: every text lies inside its cell", not outside,
+                     f"{len(outside)} outside: {outside[:3]}")
+
+
+def test_diagnosis_tab(runner: TestRunner, gui: GuiSession):
+    """The table of a record with a raised 1x: on screen, in the gallery and in the exported file."""
+    w = gui.window
+    synthetic, convention = gui.source, w.cmb_amp_conv.currentText()
+    _, tested, healthy = diagnosis_files(gui)
+    open_main_file(gui, tested)
+    runner.check("Diagnosis: the sampling rate of the file reaches the tab", w.diag_fs_spin.value() == FS_HZ,
+                 f"{w.diag_fs_spin.value()} Hz")
+    w.cmb_amp_conv.setCurrentText("Peak")
+    state = run_diagnosis(gui, rpm=1790.0, healthy=healthy)
+    errors = gui.take_errors()
+    runner.check("Diagnosis result is drawn on its canvas",
+                 state is not None and w._active_canvas.plot_state is state and not errors, f"errors={errors}")
+    results = [diagnosis_row(state, fault)[0] for fault in ("1× vibration", "2×-6× vibration")]
+    runner.check("1× three times the healthy records: 'Check', the other orders 'No sign'",
+                 results == ["Check", "No sign"], f"{results}; {diagnosis_row(state, '2×-6× vibration')[1]}")
+    runner.check("The title names the speed that was found and the one that was typed",
+                 state["title"] == "tested | G | Diagnosis | Acc | 1800 rpm (found, entered 1790)", state["title"])
+    peak = first_order(state, "g (peak)")
+    w.cmb_amp_conv.setCurrentText("RMS")
+    state = run_diagnosis(gui)
+    rms = first_order(state, "g RMS")
+    # The line is 3 g peak and on a bin; the table prints three digits (0.2 %) and the noise is 0.001 g.
+    runner.check("The amplitudes follow 'Amplitude convention'",
+                 abs(peak / 3.0 - 1) < 0.005 and abs(rms * np.sqrt(2) / 3.0 - 1) < 0.005 and not gui.take_errors(),
+                 f"{peak} g peak, {rms} g RMS")
+    check_diagnosis_table(runner, gui, state)
+    check_diagnosis_gallery(runner, gui, state["key"])
+    check_diagnosis_export(runner, gui, state)
+    ready = w.btn_diag_export.isEnabled()
+    w.btn_diag_clear.click()
+    runner.check("Clear closes the result and the export button",
+                 gui.state("diagnosis") is None and w.lbl_diag_status.text() == "Diagnosis result cleared."
+                 and ready and not w.btn_diag_export.isEnabled(), w.lbl_diag_status.text())
+    w.cmb_amp_conv.setCurrentText(convention)
+    open_main_file(gui, synthetic)
+
+
+def check_speed_reports(runner: TestRunner, gui: GuiSession, folder: str) -> None:
+    """A faulty outer race without a 1x line (10 s at 12 kHz), judged at a measured and at a typed speed."""
+    w = gui.window
+    samples = 120000  # of modulated()
+    open_main_file(gui, write_diagnosis_tdms(os.path.join(folder, "bearing.tdms"), fs=12000.0, channels={
+        "Acc": modulated(0.2, 0.0, shaft=0.0),
+        # 1 % between its 1st and 99th percentile, which counts as steady; its mean is 1800 rpm.
+        "RPM": np.linspace(1791.0, 1809.0, samples),
+        # 90 rpm between the percentiles: 5.0 % of its mean.
+        "RPM_ramp": np.linspace(1800.0 - 45.0 / 0.98, 1800.0 + 45.0 / 0.98, samples)}))
+    w._open_waterfall_source("rpm")
+    w.cmb_wf_rpm_channel.setCurrentText("RPM")
+    for spin, value in ((w.diag_balls_spin, BALLS_9["n_balls"]), (w.diag_ball_d_spin, BALLS_9["d_ball"]),
+                        (w.diag_pitch_d_spin, BALLS_9["d_pitch"]), (w.diag_angle_spin, BALLS_9["contact_angle"])):
+        spin.setValue(value)
+
+    w.cmb_diag_speed.setCurrentIndex(w.cmb_diag_speed.findText("RPM channel of the Waterfall tab"))
+    state = run_diagnosis(gui, healthy=[])
+    errors = gui.take_errors()
+    result, evidence = diagnosis_row(state, "Bearing, outer race")
+    runner.check("Speed from the RPM channel, no 1× line: the faulty race reads 'Check' at a confirmed speed",
+                 result == "Check" and "speed not confirmed" not in evidence and not errors
+                 and state["title"] == "bearing | G | Diagnosis | Acc | 1800 rpm (measured)",
+                 f"{result}: {evidence}; {state['title']}; errors={errors}")
+    notes = [text for fault, _, text in state["rows"] if fault == "Note"]
+    shown = w._active_canvas.table.rowCount()
+    runner.check("Warnings of the rules are rows 'Note' below the findings",
+                 shown == 8 + len(notes) and any("the measured speed is used" in note for note in notes),
+                 f"{shown} rows; {notes}")
+    w.chk_diag_crop.setChecked(True)
+    w.diag_t0_spin.setValue(0.0)
+    w.diag_t1_spin.setValue(5.0)
+    title = run_diagnosis(gui)["title"]
+    w.chk_diag_crop.setChecked(False)
+    # The speed rises evenly, so its mean over the first half of the record is 1791 + 18 / 4 rpm.
+    runner.check("The measured speed is its mean over the crop window",
+                 title == "bearing | G | Diagnosis | Acc | 1795.5 rpm (measured)" and not gui.take_errors(), title)
+    w.cmb_diag_speed.setCurrentIndex(w.cmb_diag_speed.findText("Constant speed"))
+    state = run_diagnosis(gui)
+    result, evidence = diagnosis_row(state, "Bearing, outer race")
+    runner.check("The same record with a typed speed: 'speed not confirmed'",
+                 result == "Check" and "speed not confirmed" in evidence and not gui.take_errors()
+                 and state["title"] == "bearing | G | Diagnosis | Acc | 1800 rpm (entered)",
+                 f"{result}: {evidence}; {state['title']}")
+
+
+def check_unusable_speed(runner: TestRunner, gui: GuiSession) -> None:
+    """A speed that cannot be used is reported once and leaves the last result in place."""
+    w = gui.window
+    state = gui.state("diagnosis")
+    w.cmb_diag_speed.setCurrentIndex(w.cmb_diag_speed.findText("RPM channel of the Waterfall tab"))
+    w.cmb_wf_rpm_channel.setCurrentText("RPM_ramp")
+    run_diagnosis(gui)
+    errors = gui.take_errors()
+    runner.check("A speed that changes in the window is reported", len(errors) == 1 and gui.state("diagnosis") is state
+                 and "The speed varies by 5.0 % in the window, at most 2 % is possible; crop it" in errors[0], str(errors))
+    path, w.wf_rpm_path = w.wf_rpm_path, None
+    run_diagnosis(gui)
+    w.wf_rpm_path = path
+    errors = gui.take_errors()
+    runner.check("Diagnosis: a missing speed source is reported as in the VMD tab, and nothing is calculated",
+                 len(errors) == 1 and "Select the RPM file and channel in the Waterfall tab first." in errors[0]
+                 and gui.state("diagnosis") is state, str(errors))
+    w.cmb_diag_speed.setCurrentIndex(w.cmb_diag_speed.findText("Constant speed"))
+    run_diagnosis(gui, rpm=0.0)
+    errors = gui.take_errors()
+    runner.check("Zero speed is reported and the last result stays",
+                 len(errors) == 1 and "rpm" in errors[0] and gui.state("diagnosis") is state, str(errors))
+    w.diag_balls_spin.setValue(0)
+
+
+def check_unusable_healthy_recordings(runner: TestRunner, gui: GuiSession, folder: str, tested: str, first: str) -> None:
+    """Each healthy recording that cannot be used is named by its number in the list; ``tested`` is the open file."""
+    w = gui.window
+    started = []
+    w._start_plot_worker = started.append
+    run_diagnosis(gui, healthy=[first, tested])
+    del w._start_plot_worker
+    errors = gui.take_errors()
+    runner.check("The tested file among the healthy recordings is refused before the calculation starts",
+                 len(errors) == 1 and "2: tested.tdms" in errors[0] and not started, str(errors))
+
+    good = family(revs=30.0 * DIAGNOSIS_S, fs=FS_HZ)["1: a"]
+    broken = good.copy()
+    broken[1000:1003] = np.nan
+    for what, name, channels, fs in (("without the channel", "other.tdms", {"Other": good}, FS_HZ),
+                                     ("with missing samples", "gap.tdms", {"Acc": broken}, FS_HZ),
+                                     ("with another sampling interval", "fast.tdms", {"Acc": good}, 2 * FS_HZ),
+                                     ("deleted after it was listed", "deleted.tdms", {"Acc": good}, FS_HZ)):
+        path = write_diagnosis_tdms(os.path.join(folder, name), channels, fs)
+        w.btn_diag_healthy_clear.click()
+        gui.healthy_sources = [first, path]
+        w.btn_diag_healthy.click()
+        if name == "deleted.tdms":
+            os.remove(path)
+        run_diagnosis(gui)
+        errors = gui.take_errors()
+        runner.check(f"A healthy recording {what} is reported by its number and name",
+                     len(errors) == 1 and f"2: {name}: " in errors[0], str(errors))
+        if name == "fast.tdms":
+            runner.check("The message gives both sampling intervals",
+                         "2: fast.tdms: sampling interval 0.000122 s, the tested file has 0.000244 s" in errors[0],
+                         str(errors))
+
+
+def check_healthy_list(runner: TestRunner, gui: GuiSession, folder: str, first: str) -> None:
+    """The crop window reaches the healthy recordings; files of one name both count; no file is listed twice."""
+    w = gui.window
+    short = write_diagnosis_tdms(os.path.join(folder, "short.tdms"),
+                                 {"Acc": family(revs=30.0 * DIAGNOSIS_S / 2, fs=FS_HZ)["2: b"]})
+    w.chk_diag_crop.setChecked(True)
+    w.diag_t1_spin.setValue(DIAGNOSIS_S)
+    w.diag_t0_spin.setValue(5.0)
+    run_diagnosis(gui, healthy=[first, short])
+    errors = gui.take_errors()
+    runner.check("A healthy recording that ends before the crop window starts is reported",
+                 len(errors) == 1 and "2: short.tdms: Start time exceeds signal length." in errors[0], str(errors))
+    w.diag_t0_spin.setValue(DIAGNOSIS_S + 1.0)
+    run_diagnosis(gui)
+    errors = gui.take_errors()
+    runner.check("A crop window that ends before it starts is reported",
+                 len(errors) == 1 and "Diagnosis crop end time must be greater than start time." in errors[0], str(errors))
+    w.diag_t0_spin.setValue(0.0)
+    state = run_diagnosis(gui)
+    errors = gui.take_errors()
+    runner.check("A healthy recording that ends inside the crop window is used as far as it goes, and this is told",
+                 not errors and state is not None and "'2: short.tdms' ends at 4 s" in state["title"]
+                 and ("Note", "", "amplitudes compared on the first 4 s") in state["rows"],
+                 f"errors={errors}; {state and (state['title'], state['rows'][8:])}")
+    w.chk_diag_crop.setChecked(False)
+
+    table = os.path.join(folder, "table.csv")
+    np.savetxt(table, family(revs=30.0 * DIAGNOSIS_S, fs=FS_HZ)["3: c"], fmt="%.6f", header="Acc", comments="")
+    state = run_diagnosis(gui, healthy=[first, table])
+    errors = gui.take_errors()
+    found = re.search(r", ([\d.]+) times healthy", diagnosis_row(state, "1× vibration")[1])
+    # family(): the 1× lines of "1: a" and "3: c" are exp(-0.24) g and 1 g, the tested one is 3 g. Two decimals are
+    # printed (0.15 %) and the CSV file keeps six (0.0001 %).
+    runner.check("A healthy recording in a CSV file is read by the name of the channel",
+                 not errors and found is not None and abs(float(found.group(1)) / (3.0 * np.exp(0.12)) - 1) < 0.003,
+                 f"{diagnosis_row(state, '1× vibration')[1][:60]}; errors={errors}")
+
+    twins = [write_diagnosis_tdms(os.path.join(folder, side, "same.tdms"), {"Acc": x})
+             for side, x in zip(("day 1", "day 2"), family(revs=30.0 * DIAGNOSIS_S, fs=FS_HZ).values())]
+    state = run_diagnosis(gui, healthy=twins)
+    errors = gui.take_errors()
+    listed = [w.list_diag_healthy.item(i).text() for i in range(w.list_diag_healthy.count())]
+    runner.check("Two files of the same name in two folders both count",
+                 listed == ["1: same.tdms", "2: same.tdms"] and not errors
+                 and ("Note", "", "2 healthy recordings: 5 or more give a tighter limit") in state["rows"],
+                 f"{listed}; {state['rows'][8:]}; errors={errors}")
+    gui.healthy_sources = [twins[1], twins[0], twins[0]]
+    w.btn_diag_healthy.click()
+    paths = [w.list_diag_healthy.item(i).toolTip() for i in range(w.list_diag_healthy.count())]
+    runner.check("A file chosen again is listed once; the tooltip gives its path", paths == twins, str(paths))
+
+
+def test_diagnosis_reports(runner: TestRunner, gui: GuiSession):
+    """What the user must be told: the speed that was used, an unusable speed record or healthy recording."""
+    w = gui.window
+    synthetic = gui.source
+    folder, tested, healthy = diagnosis_files(gui)
+    check_speed_reports(runner, gui, folder)
+    check_unusable_speed(runner, gui)
+    open_main_file(gui, tested)
+    check_unusable_healthy_recordings(runner, gui, folder, tested, healthy[0])
+    check_healthy_list(runner, gui, folder, healthy[0])
+    w.btn_diag_clear.click()
+    gui.source = synthetic
+    w._open_waterfall_source("rpm")
+    w.cmb_wf_rpm_channel.setCurrentText("RPM")
+    open_main_file(gui, synthetic)
+    runner.check("The list of healthy recordings stays when another file is opened",
+                 w.list_diag_healthy.count() == 2 and not gui.take_errors(), f"{w.list_diag_healthy.count()} files")
+    w.btn_diag_healthy_clear.click()
 
 
 def test_csv_file(runner: TestRunner, gui: GuiSession):
@@ -1076,13 +1451,13 @@ def test_unv_rate_and_the_other_fields(runner: TestRunner, gui: GuiSession):
         return w.fs_spin.value()
 
     open_file(unv)
-    tabs = (w.env_fs_spin, w.wav_fs_spin, w.vmd_fs_spin)
+    tabs = (w.env_fs_spin, w.wav_fs_spin, w.vmd_fs_spin, w.diag_fs_spin)
     for spin in tabs:
         spin.setValue(1000.0)
     open_file(unv)
     rates = [spin.value() for spin in tabs]
     runner.check("UNV: its rate reaches the diagnostic tabs although the fs field already showed it",
-                 rates == [100.0] * 3, str(rates))
+                 rates == [100.0] * 4, str(rates))
 
     open_file(tdms)
     w.fs_spin.setValue(FS_HZ)
@@ -1102,7 +1477,7 @@ def test_unv_rate_and_the_other_fields(runner: TestRunner, gui: GuiSession):
         open_file(tdms)
         rates = [spin.value() for spin in tabs]
         runner.check(f"Rates typed on the diagnostic tabs come back behind a UNV, fs field at {main_rate:g} Hz",
-                     rates == [1000.0, 2000.0, 1000.0], str(rates))
+                     rates == [1000.0, 2000.0, 1000.0, 1000.0], str(rates))
 
     for which, spin in (("acc", w.wf_fs_spin), ("rpm", w.wf_rpm_fs_spin)):
         spin.setValue(FS_HZ)
@@ -1440,7 +1815,8 @@ def main() -> int:
                      test_names_of_saved_files, test_settings_without_effect, test_no_channel_selected, test_waterfall_choices_stay,
                      test_envelope_inputs, test_envelope_labels, test_envelope_export_follows_the_screen, test_help_statements,
                      test_axes_show_plain_numbers, test_export_button_of_a_tab,
-                     test_bearing_lines_follow_the_speed, test_canvas_guard, test_csv_file,
+                     test_bearing_lines_follow_the_speed, test_canvas_guard, test_diagnosis_tab,
+                     test_diagnosis_reports, test_csv_file,
                      test_unv_file, test_unv_rate_and_the_other_fields, test_unv_waterfall, test_unv_start_times,
                      test_unv_start_times_of_different_files, test_busy_bar_until_the_sheet_is_read, test_close_during_a_calculation,
                      test_plot_before_the_last_one_is_cleaned_up,

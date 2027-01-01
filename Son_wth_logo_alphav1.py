@@ -108,9 +108,12 @@ except Exception as exc:
     _WAVELET_IMPORT_ERROR = exc
 
 # --- Variational mode decomposition ---
+from dsp_core.diagnostic_rules import diagnose
 from dsp_core.order_filter import isolate_order
 from dsp_core.vmd_decomposition import SAMPLES_PER_REV, compute_order_vmd, compute_vmd, resample_to_orders, speed_at
 from dsp_core.waterfall_signals import resample_band_limited, runs_longer_than, speed_turning_index
+from gui_widgets.diagnosis_widget import (DiagnosisWidget, HealthyRecordings, build_diagnosis_figure, diagnosis_state,
+                                          same_file, steady_speed)
 from gui_widgets.error_log import LOG, ErrorReporter, default_log_path, start_log
 from gui_widgets.plot_stack import show_plain_numbers
 from gui_widgets.peak_image import PeakImageItem, draw_peak_image, peak_per_pixel
@@ -126,6 +129,7 @@ DEDICATED_CANVAS = {
     "envelope_spectrum": EnvelopeKurtogramWidget,
     "wavelet_scalogram": WaveletWidget,
     "vmd_modes": VmdWidget,
+    "diagnosis": DiagnosisWidget,
 }
 COLOR_PLOT_KINDS = ("stft", "waterfall", "kurtogram", "wavelet_scalogram")
 
@@ -5412,17 +5416,69 @@ class PlotWorker(QObject):
             "stats_text": f"Envelope spectrum | {name} | fs={fs:g} Hz | samples={y.size} | band={band_txt}",
         }]
 
-    def _load_diagnostic_signal(self):
-        """Return the cropped samples of the selected channel, the time of the first one and the record length (s)."""
+    def _diagnostic_window(self, y, label: str):
+        """Return the samples of ``y`` in the crop window, the time of the first one and the record length (s).
+
+        ``label`` names the record in the warning of a window beyond its end and in the error of missing samples.
+        """
         fs = float(self.cfg["fs"])
-        name = self.cfg["names"][0]
-        y = self._without_padding(np.asarray(self._load_selected_signals()[name], dtype=np.float64))
+        y = self._without_padding(np.asarray(y, dtype=np.float64))
         t0, record_s = 0.0, y.size / fs
         if self.cfg["crop"]:
-            y = self._slice_by_time_window(y, fs, float(self.cfg["t0"]), float(self.cfg["t1"]), name)
+            y = self._slice_by_time_window(y, fs, float(self.cfg["t0"]), float(self.cfg["t1"]), label)
             t0 = np.floor(float(self.cfg["t0"]) * fs) / fs
-        self._check_no_gaps(y, fs, name, t0)
+        self._check_no_gaps(y, fs, label, t0)
         return y, t0, record_s
+
+    def _load_diagnostic_signal(self):
+        """Return the cropped samples of the selected channel, the time of the first one and the record length (s)."""
+        name = self.cfg["names"][0]
+        return self._diagnostic_window(self._load_selected_signals()[name], name)
+
+    @staticmethod
+    def _tdms_interval(path: str, group: str, name: str) -> float | None:
+        """Return the time between two samples (s) that a TDMS file gives for a channel; None if it gives none."""
+        if detect_file_type(path) != "tdms":
+            return None
+        return next((1.0 / ch.fs for ch in read_tdms_channels(path) if (ch.group, ch.name) == (group, name) and ch.fs),
+                    None)
+
+    def _healthy_signals(self) -> dict:
+        """Return the healthy recordings of the Diagnosis tab by their numbered names.
+
+        Each is read with the group, channel and crop window of the tested signal.  A recording that cannot be
+        used raises a ValueError that starts with its name.  Only TDMS files give a sampling interval to compare.
+        """
+        group, name = self.cfg["group_or_sheet"], self.cfg["names"][0]
+        tested_s = self._tdms_interval(self.cfg["file_path"], group, name)
+        signals = {}
+        for label, path in self.cfg["diag_healthy"]:
+            try:
+                raw = read_signal_from_source(path, detect_file_type(path), group, name)
+                own_s = self._tdms_interval(path, group, name)
+                if tested_s and own_s and abs(own_s / tested_s - 1.0) > 1e-3:  # one tenth of a percent
+                    raise ValueError(f"sampling interval {own_s:.3g} s, the tested file has {tested_s:.3g} s")
+                signals[label] = self._diagnostic_window(raw, label)[0]
+            except Exception as exc:
+                raise ValueError(f"{label}: {exc}") from exc
+        return signals
+
+    def _build_diagnosis_state(self):
+        """Judge the selected channel by the rules of dsp_core.diagnostic_rules in the worker thread (Hz, rpm)."""
+        fs = float(self.cfg["fs"])
+        name, group = self.cfg["names"][0], self.cfg["group_or_sheet"]
+        file_base = os.path.splitext(os.path.basename(self.cfg["file_path"]))[0]
+        y, t0, record_s = self._load_diagnostic_signal()
+        rpm, src = float(self.cfg["diag_rpm"]), self.cfg["diag_rpm_source"]
+        if src is not None:
+            fs_rpm = float(self.cfg["diag_rpm_fs"])
+            record = read_signal_from_source(src["file_path"], src["file_type"], src["group_or_sheet"], src["name"])
+            rpm = steady_speed(speed_at(t0 + np.arange(y.size) / fs, record, fs_rpm))
+            self._warn_if_lengths_differ(record.size / fs_rpm, record_s)
+        factor, unit_lbl = get_amp_conv_factor_label(self.cfg["amp_conv"], self.cfg["signal_kind"])
+        result = diagnose(y, fs, rpm, self.cfg["diag_bearing"], self._healthy_signals(), factor, unit_lbl,
+                          rpm_measured=src is not None)
+        return diagnosis_state(result, (file_base, group, name), fs, y.size, rpm, src is not None)
 
     def _build_vmd_state(self):
         """Build the VMD modes, their spectra and their amplitudes in the worker thread."""
@@ -5548,6 +5604,9 @@ class PlotWorker(QObject):
 
         if mode == "VMD":
             return [self._build_vmd_state()]
+
+        if mode == "Diagnosis":
+            return [self._build_diagnosis_state()]
 
         if self.cfg["filter_enabled"] and not use_filtered and signal_kind != "vel":
             self.warnings.append("the Butterworth filter is on, but the data source is Unfiltered: nothing is filtered")
@@ -6078,6 +6137,7 @@ class MainWindow(QMainWindow):
         self.tab_envelope = QWidget()
         self.tab_wavelet = QWidget()
         self.tab_vmd = QWidget()
+        self.tab_diagnosis = QWidget()
         self.tab_waterfall_view = QWidget()
         self.tab_plot = QWidget()
         self.tab_info = QWidget()
@@ -6086,6 +6146,7 @@ class MainWindow(QMainWindow):
         self.tabs.addTab(self.tab_envelope, self._make_tab_icon("plot"), "Envelope / Kurtogram")
         self.tabs.addTab(self.tab_wavelet, self._make_tab_icon("plot"), "Wavelet")
         self.tabs.addTab(self.tab_vmd, self._make_tab_icon("plot"), "VMD")
+        self.tabs.addTab(self.tab_diagnosis, self._make_tab_icon("plot"), "Diagnosis")
         self.tabs.addTab(self.tab_waterfall_view, self._make_tab_icon("waterfall"), "Waterfall View")
         self.tabs.addTab(self.tab_plot, self._make_tab_icon("plot"), "Plot View")
         self.tabs.addTab(self.tab_info, self._make_tab_icon("help"), "Help / Info")
@@ -6233,6 +6294,7 @@ class MainWindow(QMainWindow):
         self._build_envelope_tab_ui()
         self._build_wavelet_tab_ui()
         self._build_vmd_tab_ui()
+        self._build_diagnosis_tab_ui()
         self._build_waterfall_view_tab()
         self._build_help_tab_ui()
 
@@ -6417,6 +6479,14 @@ class MainWindow(QMainWindow):
             self.btn_vmd_clear.setEnabled(not busy)
             self.btn_vmd_export.setEnabled(self._result_key("vmd_modes") is not None and not busy)
             self.cmb_vmd_channel.setEnabled(self.cmb_vmd_channel.count() > 0 and not busy)
+
+        if hasattr(self, "btn_diag_compute"):
+            self.btn_diag_compute.setEnabled(export_ready)
+            self.btn_diag_clear.setEnabled(not busy)
+            self.btn_diag_export.setEnabled(self._result_key("diagnosis") is not None and not busy)
+            self.cmb_diag_channel.setEnabled(self.cmb_diag_channel.count() > 0 and not busy)
+            self.btn_diag_healthy.setEnabled(not busy)
+            self.btn_diag_healthy_clear.setEnabled(not busy)
 
         if hasattr(self, "btn_wf_plot"):
             wf_ready = (
@@ -6862,7 +6932,7 @@ class MainWindow(QMainWindow):
         the rates back that the user had typed."""
         self._source_info[source] = info
         # The fields of the tabs come last: they follow the main one, but only when its value changes.
-        spins = {"main": (self.fs_spin, self.env_fs_spin, self.wav_fs_spin, self.vmd_fs_spin),
+        spins = {"main": (self.fs_spin, self.env_fs_spin, self.wav_fs_spin, self.vmd_fs_spin, self.diag_fs_spin),
                  "acc": (self.wf_fs_spin,), "rpm": (self.wf_rpm_fs_spin,)}[source]
         typed = {}
         for spin in spins:
@@ -7495,6 +7565,8 @@ class MainWindow(QMainWindow):
             self.lbl_wav_status.setText("Wavelet result ready in Plot View.")
         if any(st.get("kind") == "vmd_modes" for st in normal_states):
             self.lbl_vmd_status.setText("VMD result ready in Plot View.")
+        if any(st.get("kind") == "diagnosis" for st in normal_states):
+            self.lbl_diag_status.setText("Diagnosis result ready in Plot View.")
         self._reflow_overview_grid()
         self.tabs.setCurrentWidget(self.tab_plot)
 
@@ -7511,6 +7583,7 @@ class MainWindow(QMainWindow):
             self.lbl_env_status.setText("")
         self.lbl_wav_status.setText("")
         self.lbl_vmd_status.setText("")
+        self.lbl_diag_status.setText("")
         self._err(f"Plot error:\n{msg}")
 
     def _start_plot_worker(self, cfg: dict):
@@ -7692,6 +7765,11 @@ class MainWindow(QMainWindow):
                 return
             elif state["kind"] == "vmd_modes":
                 fig = build_vmd_figure({**state, "xlabel": xlabel, "ylabel": ylabel}, self._active_canvas.get_view_range())
+                fig.savefig(path, dpi=300)
+                QMessageBox.information(self, "Export", f"Plot exported successfully:\n{path}")
+                return
+            elif state["kind"] == "diagnosis":
+                fig = build_diagnosis_figure(state)  # a table: nothing of it is zoomed or relabelled
                 fig.savefig(path, dpi=300)
                 QMessageBox.information(self, "Export", f"Plot exported successfully:\n{path}")
                 return
@@ -8575,16 +8653,8 @@ on top of the result.</p>
             "vmd_alpha": self.vmd_alpha_spin.value(),
         })
         if cfg["vmd_speed"] == "channel":
-            source = {
-                "file_path": self.wf_rpm_path,
-                "file_type": self.wf_rpm_type,
-                "group_or_sheet": self.cmb_wf_rpm_group.currentText().strip(),
-                "name": self.cmb_wf_rpm_channel.currentText().strip(),
-            }
-            if not all(source.values()):
-                self._err("Select the RPM file and channel in the Waterfall tab first.")
-                return
-            if not self._starts_with_rpm("main", self.vmd_fs_spin.value()):
+            source = self._waterfall_rpm_source(self.vmd_fs_spin.value())
+            if source is None:
                 return
             cfg.update({"vmd_rpm_source": source, "vmd_rpm_fs": self.wf_rpm_fs_spin.value()})
         self.lbl_vmd_status.setText("VMD processing in background...")
@@ -8595,9 +8665,146 @@ on top of the result.</p>
             self._close_plot_by_key(key)
         self.lbl_vmd_status.setText("VMD result cleared.")
 
+    def _waterfall_rpm_source(self, fs: float) -> dict | None:
+        """Return the RPM channel chosen in the Waterfall tab for a signal sampled at `fs` (Hz), or None after
+        saying why it cannot be used."""
+        source = {
+            "file_path": self.wf_rpm_path,
+            "file_type": self.wf_rpm_type,
+            "group_or_sheet": self.cmb_wf_rpm_group.currentText().strip(),
+            "name": self.cmb_wf_rpm_channel.currentText().strip(),
+        }
+        if not all(source.values()):
+            self._err("Select the RPM file and channel in the Waterfall tab first.")
+            return None
+        if not self._starts_with_rpm("main", fs):
+            return None
+        return source
+
+    def _build_diagnosis_tab_ui(self):
+        """Build the controls of the Diagnosis tab; its result is the table of gui_widgets.diagnosis_widget."""
+        lay = QVBoxLayout(self.tab_diagnosis)
+        lay.setContentsMargins(8, 8, 8, 8)
+        lay.setSpacing(8)
+        self.lbl_diag_status = QLabel("Load a data file, choose a vibration channel and the shaft speed, then diagnose.")
+        self.lbl_diag_status.setWordWrap(True)
+        self.lbl_diag_status.setStyleSheet("color: #444;")
+        lay.addWidget(self.lbl_diag_status)
+
+        (grp_signal, self.cmb_diag_channel, self.diag_fs_spin, self.chk_diag_crop,
+         self.diag_t0_spin, self.diag_t1_spin) = self._make_diagnostic_signal_group()
+        lay.addWidget(grp_signal)
+        lay.addWidget(self._make_diagnosis_settings_group())
+        lay.addWidget(self._make_healthy_recordings_group())
+
+        self.btn_diag_compute = QPushButton("Diagnose")
+        self.btn_diag_clear = QPushButton("Clear")
+        self.btn_diag_export = QPushButton("Export Figure")
+        buttons = QHBoxLayout()
+        buttons.addWidget(self.btn_diag_compute, 2)
+        buttons.addWidget(self.btn_diag_clear, 1)
+        buttons.addWidget(self.btn_diag_export, 1)
+        lay.addLayout(buttons)
+        lay.addStretch(1)
+
+        self.btn_diag_compute.clicked.connect(self._start_diagnosis)
+        self.btn_diag_clear.clicked.connect(self._clear_diagnosis_result)
+        self.btn_diag_export.clicked.connect(lambda: self._export_result("diagnosis"))
+
+    def _make_diagnosis_settings_group(self) -> QGroupBox:
+        """Return the group of the shaft speed (rpm) and the bearing: lengths in one unit, contact angle in degrees."""
+        group = QGroupBox("Diagnosis settings")
+        grid = QGridLayout(group)
+        self.cmb_diag_speed = QComboBox()
+        for text, source in (("Constant speed", "constant"), ("RPM channel of the Waterfall tab", "channel")):
+            self.cmb_diag_speed.addItem(text, source)
+        self.diag_rpm_spin = QDoubleSpinBox()
+        self.diag_rpm_spin.setRange(0.0, 1_000_000.0)
+        self.diag_rpm_spin.setDecimals(3)
+        self.diag_balls_spin = QSpinBox()
+        self.diag_balls_spin.setRange(0, 1000)
+        self.diag_balls_spin.setSpecialValueText("No bearing")  # 0 balls: the bearing rows are not judged
+        self.diag_ball_d_spin, self.diag_pitch_d_spin, self.diag_angle_spin = (QDoubleSpinBox() for _ in range(3))
+        for spin, low, high, value in ((self.diag_ball_d_spin, 0.0, 1_000_000_000.0, 10.0),
+                                       (self.diag_pitch_d_spin, 0.0, 1_000_000_000.0, 50.0),
+                                       (self.diag_angle_spin, -89.999, 89.999, 0.0)):
+            spin.setRange(low, high)
+            spin.setDecimals(6)
+            spin.setValue(value)
+        for place, (text, widget) in enumerate((
+                ("Shaft speed:", self.cmb_diag_speed), ("Constant speed (rpm):", self.diag_rpm_spin),
+                ("Number of balls:", self.diag_balls_spin), ("Contact angle (deg):", self.diag_angle_spin),
+                ("Ball diameter:", self.diag_ball_d_spin), ("Pitch diameter:", self.diag_pitch_d_spin))):
+            row, column = divmod(place, 2)
+            grid.addWidget(QLabel(text), row, 2 * column)
+            grid.addWidget(widget, row, 2 * column + 1)
+        self.cmb_diag_speed.currentIndexChanged.connect(
+            lambda: self.diag_rpm_spin.setEnabled(self.cmb_diag_speed.currentData() == "constant"))
+        return group
+
+    def _make_healthy_recordings_group(self) -> QGroupBox:
+        """Return the group with the list of healthy recordings; the list stays when another file is opened."""
+        group = QGroupBox("Healthy recordings (optional)")
+        grid = QGridLayout(group)
+        self.btn_diag_healthy = QPushButton("Add healthy recordings...")
+        # The program cannot check the days; it can only ask for them.
+        self.btn_diag_healthy.setToolTip("Same machine, sensor, speed, load and warm-up state, from at least two separate days; "
+                                         "5 or more recordings")
+        self.btn_diag_healthy_clear = QPushButton("Clear list")
+        self.list_diag_healthy = HealthyRecordings()
+        self.list_diag_healthy.setMaximumHeight(120)
+        grid.addWidget(self.btn_diag_healthy, 0, 0)
+        grid.addWidget(self.btn_diag_healthy_clear, 0, 1)
+        grid.addWidget(self.list_diag_healthy, 1, 0, 1, 2)
+        self.btn_diag_healthy.clicked.connect(self._add_healthy_recordings)
+        self.btn_diag_healthy_clear.clicked.connect(self.list_diag_healthy.clear)
+        return group
+
+    def _add_healthy_recordings(self):
+        """Ask for files and add those that are not listed yet to the healthy recordings."""
+        paths, _ = QFileDialog.getOpenFileNames(self, "Add healthy recordings", "",
+                                                "Data Files (*.xlsx *.xls *.tdms *.csv *.unv *.uff)")
+        self.list_diag_healthy.add_paths(paths)
+
+    def _start_diagnosis(self):
+        """Start the worker of the Diagnosis tab, or say which input cannot be used."""
+        cfg = self._diagnostic_cfg("Diagnosis", self.cmb_diag_channel, self.diag_fs_spin, self.chk_diag_crop,
+                                   self.diag_t0_spin, self.diag_t1_spin)
+        if cfg is None:
+            return
+        healthy = self.list_diag_healthy.records()
+        tested = [label for label, path in healthy if same_file(path, self.file_path)]
+        if tested:
+            self._err(f"{tested[0]} is the tested file: a healthy recording must be another record. "
+                      "Clear the list and add the healthy recordings again.")
+            return
+        source = None
+        if self.cmb_diag_speed.currentData() == "channel":
+            source = self._waterfall_rpm_source(self.diag_fs_spin.value())
+            if source is None:
+                return
+        balls = self.diag_balls_spin.value()
+        cfg.update({
+            "diag_rpm": self.diag_rpm_spin.value(),
+            "diag_rpm_source": source,
+            "diag_rpm_fs": self.wf_rpm_fs_spin.value(),
+            "diag_bearing": None if balls == 0 else {
+                "n_balls": balls, "d_ball": self.diag_ball_d_spin.value(), "d_pitch": self.diag_pitch_d_spin.value(),
+                "contact_angle": self.diag_angle_spin.value()},
+            "diag_healthy": healthy,
+        })
+        self.lbl_diag_status.setText("Diagnosis processing in background...")
+        self._start_plot_worker(cfg)
+
+    def _clear_diagnosis_result(self):
+        """Close the result of the Diagnosis tab; the healthy recordings stay listed."""
+        for key in [k for k, st in self._plot_states.items() if st.get("kind") == "diagnosis"]:
+            self._close_plot_by_key(key)
+        self.lbl_diag_status.setText("Diagnosis result cleared.")
+
     def _sync_diagnostic_channel_combos(self):
         names = [self.list_channels.item(i).text() for i in range(self.list_channels.count())]
-        for combo in (self.cmb_env_channel, self.cmb_wav_channel, self.cmb_vmd_channel):
+        for combo in (self.cmb_env_channel, self.cmb_wav_channel, self.cmb_vmd_channel, self.cmb_diag_channel):
             current = combo.currentText()
             combo.blockSignals(True)
             combo.clear()

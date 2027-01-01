@@ -67,7 +67,8 @@ REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 if REPO_ROOT not in sys.path:
     sys.path.insert(0, REPO_ROOT)
 
-from dsp_core.diagnostic_rules import (_ORDER_ROWS, Diagnosis, Finding, _checked_records, _judge_orders,  # noqa: E402
+from dsp_core.diagnostic_records import checked_records  # noqa: E402
+from dsp_core.diagnostic_rules import (_ORDER_ROWS, Diagnosis, Finding, _judge_orders,  # noqa: E402
                                        _measure_healthy, _order_finding, diagnose)
 from dsp_core.order_lines import ORDERS, Line, amplitude_spectrum, shaft_line  # noqa: E402
 from tests.diagnosis_real_data_validation import (INNER, MAFAULDA_FS_HZ, MAFAULDA_HZ, ORDER_ROWS, OUTER,  # noqa: E402
@@ -261,7 +262,7 @@ def read_record(path: str, member: str) -> tuple[float, list[FloatArray]]:
         raise ValueError(f"{len(data)} of {MAFAULDA_SAMPLES} samples")
     hz = tachometer_hz(data[:, 0], MAFAULDA_FS_HZ)
     signals = {f"column {column}": data[:, column] for column in range(1, 7)}
-    records = _checked_records(signals.pop("column 1"), signals, MAFAULDA_FS_HZ, 60 * hz)
+    records = checked_records(signals.pop("column 1"), signals, MAFAULDA_FS_HZ, 60 * hz)
     return hz, [np.ascontiguousarray(x) for _, x in records]
 
 

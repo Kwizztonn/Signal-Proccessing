@@ -32,7 +32,7 @@ sekmelerdeki gibi Plot View'da açılır ve dışa aktarılır. Örnek (sayılar
 | Rub | No verdict | Line at 0.500×, 9 times its surroundings; healthy machines show it too. Check: 1× phase over time at constant speed, run-up against run-down, orbit |
 | Crack | No verdict | Check: 1× and 2× amplitude and phase over weeks at the same speed and load, run-down against an earlier run-down |
 
-Sonuçlar (`Found` üçüncü sınavdan sonra kalktı): `Check` (iz var, nedeni tek değil), `No sign` (yalnız iki mertebe satırı: genlik
+Sonuçlar (`Found` üçüncü sınavdan sonra kalktı): `Check` (iz var, nedeni tek değil), `No sign` (yalnız iki mertebe satırı ve, Faz 3'ten beri, toplam titreşim satırı: genlik
 artmadı; arıza yok demek değildir), `No verdict` (karar verilemez; nedeni, arıza satırlarında neyin kontrol edileceği yazar).
 
 ## Girdiler
@@ -674,6 +674,65 @@ Eski sınavların testleri aynı koşulu `names_race` ile saymayı sürdürür, 
 - Çizgiler hesaplanan yerin %2,05 üstüne kadar çıkıyor (`O_6_2`); kayma payı %1,5.
 
 Bu kayıtlar artık görülmüş veridir; yeni bir kural için sınav olamaz.
+
+## Dördüncü kural: Faz 3 eklemeleri (2027-01-01)
+
+Yol haritasının Faz 3 maddeleri. Burak "Faz 3 başlasın" dedi; aşağıdaki ayrıntılar benim kararım, faz sonunda onaya sunulur. Ölçütler
+kurallar kodlanmadan ve sonuçlar görülmeden yazıldı.
+
+### Ekranda ne değişir
+
+Tablo 9 satır olur: `2×-6× vibration`'dan sonra **`Overall level`** gelir. `No sign` artık üç satırda yazabilir (iki mertebe satırı ve bu).
+
+| Durum | Sonuç | Yazı |
+|---|---|---|
+| Toplam titreşim sınırın üstünde | `Check` | `RMS 2.31 times the healthy mean, limit 2.00 times. No fault is named: compare the spectrum with a healthy recording to see where it rose` |
+| Sınırın altında | `No sign` | `RMS 1.05 times the healthy mean, limit 2.00 times. A fault can be present without a higher overall level` |
+| Sağlam kayıtlar birbirinden çok farklı (sınır > 3 kat) ve artış yok | `No verdict` | `RMS 1.52 times the healthy mean, limit 3.40 times (healthy records differ too much)` |
+| 1-2 sağlam kayıt | `No verdict` | `RMS 1.90 times healthy. Needs 3 or more healthy recordings` |
+| Sağlam kayıt yok | `No verdict` | `Needs healthy recordings` |
+
+- **Toplam titreşim**, sinyalin ortalaması çıkarıldıktan sonraki RMS değeridir; mertebe genlikleriyle aynı ortak sürede ölçülür. Sınır, mertebelerdeki
+  `healthy_limit`'tir: sağlam kayıtların geometrik ortalamasının 2 katı ile %99'luk kestirim sınırının büyüğü. Matsushita ve ark. 2019 (s. 173) toplam
+  titreşimde sağlam değerin 2-3 katını alarm sayar. Değer yalnız oran olarak yazılır: satır genlik tanımı seçiminden (peak, RMS, p-p) etkilenmez.
+- **Rulman puanı, sağlam kayıtlarınkiyle yan yana.** Rulman bilgisi ve sağlam kayıt varsa her bilezik satırına sağlam kayıtların puan aralığı eklenir:
+  `BPFO 107.3 Hz: score 1.12, limit 0.70, healthy recordings 0.31 to 0.52`. Karar değişmez; okuyan karşılaştırır. Üçüncü sınavda sağlam 20 rulmanın
+  8'i sınırı geçmişti: çizginin varlığı tek başına arıza değildir.
+- **Verilen devir ile bulunan 1× çizgisi.** İkisi %0,5'ten ve bir frekans adımından fazla ayrıysa not düşülür:
+  `1× line at 60900 rpm, 1.5 % above the measured 60000 rpm: the orders are read from the line, the bearing lines from the measured speed`
+  (girilen devirde: `... above the entered 60000 rpm: the orders are read from the line`). Başlık ölçülen devirde de ikisini yazar:
+  `60900 rpm (found, measured 60000)`. Hangisinin mil devri olduğuna program karar vermez.
+- **3×-6×'te tek başına yükselen mertebe.** Bugün satır `No sign` diyor. Artık `No verdict`: `5× alone is above its limit: one order of 3×-6× is not
+  counted as a sign. Check: the spectrum at 5× against a healthy recording`. `Check` olmaz: iki mertebe koşulu sağlam kayıtlardaki yanlış alarmı tutan kuraldır.
+- **Sabit sinyal.** Bir kayıtta (sınanan ya da sağlam) birbirine eşit örnekler milin bir turundan uzun sürüyorsa hata verilir:
+  `tested signal: constant from 12.3 s to 20 s; crop the record`. Dönen bir makinenin titreşimi bir tur boyunca sabit kalamaz; sabit bölüm genlikleri
+  sulandırır. İlk 10 s'ye bakan eski denetim bunun özel durumuydu ve kalkar.
+
+### Geçme ölçütleri
+
+Toplam titreşim satırı (Zenodo görülmüş veri; pompa ve Brito'da toplam titreşim daha önce hesaplanmadı):
+
+21. Zenodo, sağlam 041-050, referans 003-012 (4 devir, 4 sensör, 160 sinyal): `Overall level` en çok 8 sinyalde `Check` (%5).
+22. Zenodo, arızalı 041-050 (eksen kaçıklığı, iki balanssızlık, rulman; 640 sinyal): toplam titreşimi sağlam geometrik ortalamanın en az 2 katı
+    olan sinyallerin en çok %10'unda tabloda hiç `Check` yok (kural öncesi: 285'te 187, %66).
+23. Pompa, 4 numaralı motor, 7. ölçütün düzeni (ilk iki sağlam zaman referans, üçüncü sınav): `Overall level` parçaların en çok %5'inde `Check`.
+    Yalnız raporlanan: 2. ve 3. zaman referansken 1. zaman (yeniden kurulumun etkisi).
+24. Brito, 9. ölçütün düzeni (her sağlam deney öbür dördüyle, 4 sensör, 20 karar): en çok 1 `Check`.
+
+Tutmayan ölçütte sınır sonradan ayarlanmaz; satır o veriyle birlikte "bilinen kaçak" olarak yazılır ve Burak'a sunulur.
+
+Verilen devir ve bulunan 1× (açılmamış iki kayıt: Safran uçak motoru "Surveillance 8" ve "CMMNO 2014" rüzgâr türbini; kodlayıcı hızı referans).
+Pencereler yalnız kodlayıcı hızına bakılarak seçildi, titreşim sinyalleri açılmadan: Surveillance 8'de art arda 2 s'lik, CMMNO'da 5 s'lik pencereler;
+pencere içinde hızın %1 ve %99'luk değerleri arası Surveillance 8'de en çok %0,5, CMMNO'da en çok %1 (rüzgâr türbininde hız daha çok oynuyor).
+Bu koşulu 78 ve 28 pencere sağlıyor. Her pencere, kodlayıcı ortalaması ölçülmüş devir olarak verilip yargılanır.
+
+25. 1× çizgisi bulunan pencerelerin en az %90'ında çizgi kodlayıcı hızıyla uyuşur (uyuşmazlık notu çıkmaz). Çizgi bulunan pencere 10'dan azsa o kayıt
+    yalnız raporlanır. Çizgi bulunamayan pencere sayısı raporlanır, ölçüt değildir: o sensörde 1× olmayabilir ve tablo bunu zaten yazar.
+26. Aynı pencerelere kodlayıcı hızının 1,015 katı verilince (%1,5 yanlış "ölçülmüş" devir), 25'te çizgisi bulunan pencerelerin en az %90'ında tablo
+    bunu söyler: uyuşmazlık notu ya da `no clear 1× line` notu.
+
+Sabit sinyal ve öbür üç değişiklik: görülmüş bütün gerçek kayıtlarda eski ölçütlerin sayıları değişmez (hiçbir gerçek kayıt sabit sinyal hatasına
+takılmaz; takılırsa kayıt adıyla raporlanır). Gerçek bir kaydın 10 s'den sonrası sabitlenince hata çıkar.
 
 ## Adımlar
 

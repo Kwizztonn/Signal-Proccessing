@@ -101,9 +101,9 @@ def judge_file(folder: str, name: str) -> Judged:
         raise ValueError("the speed column holds more than one number")
     rule = diagnose(x, UORED_FS_HZ, rpm, UORED_BEARING, rpm_measured=True)
     entered = diagnose(x, UORED_FS_HZ, rpm, UORED_BEARING)
-    with (mock.patch.multiple("dsp_core.diagnostic_rules", BEARING_LIMIT=SECOND_RULE_LIMIT,
-                              whitened_envelope_spectrum=second_rule_spectrum),
-          mock.patch("dsp_core.bearing_score.BEARING_LIMIT", SECOND_RULE_LIMIT)):
+    with (mock.patch("dsp_core.diagnostic_rules.BEARING_LIMIT", SECOND_RULE_LIMIT),
+          mock.patch.multiple("dsp_core.bearing_score", BEARING_LIMIT=SECOND_RULE_LIMIT,
+                              whitened_envelope_spectrum=second_rule_spectrum)):
         return Judged(rule, entered, diagnose(x, UORED_FS_HZ, rpm, UORED_BEARING, rpm_measured=True))
 
 
